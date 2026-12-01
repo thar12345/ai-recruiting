@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "estimate": [
+    {
+      "name": "nothing",
+      "companyCount": 0,
+      "newsTaskCount": 0,
+      "lookupReserveMicroUsd": 7000,
+      "newsReserveMicroUsd": 500000,
+      "confirmationsPerTask": 5,
+      "expected": 0
+    },
+    {
+      "name": "one company",
+      "companyCount": 1,
+      "newsTaskCount": 0,
+      "lookupReserveMicroUsd": 7000,
+      "newsReserveMicroUsd": 500000,
+      "confirmationsPerTask": 5,
+      "expected": 7000
+    },
+    {
+      "name": "one news task",
+      "companyCount": 0,
+      "newsTaskCount": 1,
+      "lookupReserveMicroUsd": 7000,
+      "newsReserveMicroUsd": 500000,
+      "confirmationsPerTask": 5,
+      "expected": 535000
+    },
+    {
+      "name": "the default scope",
+      "companyCount": 500,
+      "newsTaskCount": 0,
+      "lookupReserveMicroUsd": 7000,
+      "newsReserveMicroUsd": 500000,
+      "confirmationsPerTask": 5,
+      "expected": 3500000
+    },
+    {
+      "name": "the worst case before the news run",
+      "companyCount": 500,
+      "newsTaskCount": 60,
+      "lookupReserveMicroUsd": 7000,
+      "newsReserveMicroUsd": 500000,
+      "confirmationsPerTask": 5,
+      "expected": 35600000
+    },
+    {
+      "name": "no confirmations",
+      "companyCount": 10,
+      "newsTaskCount": 4,
+      "lookupReserveMicroUsd": 7000,
+      "newsReserveMicroUsd": 500000,
+      "confirmationsPerTask": 0,
+      "expected": 2070000
+    },
+    {
+      "name": "free lookups",
+      "companyCount": 100,
+      "newsTaskCount": 2,
+      "lookupReserveMicroUsd": 0,
+      "newsReserveMicroUsd": 500000,
+      "confirmationsPerTask": 5,
+      "expected": 1000000
+    },
+    {
+      "name": "a dearer lookup",
+      "companyCount": 3,
+      "newsTaskCount": 1,
+      "lookupReserveMicroUsd": 100000,
+      "newsReserveMicroUsd": 750000,
+      "confirmationsPerTask": 2,
+      "expected": 1250000
+    }
+  ],
+  "decision": [
+    {
+      "name": "admissible",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 2,
+      "estimatedMicroUsd": 1000000,
+      "remainingMicroUsd": 50000000,
+      "expected": "admissible"
+    },
+    {
+      "name": "remaining equal to the estimate is admissible",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 2,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 70000,
+      "expected": "admissible"
+    },
+    {
+      "name": "one microdollar short",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 69999,
+      "expected": "cap_too_low"
+    },
+    {
+      "name": "an active run",
+      "activeRun": true,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 50000000,
+      "expected": "already_running"
+    },
+    {
+      "name": "an active run beats every other refusal",
+      "activeRun": true,
+      "scheduledRunPending": false,
+      "manualRunsToday": 9,
+      "manualDailyLimit": 3,
+      "companyCount": 0,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 0,
+      "expected": "already_running"
+    },
+    {
+      "name": "the scheduled run is due and not yet opened",
+      "activeRun": false,
+      "scheduledRunPending": true,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 50000000,
+      "expected": "scheduled_run_pending"
+    },
+    {
+      "name": "an active run beats a pending scheduled run",
+      "activeRun": true,
+      "scheduledRunPending": true,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 50000000,
+      "expected": "already_running"
+    },
+    {
+      "name": "a pending scheduled run beats every refusal below it",
+      "activeRun": false,
+      "scheduledRunPending": true,
+      "manualRunsToday": 9,
+      "manualDailyLimit": 3,
+      "companyCount": 0,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 0,
+      "expected": "scheduled_run_pending"
+    },
+    {
+      "name": "the allowance is used",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 3,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 50000000,
+      "expected": "rate_limited"
+    },
+    {
+      "name": "the allowance is exceeded",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 4,
+      "manualDailyLimit": 3,
+      "companyCount": 10,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 70000,
+      "remainingMicroUsd": 50000000,
+      "expected": "rate_limited"
+    },
+    {
+      "name": "a limit of zero refuses every request",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 0,
+      "companyCount": 10,
+      "newsTaskCount": 2,
+      "estimatedMicroUsd": 1000000,
+      "remainingMicroUsd": 50000000,
+      "expected": "rate_limited"
+    },
+    {
+      "name": "the allowance beats nothing to refresh",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 3,
+      "manualDailyLimit": 3,
+      "companyCount": 0,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 0,
+      "remainingMicroUsd": 0,
+      "expected": "rate_limited"
+    },
+    {
+      "name": "no companies and no news",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 0,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 0,
+      "remainingMicroUsd": 50000000,
+      "expected": "nothing_to_refresh"
+    },
+    {
+      "name": "nothing to refresh beats a low cap",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 0,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 0,
+      "remainingMicroUsd": 0,
+      "expected": "nothing_to_refresh"
+    },
+    {
+      "name": "news alone is something to refresh",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 0,
+      "newsTaskCount": 1,
+      "estimatedMicroUsd": 535000,
+      "remainingMicroUsd": 535000,
+      "expected": "admissible"
+    },
+    {
+      "name": "an exhausted cap",
+      "activeRun": false,
+      "scheduledRunPending": false,
+      "manualRunsToday": 0,
+      "manualDailyLimit": 3,
+      "companyCount": 1,
+      "newsTaskCount": 0,
+      "estimatedMicroUsd": 7000,
+      "remainingMicroUsd": 0,
+      "expected": "cap_too_low"
+    }
+  ]
+}

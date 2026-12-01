@@ -6,13 +6,17 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
 
 /**
  * Proves, with two real sessions, how the 30 day redaction of an unreviewed
- * autonomous judge rejection meets a Member's approval of the same drawn result.
+ * autonomous judge rejection meets a Member's approval of the same drawn result,
+ * and how it meets the write of the career facts built from the same profile.
  * When the approval holds the result first, the redaction does not wait: it
  * leaves the profile for the next hour and the approval finishes on an intact
  * profile. When the redaction holds the result first, the approval waits for it
  * and then finds a result that is no longer reviewable, so no candidacy is opened
- * on a blanked profile. Every block is proven with pg_blocking_pids, never with a
- * sleep.
+ * on a blanked profile. Career facts follow the same two orders: a write that
+ * holds the profile first makes the redaction leave it for the next hour, and a
+ * redaction that holds it first makes the write wait and answer snapshot_redacted,
+ * so no facts exist for a blanked profile. Every block is proven with
+ * pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousRejectRedactionConcurrencyArguments(
@@ -249,8 +253,8 @@ async function createDrawnResult(
     [personId, `Synthetic Racer ${label}`],
   );
   await owner.query(
-    `insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,content_checksum,observed_at)
-     values($1::uuid,$2::uuid,5,$3,
+    `insert into app.person_profile_snapshots(id,person_id,profile_schema_version,provider,full_name,profile_json,content_checksum,observed_at)
+     values($1::uuid,$2::uuid,5,'exa',$3,
        pg_catalog.jsonb_build_object('schemaVersion',5,'profileText','Led card payment systems.'),
        $4,pg_catalog.now())`,
     [
@@ -298,7 +302,7 @@ async function createDrawnResult(
 const approveSql =
   "select outcome, candidacy_id from private.approve_autonomous_sourcing_result($1::uuid,$2::uuid,$3::uuid,$4::uuid,null,'{}'::text[],null,4200,$5::uuid,$6::uuid)";
 const redactSql =
-  "select redacted_count from private.redact_expired_autonomous_reject_profiles(250, pg_catalog.now())";
+  "select redacted_count from private.redact_expired_autonomous_reject_profiles_v3(250, pg_catalog.now())";
 
 async function state(owner: Client, drawn: Drawn) {
   const rows = await as<{
@@ -446,6 +450,131 @@ async function redactionFirst(
   );
 }
 
+const careerFactsPayload = JSON.stringify({
+  buildStatus: "unreadable",
+  currentStintOrdinal: null,
+  employerCount: 0,
+  historyTruncated: null,
+  monthsAtCurrentEmployer: null,
+  monthsInCurrentTitle: null,
+  monthsSinceLastTitleChange: null,
+  promotedIntoCurrentTitleHeuristic: null,
+  promotionsAtCurrentEmployerHeuristic: null,
+  stints: [],
+  titleChangesAtCurrentEmployer: null,
+});
+const careerWriteSql =
+  "select outcome from private.write_person_career_facts($1::uuid,$2::uuid,1,(pg_catalog.date_trunc('month', pg_catalog.now() at time zone 'UTC'))::date,$3::jsonb)";
+
+/** The drawn result's person gets its snapshot as the current one, as the persist door leaves it. */
+async function makeCurrent(owner: Client, drawn: Drawn) {
+  await as(
+    owner,
+    "provena_migrator",
+    "update app.people set current_profile_snapshot_id=$1::uuid where id=$2::uuid",
+    [drawn.snapshotId, drawn.personId],
+  );
+}
+
+async function careerFactsCount(owner: Client, drawn: Drawn) {
+  const rows = await as<{ facts: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as facts from app.person_career_facts where person_id=$1::uuid",
+    [drawn.personId],
+  );
+  return rows.rows[0]?.facts;
+}
+
+/**
+ * A write holds the profile first: the redaction skips the locked snapshot, answers
+ * at once with nothing blanked, and the facts survive.
+ */
+async function careerWriteFirst(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const drawn = await createDrawnResult(owner, world, "career-write-first");
+  await makeCurrent(owner, drawn);
+  const pid = await second.query<{ pid: number }>(
+    "select pg_backend_pid() as pid",
+  );
+  assert.ok(pid.rows[0]);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const written = await first.query<{ outcome: string }>(careerWriteSql, [
+    drawn.personId,
+    drawn.snapshotId,
+    careerFactsPayload,
+  ]);
+  assert.equal(written.rows[0]?.outcome, "written");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const redacted = await second.query<{ redacted_count: number }>(redactSql);
+  assert.equal(await isBlocked(owner, pid.rows[0].pid), false);
+  await second.query("commit");
+  assert.equal(redacted.rows[0]?.redacted_count, 0);
+  await first.query("commit");
+
+  assert.equal(await careerFactsCount(owner, drawn), 1);
+  assert.equal((await state(owner, drawn)).redacted, false);
+  await as(
+    owner,
+    "provena_migrator",
+    "delete from app.person_career_facts where person_id=$1::uuid",
+    [drawn.personId],
+  );
+}
+
+/**
+ * The redaction holds the profile first: the write waits for it, then finds the
+ * profile blanked, answers snapshot_redacted and leaves no facts.
+ */
+async function careerRedactionFirst(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const drawn = await createDrawnResult(owner, world, "career-redact-first");
+  await makeCurrent(owner, drawn);
+  const pid = await second.query<{ pid: number }>(
+    "select pg_backend_pid() as pid",
+  );
+  assert.ok(pid.rows[0]);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const redacted = await first.query<{ redacted_count: number }>(redactSql);
+  assert.ok((redacted.rows[0]?.redacted_count ?? 0) >= 1);
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{ outcome: string }>(careerWriteSql, [
+    drawn.personId,
+    drawn.snapshotId,
+    careerFactsPayload,
+  ]);
+  try {
+    await blocked(owner, pid.rows[0].pid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const answer = await waiting;
+  await second.query("commit");
+  assert.equal(answer.rows[0]?.outcome, "snapshot_redacted");
+
+  assert.equal(await careerFactsCount(owner, drawn), 0);
+  assert.equal((await state(owner, drawn)).redacted, true);
+}
+
 async function main() {
   if (
     !parseAutonomousRejectRedactionConcurrencyArguments(process.argv.slice(2))
@@ -462,6 +591,8 @@ async function main() {
     const world = await createWorld(owner);
     await approvalFirst(owner, first, second, world);
     await redactionFirst(owner, first, second, world);
+    await careerWriteFirst(owner, first, second, world);
+    await careerRedactionFirst(owner, first, second, world);
     console.log("Autonomous reject redaction concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {

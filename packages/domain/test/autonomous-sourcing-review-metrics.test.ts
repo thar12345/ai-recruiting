@@ -44,15 +44,16 @@ describe("autonomous sourcing review metrics vocabulary", () => {
     ]);
   });
 
-  it("lists the ten signal kinds and then none and untracked", () => {
-    expect(autonomousSourcingSignalBuckets).toHaveLength(12);
-    expect(autonomousSourcingSignalBuckets.slice(0, 10)).toEqual([
-      ...marketSignalKinds,
-    ]);
-    expect(autonomousSourcingSignalBuckets.slice(10)).toEqual([
+  it("lists the fourteen company-wide signal kinds and then none and untracked", () => {
+    expect(autonomousSourcingSignalBuckets).toHaveLength(16);
+    expect(autonomousSourcingSignalBuckets.slice(0, 14)).toEqual(
+      marketSignalKinds.filter((kind) => kind !== "function_shrinking"),
+    );
+    expect(autonomousSourcingSignalBuckets.slice(14)).toEqual([
       "none",
       "untracked",
     ]);
+    expect(autonomousSourcingSignalBuckets).not.toContain("function_shrinking");
   });
 
   it("turns a window into its days, and all into none", () => {

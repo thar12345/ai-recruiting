@@ -17,6 +17,7 @@ const id = (n: number) =>
 const actor = { actorAuthUserId: id(8), actorMemberId: id(7) };
 
 const signal = {
+  functionKey: null,
   kind: "layoffs",
   occurredOn: "2026-11-13",
   origin: "news_research",

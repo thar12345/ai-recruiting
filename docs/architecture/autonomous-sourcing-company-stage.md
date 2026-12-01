@@ -55,6 +55,10 @@ The client's stage is known when it has a headcount, a round or a total funding.
 Rounds are ordered `pre_seed` to `series_j`. A round outside the order is read as
 unknown.
 
+The role target ranking reads the same rule through `autonomousSourcingStageVerdict`
+to leave out a company above the client, as described in
+[role-target-recommendations.md](role-target-recommendations.md).
+
 ## Components
 
 | Layer                  | File                                                                                        |

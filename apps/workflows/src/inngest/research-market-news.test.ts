@@ -198,6 +198,7 @@ function database(overrides: Partial<Store> = {}): Store {
 const event = (overrides: Record<string, unknown> = {}) => ({
   company: { domain: secretDomain, name: secretCompany },
   detail: "scale_major",
+  function: null,
   kind: "layoffs",
   occurredOn: "2026-11-13",
   sourceUrl: secretPage,
@@ -314,6 +315,63 @@ describe("research market news workflow", () => {
       "provena/market-news.research.requested.v1",
     ]);
     expect(typeof options.onFailure).toBe("function");
+  });
+
+  it("records a function-head arrival with its function and a tender offer, and drops an arrival that names none, with counts alone in every step", async () => {
+    db = database({
+      claimMarketNewsResearch: claims([{ recomputeCompanyIds: [ids.company] }]),
+    });
+    const research = answerWith([
+      event({
+        detail: "arrival_function_head",
+        function: "sales",
+        kind: "leadership_arrival",
+      }),
+      event({
+        detail: "arrival_function_head",
+        function: null,
+        kind: "leadership_arrival",
+        occurredOn: "2026-11-14",
+      }),
+      event({
+        detail: "tender_completed",
+        kind: "tender_offer",
+        occurredOn: "2026-11-15",
+      }),
+    ]);
+    const result = await workflow(db, research).execute({
+      events: [requestedEvent()],
+    });
+
+    expect(result.error).toBeUndefined();
+    const recorded = vi.mocked(db.recordMarketNewsResearch).mock.calls[0]![0];
+    expect(recorded.outcome).toBe("succeeded");
+    if (recorded.outcome !== "succeeded") return;
+    expect(
+      recorded.events.map((kept) => [
+        kept.kind,
+        kept.detail,
+        kept.functionKey,
+        kept.strength,
+      ]),
+    ).toEqual([
+      ["leadership_arrival", "arrival_function_head", "sales", "medium"],
+      ["tender_offer", "tender_completed", null, "medium"],
+    ]);
+    expect(recorded.dropCounts.detail_mismatch).toBe(1);
+    for (const secret of [secretCompany, secretDomain, secretPage]) {
+      expect(
+        JSON.stringify([
+          result.result,
+          await stepOutputs(result.state),
+          logged,
+        ]),
+      ).not.toContain(secret);
+    }
+    assertNoPersonalData(
+      "market news arrival steps",
+      await stepOutputs(result.state),
+    );
   });
 
   it("researches a company once, confirms nothing, evaluates the company and completes, with counts alone in every step", async () => {

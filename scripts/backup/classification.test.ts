@@ -64,6 +64,22 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.outcome_projection_cursors",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.person_profile_refresh_queue_cursor",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.role_talent_study_cursors",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.role_target_ranking_cursors",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
     {
@@ -74,8 +90,20 @@ test("loads the checked production classification", () => {
       disposition: "migration-recreated",
       name: "app.slack_client_policy",
     },
+    {
+      disposition: "migration-recreated",
+      name: "app.talent_intelligence_policy_versions",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.talent_pool_refresh_state",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.talent_role_kind_cursors",
+    },
   ]);
-  assert.equal(exported.length, 288);
+  assert.equal(exported.length, 363);
   for (const name of [
     "app.candidate_compensation_estimates",
     "app.role_compensation_clarifications",

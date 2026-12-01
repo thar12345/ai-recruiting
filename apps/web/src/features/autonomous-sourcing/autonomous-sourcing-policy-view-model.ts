@@ -2,7 +2,7 @@ import type { AutonomousSourcingCurrentPolicy } from "@provena/application";
 import {
   autonomousSourcingPolicyGroups,
   autonomousSourcingPolicySettings,
-  marketSignalKinds,
+  marketSignalRulesDocumentKinds,
   marketSignalStrengths,
   type AutonomousSourcingPolicyIntegerSetting,
   type AutonomousSourcingPolicyUnit,
@@ -19,12 +19,15 @@ import type {
 const microUsdPerUsd = 1_000_000;
 const percentPerWhole = 100;
 
-/** Every row a policy shows: one per whole-number setting, and one per number the rules' fades and weights hold. */
+/**
+ * Each setting outside the rules document gets its own row, as do the fades and weights the
+ * document stores. Talent Intelligence manages its fades separately.
+ */
 export const autonomousSourcingPolicyItemIds: ReadonlySet<string> = new Set([
   ...autonomousSourcingPolicySettings
-    .filter((setting) => setting.kind === "integer")
+    .filter((setting) => setting.kind !== "rules")
     .map((setting) => setting.key),
-  ...marketSignalKinds.map((kind) => `fade_${kind}`),
+  ...marketSignalRulesDocumentKinds.map((kind) => `fade_${kind}`),
   ...marketSignalStrengths.map((strength) => `weight_${strength}`),
 ]);
 
@@ -42,6 +45,7 @@ const unitKinds = {
   count: "count",
   credits: "credits",
   days: "days",
+  hours: "hours",
   micro_usd: "money",
   percent: "percent",
 } as const satisfies Record<
@@ -86,9 +90,29 @@ function settingRows(
     if (stored === undefined) throw new Error("Missing policy setting.");
     return [row(setting.key, integerValue(setting, stored), setting)];
   }
+  if (setting.kind === "switch") {
+    const stored = policy.switchSettings[setting.key];
+    if (stored === undefined) throw new Error("Missing policy setting.");
+    return [
+      row(setting.key, Object.freeze({ kind: stored ? "on" : "off" }), setting),
+    ];
+  }
+  if (setting.kind === "date") {
+    const stored = policy.dateSettings[setting.key];
+    if (stored === undefined) throw new Error("Missing policy setting.");
+    return [
+      row(
+        setting.key,
+        stored === null
+          ? Object.freeze({ kind: "unset" as const })
+          : Object.freeze({ kind: "date" as const, value: stored }),
+        setting,
+      ),
+    ];
+  }
   const rules = policy.marketSignalRules;
   return [
-    ...marketSignalKinds.map((kind) => {
+    ...marketSignalRulesDocumentKinds.map((kind) => {
       const months = rules.fadeMonths[kind];
       return row(
         `fade_${kind}`,
@@ -118,6 +142,7 @@ function settingRows(
  */
 export function toAutonomousSourcingPolicyView(
   policy: AutonomousSourcingCurrentPolicy,
+  weekTimeZone: string,
 ): AutonomousSourcingPolicyView {
   const groups: readonly AutonomousSourcingPolicyGroupView[] =
     autonomousSourcingPolicyGroups.map((group) =>
@@ -136,5 +161,6 @@ export function toAutonomousSourcingPolicyView(
     isDefault: policy.origin === "migration",
     reason: policy.reason,
     versionNumber: policy.versionNumber,
+    weekTimeZone,
   });
 }

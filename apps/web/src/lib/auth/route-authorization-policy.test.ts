@@ -37,12 +37,19 @@ describe("web authorization inventory", () => {
       "connect/email/[token]/page.tsx",
       "connect/email/admin/[token]/page.tsx",
       "connect/linkedin/[token]/page.tsx",
+      "connect/mcp/[token]/page.tsx",
+      "connect/mcp/authorize/[handle]/page.tsx",
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
-    // The sample-data UI preview under /v2 reads no database. The proxy still
-    // gates it behind a verified Member session, so these pages must stay free
-    // of the Member allowlist read and of every backend import.
+    // /v2 pages are sample-data previews unless they are listed here. The proxy
+    // gates every /v2 page behind a verified Member session. A listed page
+    // reads real data through a features/v2/<area>/<name>-data.ts loader, so it
+    // must also carry the page-level Member guard. An unlisted page stays free
+    // of the Member allowlist read and of every backend import. No /v2 screen
+    // is wired yet.
+    const wiredV2Pages = new Set<string>([]);
+    const v2LoaderImport = /from\s*["']@\/features\/v2\/[^"']*-data["']/u;
     const backendImports = [
       "requireMember",
       "@/lib/auth",
@@ -53,13 +60,32 @@ describe("web authorization inventory", () => {
 
     expect(pages).toContain("(auth)/login/page.tsx");
     expect(pages).toContain("v2/page.tsx");
+    for (const wired of wiredV2Pages) {
+      expect(pages, `${wired} is listed as wired but does not exist`).toContain(
+        wired,
+      );
+    }
     for (const page of pages) {
       const source = readFileSync(path.join(appDirectory, page), "utf8");
       if (page.startsWith("v2/")) {
-        for (const forbidden of backendImports) {
-          expect(source, `${page} must not use ${forbidden}`).not.toContain(
-            forbidden,
+        if (wiredV2Pages.has(page)) {
+          expect(source, `${page} must load through a -data loader`).toMatch(
+            v2LoaderImport,
           );
+          expect(source, page).toContain(
+            'import { requireMember } from "@/lib/auth/require-member";',
+          );
+          expect(source, page).toContain("await requireMember();");
+        } else {
+          expect(
+            source,
+            `${page} imports a -data loader but is not in wiredV2Pages`,
+          ).not.toMatch(v2LoaderImport);
+          for (const forbidden of backendImports) {
+            expect(source, `${page} must not use ${forbidden}`).not.toContain(
+              forbidden,
+            );
+          }
         }
       } else if (publicOrTransitionPages.has(page)) {
         expect(source, page).not.toContain("requireMember");
@@ -467,10 +493,13 @@ describe("web authorization inventory", () => {
       "features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-company-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-decision-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-exclusion-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-persona-mode-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-role-personas-start-actions.ts",
       "features/calcom/calcom-actions.ts",
       "features/calcom/public-calcom-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
@@ -480,6 +509,9 @@ describe("web authorization inventory", () => {
       "features/chat/role-transcript-actions.ts",
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/chat/sourcing-brief-actions.ts",
+      "features/client-connect/client-connect-actions.ts",
+      "features/client-connect/client-connect-consent-actions.ts",
+      "features/client-connect/client-connection-actions.ts",
       "features/companies/client-stage-actions.ts",
       "features/companies/company-creation-actions.ts",
       "features/companies/company-linkedin-incident-actions.ts",
@@ -538,10 +570,13 @@ describe("web authorization inventory", () => {
       "features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-company-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-decision-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-exclusion-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-persona-mode-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-role-personas-start-actions.ts",
       "features/calcom/calcom-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
@@ -550,6 +585,8 @@ describe("web authorization inventory", () => {
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/chat/sourcing-brief-actions.ts",
       "features/company-brain/company-brain-actions.ts",
+      "features/client-connect/client-connect-actions.ts",
+      "features/client-connect/client-connection-actions.ts",
       "features/companies/client-stage-actions.ts",
       "features/companies/company-creation-actions.ts",
       "features/companies/company-linkedin-incident-actions.ts",
@@ -657,6 +694,62 @@ describe("web authorization inventory", () => {
     expect(callback).toContain("calcomOAuthCallbackSchema");
     expect(callback).toContain("completeCalcomOAuth(");
     expect(callback).not.toContain("requireActiveMember");
+  });
+
+  it("keeps public client-connect capability separate from Member actions", () => {
+    const page = readFileSync(
+      path.join(appDirectory, "connect/mcp/[token]/page.tsx"),
+      "utf8",
+    );
+    expect(page).toContain("loadPublicClientConnectInvitationData(token)");
+    expect(page).toContain('referrer: "no-referrer"');
+    expect(page).not.toContain("requireMember");
+    expect(page).not.toContain("requireActiveMember");
+    const data = readFileSync(
+      path.join(
+        sourceDirectory,
+        "features/client-connect/client-connect-data.ts",
+      ),
+      "utf8",
+    );
+    expect(data).toContain("clientConnectTokenSchema");
+    expect(data).toContain("hashClientConnectToken(parsed.data)");
+    expect(data).not.toContain("requireActiveMember");
+    expect(data).not.toContain("createClientConnectInvitation");
+    expect(data).not.toContain("revokeClientConnectInvitation");
+  });
+
+  it("keeps public consent capabilities separate from Member actions", () => {
+    const source = readFileSync(
+      path.join(
+        sourceDirectory,
+        "features/client-connect/client-connect-consent-actions.ts",
+      ),
+      "utf8",
+    );
+    expect(source).toContain("hashClientConnectToken");
+    expect(source).toContain("hashMcpAuthorizationHandle");
+    expect(source).toContain("acceptClientConnection(");
+    expect(source).toContain("declineClientConnectConsent(");
+    expect(source).not.toContain("requireActiveMember");
+    expect(source).not.toContain("requireMember");
+    const data = readFileSync(
+      path.join(
+        sourceDirectory,
+        "features/client-connect/client-connect-consent-data.ts",
+      ),
+      "utf8",
+    );
+    expect(data).toContain("loadClientConnectConsent(");
+    expect(data).not.toContain("requireActiveMember");
+    const page = readFileSync(
+      path.join(appDirectory, "connect/mcp/authorize/[handle]/page.tsx"),
+      "utf8",
+    );
+    expect(page).toContain("loadClientConnectConsentData(handle)");
+    expect(page).toContain('referrer: "no-referrer"');
+    expect(page).not.toContain("requireMember");
+    expect(page).not.toContain("requireActiveMember");
   });
 
   // getUser costs an Auth round trip on every request. Local verification must

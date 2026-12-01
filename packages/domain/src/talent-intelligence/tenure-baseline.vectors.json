@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "spanMonths": [
+    {
+      "name": "a year from January to December",
+      "span": {
+        "startMonth": "2020-01-01",
+        "startPrecision": "month",
+        "endMonth": "2020-12-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-01-01",
+      "expected": 12
+    },
+    {
+      "name": "start and end in the same month",
+      "span": {
+        "startMonth": "2022-05-01",
+        "startPrecision": "month",
+        "endMonth": "2022-05-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": 1
+    },
+    {
+      "name": "a current span never counts",
+      "span": {
+        "startMonth": "2022-05-01",
+        "startPrecision": "month",
+        "endMonth": null,
+        "endPrecision": null,
+        "isCurrent": true
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": null
+    },
+    {
+      "name": "a span with no end",
+      "span": {
+        "startMonth": "2022-05-01",
+        "startPrecision": "month",
+        "endMonth": null,
+        "endPrecision": null,
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": null
+    },
+    {
+      "name": "a span with no start",
+      "span": {
+        "startMonth": null,
+        "startPrecision": null,
+        "endMonth": "2023-05-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": null
+    },
+    {
+      "name": "a start known only to the year",
+      "span": {
+        "startMonth": "2021-01-01",
+        "startPrecision": "year",
+        "endMonth": "2022-06-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": null
+    },
+    {
+      "name": "an end known only to the year",
+      "span": {
+        "startMonth": "2021-03-01",
+        "startPrecision": "month",
+        "endMonth": "2022-01-01",
+        "endPrecision": "year",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": null
+    },
+    {
+      "name": "an end before the start",
+      "span": {
+        "startMonth": "2022-06-01",
+        "startPrecision": "month",
+        "endMonth": "2022-05-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": null
+    },
+    {
+      "name": "an end exactly at the cut-off month",
+      "span": {
+        "startMonth": "2019-11-01",
+        "startPrecision": "month",
+        "endMonth": "2020-11-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": 13
+    },
+    {
+      "name": "an end one month before the cut-off month",
+      "span": {
+        "startMonth": "2019-10-01",
+        "startPrecision": "month",
+        "endMonth": "2020-10-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2020-11-01",
+      "expected": null
+    },
+    {
+      "name": "the longest stay of 1200 months",
+      "span": {
+        "startMonth": "2000-01-01",
+        "startPrecision": "month",
+        "endMonth": "2099-12-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2000-01-01",
+      "expected": 1200
+    },
+    {
+      "name": "one month over the longest stay",
+      "span": {
+        "startMonth": "2000-01-01",
+        "startPrecision": "month",
+        "endMonth": "2100-01-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2000-01-01",
+      "expected": null
+    },
+    {
+      "name": "across a year boundary",
+      "span": {
+        "startMonth": "2019-12-01",
+        "startPrecision": "month",
+        "endMonth": "2020-01-01",
+        "endPrecision": "month",
+        "isCurrent": false
+      },
+      "cutoffMonth": "2019-01-01",
+      "expected": 2
+    },
+    {
+      "name": "a current flag with an end still never counts",
+      "span": {
+        "startMonth": "2020-01-01",
+        "startPrecision": "month",
+        "endMonth": "2021-01-01",
+        "endPrecision": "month",
+        "isCurrent": true
+      },
+      "cutoffMonth": "2019-01-01",
+      "expected": null
+    }
+  ]
+}

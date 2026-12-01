@@ -88,3 +88,57 @@ describe("person location country", () => {
     }
   });
 });
+
+describe("countriesNamedInLocationText", () => {
+  it("names the countries a rule sentence says, sorted and unique", async () => {
+    const { countriesNamedInLocationText } =
+      await import("../src/person-location.ts");
+    expect(countriesNamedInLocationText("Based in the US or Canada")).toEqual([
+      "CA",
+      "US",
+    ]);
+    expect(countriesNamedInLocationText("Hybrid, Berlin, Germany")).toEqual([
+      "DE",
+    ]);
+    expect(
+      countriesNamedInLocationText("United States, USA and U.S. only"),
+    ).toEqual(["US"]);
+  });
+
+  it("reads US as the United States only when it is written in capitals", async () => {
+    const { countriesNamedInLocationText } =
+      await import("../src/person-location.ts");
+    expect(countriesNamedInLocationText("join us in London")).toEqual([]);
+    expect(countriesNamedInLocationText("Anywhere in America")).toEqual([]);
+    expect(countriesNamedInLocationText("Remote within the U.S.")).toEqual([
+      "US",
+    ]);
+  });
+
+  it("reads a state or province as its country and ignores Georgia", async () => {
+    const { countriesNamedInLocationText } =
+      await import("../src/person-location.ts");
+    expect(countriesNamedInLocationText("Texas or Ontario")).toEqual([
+      "CA",
+      "US",
+    ]);
+    expect(countriesNamedInLocationText("Washington State")).toEqual(["US"]);
+    expect(countriesNamedInLocationText("Tbilisi, Georgia")).toEqual([]);
+  });
+
+  it("sets a state aside so its name is not also read as a country", async () => {
+    const { countriesNamedInLocationText } =
+      await import("../src/person-location.ts");
+    expect(countriesNamedInLocationText("New Mexico")).toEqual(["US"]);
+    expect(countriesNamedInLocationText("Mexico City, Mexico")).toEqual(["MX"]);
+  });
+
+  it("reads whole words only", async () => {
+    const { countriesNamedInLocationText } =
+      await import("../src/person-location.ts");
+    expect(countriesNamedInLocationText("Indiana or Indianapolis")).toEqual([
+      "US",
+    ]);
+    expect(countriesNamedInLocationText("")).toEqual([]);
+  });
+});

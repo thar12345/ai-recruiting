@@ -60,6 +60,11 @@ export {
   type CrustPersonEnrichWireRequest,
 } from "./person-enrich.ts";
 export {
+  createCrustPersonProfileRefresh,
+  unavailableCrustPersonProfileRefresh,
+  type CrustPersonProfileRefreshOptions,
+} from "./person-profile-refresh.ts";
+export {
   createCrustEmployerFacts,
   crustCompanyApiVersion,
   crustCompanyEnrichFieldsV1,
@@ -131,6 +136,13 @@ export {
   type CrustCompanyEnrichResult,
 } from "./company-enrich.ts";
 export {
+  createCrustMarketCompanyEnrichment,
+  crustFirmInvestorTypes,
+  selectFirmLeadInvestors,
+  unavailableMarketCompanyEnrichment,
+  type CrustMarketCompanyEnrichmentOptions,
+} from "./market-company-enrichment.ts";
+export {
   createCrustMarketHeadcountHistory,
   unavailableMarketHeadcountHistory,
   type CrustMarketHeadcountHistoryOptions,
@@ -151,3 +163,13 @@ export {
   type CrustSearchAutocompletePort,
   type CrustSearchAutocompleteRequest,
 } from "./search-autocomplete.ts";
+export {
+  buildRoleTalentSampleBody,
+  createCrustRoleTalentSample,
+  parseRoleTalentSampleRequest,
+  readRoleTalentSampleProfiles,
+  roleTalentSampleProjection,
+  roleTalentSampleRequestSchema,
+  unavailableRoleTalentSample,
+  type CrustRoleTalentSampleOptions,
+} from "./role-talent-sample.ts";

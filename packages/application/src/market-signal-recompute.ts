@@ -17,6 +17,7 @@
 import {
   deriveMarketCompanySignals,
   marketSignalRulesVersion,
+  type MarketCompanyEnrichmentFacts,
   type MarketCompanySignalDerivation,
   type MarketFundingFact,
   type MarketHeadcountPoint,
@@ -37,6 +38,8 @@ export type MarketSignalCompanyInputs = Readonly<{
   inputFingerprint: string;
   points: readonly MarketHeadcountPoint[];
   funding: MarketFundingFact | null;
+  /** What the monthly company enrichment stored, which the recent raise, team and hiring rules read. */
+  enrichment: MarketCompanyEnrichmentFacts;
   signals: readonly MarketSignalRecord[];
 }>;
 
@@ -111,6 +114,7 @@ async function evaluateCompany(
 ): Promise<CompanyEvaluation> {
   const evaluation = deriveMarketCompanySignals(
     {
+      enrichment: company.enrichment,
       funding: company.funding,
       listedOn: company.listedOn,
       points: company.points,

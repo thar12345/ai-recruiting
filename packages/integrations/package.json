@@ -6,20 +6,26 @@
   "exports": {
     "./heyreach/connection": "./src/heyreach/connection.ts",
     "./agent-chat/ai-sdk": "./src/agent-chat/ai-sdk-agent-model.ts",
+    "./autonomous-sourcing/openai-fit-judge": "./src/autonomous-sourcing/openai-fit-judge.ts",
     "./autonomous-sourcing/openai-learning-agent": "./src/autonomous-sourcing/openai-learning-agent.ts",
+    "./autonomous-sourcing/openai-move-reader": "./src/autonomous-sourcing/openai-move-reader.ts",
     "./autonomous-sourcing/openai-persona-agent": "./src/autonomous-sourcing/openai-persona-agent.ts",
     "./autonomous-sourcing/openai-profile-judge": "./src/autonomous-sourcing/openai-profile-judge.ts",
+    "./autonomous-sourcing/openai-role-persona-writer": "./src/autonomous-sourcing/openai-role-persona-writer.ts",
     "./autonomous-sourcing/openai-target-company-agent": "./src/autonomous-sourcing/openai-target-company-agent.ts",
     "./calcom/execution": "./src/calcom/execution.ts",
     "./calcom/ingress": "./src/calcom/ingress.ts",
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
+    "./context-brain/openai-composition": "./src/context-brain/openai-context-composition.ts",
+    "./context-brain/openai-extraction": "./src/context-brain/openai-context-extraction.ts",
     "./jd-extraction": {
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"
     },
     "./market-news/openai": "./src/market-news/openai-market-news.ts",
+    "./mcp-client-metadata": "./src/mcp-client-metadata/index.ts",
     "./outreach/execution": "./src/outreach/execution.ts",
     "./outreach/reply-content": "./src/outreach/reply-content.ts",
     "./outreach/instantly": {

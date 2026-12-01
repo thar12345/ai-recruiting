@@ -162,6 +162,8 @@ The adapter returns every named candidate with its industries and does not judge
 - An id another market company holds ends the company `not_found` with `crust_company_duplicate`, which the
   identity door decides.
 - A failed identify records nothing and leaves the company pending.
+- The monthly enrichment in [market-company-enrichment.md](market-company-enrichment.md) may also set
+  `crust_company_id` through its own identify. The backfill's fence, index and limit are unchanged.
 
 ## Reading the paid answer
 

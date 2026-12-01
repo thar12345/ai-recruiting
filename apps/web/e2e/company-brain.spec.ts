@@ -729,7 +729,7 @@ test.describe("persisted Company page", () => {
     const fixture = await createCompanyBrainFixture(
       syntheticSession.ids.memberId,
       "pending",
-      { namePrefix: "! Brain register" },
+      "00 Company Directory",
     );
     await page.goto("/companies");
     await waitForLandmark(

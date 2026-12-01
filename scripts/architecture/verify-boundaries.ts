@@ -110,6 +110,7 @@ async function main() {
     "integrations must declare reviewed subpath exports",
   );
   assert.equal("./jd-extraction" in integrationsManifest.exports, true);
+  assert.equal("./mcp-client-metadata" in integrationsManifest.exports, true);
   assert.equal("./exa" in integrationsManifest.exports, true);
   assert.equal("./exa/contract" in integrationsManifest.exports, true);
   assert.equal("./agent-chat/ai-sdk" in integrationsManifest.exports, true);
@@ -125,6 +126,14 @@ async function main() {
     true,
   );
   assert.equal("./market-news/openai" in integrationsManifest.exports, true);
+  assert.equal(
+    "./context-brain/openai-composition" in integrationsManifest.exports,
+    true,
+  );
+  assert.equal(
+    "./context-brain/openai-extraction" in integrationsManifest.exports,
+    true,
+  );
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({
@@ -454,6 +463,17 @@ async function main() {
         name: "dynamic Slack image check outside its server composition",
         ruleId: "no-restricted-syntax",
         source: 'void import("@provena/integrations/slack/image-check");',
+      },
+      {
+        allowed: false,
+        name: "MCP client metadata fetch stays outside web",
+        source: 'import "@provena/integrations/mcp-client-metadata";',
+      },
+      {
+        allowed: false,
+        name: "dynamic MCP client metadata fetch stays outside web",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/mcp-client-metadata");',
       },
       {
         allowed: false,

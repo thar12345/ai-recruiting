@@ -432,18 +432,18 @@ select is(pg_temp.ov() -> 'companies_json' -> 4 -> 'liveSignalCount',
   '2'::jsonb, 'a stale company still lists its last live signals');
 select is(pg_temp.ov() -> 'companies_json' -> 1 -> 'signals',
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-    'signalId', pg_temp.tid(101), 'kind', 'layoffs', 'strength', 'high', 'origin', 'news_research',
-    'occurredOn', pg_temp.today() - 10, 'sourceUrl', 'https://news.example.test/story-101',
+    'signalId', pg_temp.tid(101), 'kind', 'layoffs', 'functionKey', null, 'strength', 'high',
+    'origin', 'news_research', 'occurredOn', pg_temp.today() - 10, 'sourceUrl', 'https://news.example.test/story-101',
     'publisher', 'news.example.test')),
   'a live news signal carries its page and publisher, and the signal that is not live is absent');
 select is((select pg_catalog.string_agg(key_row.key, ',' order by key_row.key collate "C")
   from pg_catalog.jsonb_object_keys(pg_temp.ov() -> 'companies_json' -> 1 -> 'signals' -> 0)
     as key_row(key)),
-  'kind,occurredOn,origin,publisher,signalId,sourceUrl,strength',
-  'a signal has exactly seven keys');
+  'functionKey,kind,occurredOn,origin,publisher,signalId,sourceUrl,strength',
+  'a signal has exactly eight keys');
 select is(pg_temp.ov() -> 'companies_json' -> 4 -> 'signals' -> 1,
   pg_catalog.jsonb_build_object('signalId', pg_temp.tid(402), 'kind', 'vesting_cohort',
-    'strength', 'low', 'origin', 'data_rule', 'occurredOn', pg_temp.today() - 30,
+    'functionKey', null, 'strength', 'low', 'origin', 'data_rule', 'occurredOn', pg_temp.today() - 30,
     'sourceUrl', null, 'publisher', null),
   'a data rule signal has no page and no publisher');
 select is(pg_temp.ov()::text like '%secret-%', false,
@@ -461,6 +461,7 @@ select is(pg_temp.ov() -> 'changes_json' -> 2,
     'companyName', 'Sr Delta Co', 'change', 'lost', 'reason', 'faded',
     'changedOn', pg_temp.today(),
     'signal', pg_catalog.jsonb_build_object('signalId', pg_temp.tid(401), 'kind', 'hiring_freeze',
+      'functionKey', null,
       'strength', 'medium', 'origin', 'news_research', 'occurredOn', pg_temp.today() - 4,
       'sourceUrl', 'https://news.example.test/story-401', 'publisher', 'news.example.test')),
   'a change names its company, what changed, why, the day and the signal, whether or not it is still live');
@@ -596,6 +597,7 @@ select is(pg_temp.det(2) -> 'changes_json' -> 1,
     'companyName', 'Sr Bravo Co', 'change', 'gained', 'reason', 'rule_true',
     'changedOn', pg_temp.today() - 5,
     'signal', pg_catalog.jsonb_build_object('signalId', pg_temp.tid(202), 'kind', 'stalled_funding',
+      'functionKey', null,
       'strength', 'medium', 'origin', 'data_rule', 'occurredOn', pg_temp.today() - 40,
       'sourceUrl', null, 'publisher', null)),
   'a change in the history has the overview''s seven keys');
@@ -663,7 +665,7 @@ select is(pg_temp.tgt(100, array[pg_temp.tid(1001)]) -> 'companies_json' -> 0,
         'scoredOn', pg_temp.today()),
       'liveSignalCount', 1, 'signalsTruncated', false,
       'signals', pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-        'signalId', pg_temp.tid(101), 'kind', 'layoffs', 'strength', 'high',
+        'signalId', pg_temp.tid(101), 'kind', 'layoffs', 'functionKey', null, 'strength', 'high',
         'origin', 'news_research', 'occurredOn', pg_temp.today() - 10,
         'sourceUrl', 'https://news.example.test/story-101', 'publisher', 'news.example.test')))),
   'a matched target carries its market company, its score and its signals in one object');
@@ -1082,8 +1084,8 @@ select is(pg_temp.trap(pg_catalog.format($q$do $d$ begin
 
 select pg_temp.mk(11, 'Sr Kilo Co', 'tracked', null, 0, 0);
 select is(pg_temp.q(pg_catalog.format($q$select private.market_signal_input_fingerprint(%L)$q$, pg_temp.tid(11))),
-  pg_catalog.md5('0|tracked|||0||||0|'),
-  'a company with no day, no points, no snapshot and no signal has the digest of its bare inputs: lock version, status, and empty day, origin, count zero, empty time, snapshot, settlement, count zero and empty time');
+  pg_catalog.md5('0|tracked|||0||||0||||0'),
+  'a company with no day, no points, no snapshot and no signal has the digest of its bare inputs: lock version, status, and empty day, origin, count zero, empty time, snapshot, settlement, count zero, empty time, enrichment and its settlement, and count zero');
 create function pg_temp.fp(p_company integer) returns text language sql as $function$
   select pg_temp.q(pg_catalog.format($q$select private.market_signal_input_fingerprint(%L)$q$,
     pg_temp.tid(p_company)))
@@ -1095,7 +1097,7 @@ select is((select print from sr_prints where label = 'before'), pg_temp.fp(11),
   'two reads with nothing changed give one digest');
 select is(pg_temp.setl(11, pg_temp.today_text(3), 0, 22) ->> 'outcome', 'set',
   'a Member marks the company listed');
-select is(pg_temp.fp(11), pg_catalog.md5('1|tracked|' || pg_temp.today_text(3) || '|member|0||||0|'),
+select is(pg_temp.fp(11), pg_catalog.md5('1|tracked|' || pg_temp.today_text(3) || '|member|0||||0||||0'),
   'the digest now holds the day, the origin and the new lock version');
 select is((select print from sr_prints where label = 'before') = pg_temp.fp(11), false,
   'so it is not the digest read before the decision');
@@ -1106,16 +1108,23 @@ language sql as $function$
       'market-signal-rules-v1',
       %L::jsonb)$q$,
     pg_temp.tid(p_company), p_fingerprint, pg_temp.today(),
-    pg_temp.q($q$select market_signal_rules_json::text
-      from private.current_autonomous_sourcing_policy()$q$),
-    pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 0, 'liveSignalIds', '[]'::jsonb,
-      'rules', pg_catalog.jsonb_build_array(
-        pg_catalog.jsonb_build_object('kind', 'stalled_funding', 'state', 'unknown', 'strength', null,
-          'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false),
-        pg_catalog.jsonb_build_object('kind', 'headcount_shrinking', 'state', 'unknown', 'strength', null,
-          'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false),
-        pg_catalog.jsonb_build_object('kind', 'vesting_cohort', 'state', 'unknown', 'strength', null,
-          'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false)))::text))
+    pg_temp.q($q$select private.market_signal_rules_in_force(policy_row)::text
+      from private.current_autonomous_sourcing_policy() as policy_row$q$),
+    pg_catalog.jsonb_build_object('schemaVersion', 2, 'score', 0, 'liveSignalIds', '[]'::jsonb,
+      'rules', (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+          'kind', slot.kind, 'functionKey', slot.function_key, 'state', 'unknown', 'strength', null,
+          'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false)
+        order by slot.ordinal)
+        from (values
+          (1, 'stalled_funding', null), (2, 'headcount_shrinking', null),
+          (3, 'vesting_cohort', null), (4, 'recent_raise', null), (5, 'hiring_slowdown', null),
+          (6, 'function_shrinking', 'sales'), (7, 'function_shrinking', 'engineering'),
+          (8, 'function_shrinking', 'product'), (9, 'function_shrinking', 'marketing'),
+          (10, 'function_shrinking', 'customer_success'), (11, 'function_shrinking', 'operations'),
+          (12, 'function_shrinking', 'finance'), (13, 'function_shrinking', 'people'),
+          (14, 'function_shrinking', 'design'), (15, 'function_shrinking', 'legal'),
+          (16, 'function_shrinking', 'research'), (17, 'function_shrinking', 'consulting')
+        ) as slot (ordinal, kind, function_key)))::text))
 $function$;
 grant execute on function pg_temp.apply_with(integer, text) to public;
 select is(pg_temp.apply_with(11, (select print from sr_prints where label = 'before')) ->> 'outcome',
@@ -1124,10 +1133,10 @@ select is(pg_temp.snap(11), '1|' || pg_temp.today_text(3) || '|member|-|false|tr
   'and wrote nothing');
 select is(pg_temp.setl(11, pg_temp.today_text(3), 1, 23) ->> 'outcome', 'unchanged',
   'an unchanged request');
-select is(pg_temp.fp(11), pg_catalog.md5('1|tracked|' || pg_temp.today_text(3) || '|member|0||||0|'),
+select is(pg_temp.fp(11), pg_catalog.md5('1|tracked|' || pg_temp.today_text(3) || '|member|0||||0||||0'),
   'leaves the digest as it was');
 select is(pg_temp.setl(11, null, 1, 24) ->> 'outcome', 'cleared', 'a clear');
-select is(pg_temp.fp(11), pg_catalog.md5('2|tracked||member|0||||0|'),
+select is(pg_temp.fp(11), pg_catalog.md5('2|tracked||member|0||||0||||0'),
   'changes it again, with the origin and no day');
 select is(pg_temp.pending(11), 'true'::jsonb, 'the clear waits for an evaluation');
 select is(pg_temp.apply_with(11, pg_temp.fp(11)) ->> 'outcome', 'applied',

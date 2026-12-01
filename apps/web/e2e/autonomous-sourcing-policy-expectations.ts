@@ -2,8 +2,8 @@ import {
   autonomousSourcingPolicyDefaults,
   autonomousSourcingPolicyGroups,
   autonomousSourcingPolicySettings,
-  defaultMarketSignalRules,
-  marketSignalKinds,
+  defaultMarketSignalRulesDocument,
+  marketSignalRulesDocumentKinds,
   marketSignalStrengths,
   type AutonomousSourcingPolicyGroup,
   type AutonomousSourcingPolicyIntegerSetting,
@@ -47,6 +47,8 @@ function integerValue(
       return percent.format(stored / 100);
     case "days":
       return counted(stored, "day", "days");
+    case "hours":
+      return counted(stored, "hour", "hours");
     case "credits":
       return counted(stored, "credit", "credits");
     case "count":
@@ -76,9 +78,31 @@ export function expectedSeedRows(
           },
         ];
       }
+      if (setting.kind === "switch") {
+        const stored = autonomousSourcingPolicyDefaults[setting.key];
+        if (typeof stored !== "boolean") throw new Error("Not a switch.");
+        return [
+          {
+            appliesAt,
+            label: items[setting.key] ?? "",
+            value: stored ? copy.values.on : copy.values.off,
+          },
+        ];
+      }
+      if (setting.kind === "date") {
+        const stored = autonomousSourcingPolicyDefaults[setting.key];
+        if (stored !== null) throw new Error("The go-live date starts unset.");
+        return [
+          {
+            appliesAt,
+            label: items[setting.key] ?? "",
+            value: copy.values.unset,
+          },
+        ];
+      }
       return [
-        ...marketSignalKinds.map((kind) => {
-          const months = defaultMarketSignalRules.fadeMonths[kind];
+        ...marketSignalRulesDocumentKinds.map((kind) => {
+          const months = defaultMarketSignalRulesDocument.fadeMonths[kind];
           return {
             appliesAt,
             label: copy.items[`fade_${kind}`],
@@ -92,7 +116,7 @@ export function expectedSeedRows(
           appliesAt,
           label: copy.items[`weight_${strength}`],
           value: counted(
-            defaultMarketSignalRules.weights[strength],
+            defaultMarketSignalRulesDocument.weights[strength],
             "point",
             "points",
           ),

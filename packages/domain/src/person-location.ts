@@ -491,3 +491,56 @@ export function personLocationCountry(location: string | null): string | null {
   }
   return null;
 }
+
+function wordsOf(text: string): string {
+  return ` ${text
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()} `;
+}
+
+const bareUnitedStatesNames: ReadonlySet<string> = new Set([
+  "us",
+  "u s",
+  "america",
+]);
+const capitalUnitedStates = /(?<![\p{L}\p{N}])(?:US|U\.S\.)(?![\p{L}\p{N}])/u;
+
+/**
+ * The ISO 3166 alpha-2 countries a sentence names as whole words, sorted. It reads a rule sentence such as
+ * "Based in the US or Canada", not a person's location: country names and aliases from the table above, a
+ * US state or Canadian province name (not the ambiguous "Georgia") as its country, and "US" or "U.S." only
+ * when written in capitals, because "join us" is not a country. A state or province is read first and set
+ * aside, so "New Mexico" does not also name Mexico. A sentence that names none gives an empty list, which a
+ * caller treats as "cannot tell".
+ */
+export function countriesNamedInLocationText(text: string): readonly string[] {
+  const found = new Set<string>();
+  if (capitalUnitedStates.test(text)) found.add("US");
+
+  let remaining = wordsOf(text);
+  const take = (name: string, code: string): void => {
+    const needle = wordsOf(name);
+    if (remaining.includes(needle)) {
+      found.add(code);
+      remaining = remaining.split(needle).join(" ");
+    }
+  };
+  const longestFirst = (names: readonly string[]): readonly string[] =>
+    [...names].sort((a, b) => b.length - a.length);
+
+  for (const name of longestFirst([
+    ...stateNames,
+    ...stateNamesNeedingContext,
+  ])) {
+    take(name, "US");
+  }
+  for (const name of longestFirst([...provinceNames])) take(name, "CA");
+  for (const name of longestFirst([...countryByName.keys()])) {
+    if (bareUnitedStatesNames.has(name)) continue;
+    take(name, countryByName.get(name) ?? "");
+  }
+  found.delete("");
+  return Object.freeze([...found].sort());
+}

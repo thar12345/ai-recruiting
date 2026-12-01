@@ -11,6 +11,7 @@ import type {
 import { MarketSignalSummary } from "./market-signal-summary";
 
 const news: MarketSignalItemView = {
+  functionKey: null,
   kind: "layoffs",
   occurredOn: "2026-11-13",
   signalId: "00000000-0000-4000-8000-000000000101",
@@ -22,6 +23,7 @@ const news: MarketSignalItemView = {
   strength: "high",
 };
 const data: MarketSignalItemView = {
+  functionKey: null,
   kind: "stalled_funding",
   occurredOn: "2026-10-01",
   signalId: "00000000-0000-4000-8000-000000000102",

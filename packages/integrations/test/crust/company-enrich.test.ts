@@ -6,6 +6,7 @@ import {
   createCrustCompanyEnrich,
   crustCompanyEnrichMaximum,
   projectCompanyEnrichObservations,
+  readCompanyEnrichEntry,
   crustCompanyEnrichUrl,
   unavailableCompanyEnrich,
 } from "../../src/crust/company-enrich.ts";
@@ -256,5 +257,59 @@ describe("projectCompanyEnrichObservations", () => {
   it("still refuses a duplicate id and more entries than requested", () => {
     expect(read([entry("900101"), entry(900101)], [900101, 900102])).toBeNull();
     expect(read([entry("900101"), entry("900102")], [900101])).toBeNull();
+  });
+});
+
+describe("readCompanyEnrichEntry", () => {
+  const entry = (matchedOn: unknown, matches: unknown, extra = {}) => ({
+    match_type: "crustdata_company_id",
+    matched_on: matchedOn,
+    matches,
+    ...extra,
+  });
+  const company = (data: Record<string, unknown> = {}) => [
+    { company_data: { crustdata_company_id: 900_101, ...data } },
+  ];
+
+  it("reads the data of the one entry for the requested id", () => {
+    expect(
+      readCompanyEnrichEntry(
+        [entry("900101", company({ funding: { milestones: [] } }))],
+        900_101,
+      ),
+    ).toEqual({
+      company: { crustdata_company_id: 900_101, funding: { milestones: [] } },
+      kind: "matched",
+      providerCompanyId: 900_101,
+    });
+    expect(
+      readCompanyEnrichEntry([entry(900_101, company())], 900_101),
+    ).toMatchObject({ kind: "matched" });
+  });
+
+  it("reads an empty matches as an id Crustdata does not know", () => {
+    expect(readCompanyEnrichEntry([entry("900101", [])], 900_101)).toEqual({
+      kind: "not_found",
+      providerCompanyId: 900_101,
+    });
+    expect(
+      readCompanyEnrichEntry([entry("900101", undefined)], 900_101),
+    ).toMatchObject({ kind: "not_found" });
+  });
+
+  it.each([
+    ["an answer that is not an array", { matches: [] }],
+    ["no entry", []],
+    ["two entries", [entry("900101", []), entry("900101", [])]],
+    ["an entry for another id", [entry("900202", company())]],
+    ["a matched_on with a leading zero", [entry("0900101", company())]],
+    ["a matched_on that is not an id", [entry("name", company())]],
+    ["a first match with no company data", [entry("900101", [{}])]],
+    [
+      "a company data that names another id",
+      [entry("900101", [{ company_data: { crustdata_company_id: 900_202 } }])],
+    ],
+  ])("reads %s as unreadable", (_label, body) => {
+    expect(readCompanyEnrichEntry(body, 900_101)).toBeNull();
   });
 });

@@ -547,6 +547,7 @@ describe("the record", () => {
     events: [
       {
         detail: "scale_major",
+        functionKey: null,
         kind: "layoffs",
         leaderRole: null,
         marketCompanyId: ids.company,
@@ -554,6 +555,17 @@ describe("the record", () => {
         publisher: "news.example.test",
         sourceUrl: "https://news.example.test/story-1",
         strength: "high",
+      },
+      {
+        detail: "arrival_function_head",
+        functionKey: "sales",
+        kind: "leadership_arrival",
+        leaderRole: "function_head",
+        marketCompanyId: ids.company,
+        occurredOn: "2026-11-12",
+        publisher: "news.example.test",
+        sourceUrl: "https://news.example.test/story-3",
+        strength: "medium",
       },
     ],
     eventsReturned: 3,
@@ -609,6 +621,7 @@ describe("the record", () => {
       [
         {
           detail: "scale_major",
+          functionKey: null,
           kind: "layoffs",
           leaderRole: null,
           marketCompanyId: ids.company,
@@ -616,6 +629,17 @@ describe("the record", () => {
           publisher: "news.example.test",
           sourceUrl: "https://news.example.test/story-1",
           strength: "high",
+        },
+        {
+          detail: "arrival_function_head",
+          functionKey: "sales",
+          kind: "leadership_arrival",
+          leaderRole: "function_head",
+          marketCompanyId: ids.company,
+          occurredOn: "2026-11-12",
+          publisher: "news.example.test",
+          sourceUrl: "https://news.example.test/story-3",
+          strength: "medium",
         },
       ],
       [
@@ -752,6 +776,14 @@ describe("the record", () => {
       {
         ...succeeded,
         events: [{ ...succeeded.events[0]!, occurredOn: "yesterday" }],
+      },
+      {
+        ...succeeded,
+        events: [{ ...succeeded.events[1]!, functionKey: "other" }],
+      },
+      {
+        ...succeeded,
+        events: [{ ...succeeded.events[1]!, functionKey: "plumbing" }],
       },
       {
         ...succeeded,

@@ -23,6 +23,7 @@ vi.mock("../observability", () => ({
 import type {
   EnqueueMarketDataRefreshPortResult,
   MarketDataRefreshPort,
+  MarketRefreshWorkerPort,
   MarketSignalPort,
 } from "@provena/application";
 import { defaultMarketSignalRules } from "@provena/domain";
@@ -52,7 +53,10 @@ const queued = (
 });
 
 type Store = MarketDataRefreshPort &
+  Pick<MarketRefreshWorkerPort, "openScheduledMarketRefresh"> &
   MarketSignalPort & { signals: FakeMarketSignalStore };
+
+const requestId = "00000000-0000-4000-8000-000000000c02";
 
 const day = "2026-11-23";
 const companyId = (n: number) =>
@@ -68,6 +72,9 @@ function database(
   return {
     applyMarketCompanySignals: signals.applyMarketCompanySignals,
     enqueueMarketDataRefresh: enqueue,
+    openScheduledMarketRefresh: vi
+      .fn<MarketRefreshWorkerPort["openScheduledMarketRefresh"]>()
+      .mockResolvedValue({ outcome: "opened", requestId }),
     readMarketSignalInputs: signals.readMarketSignalInputs,
     signals,
   };
@@ -85,14 +92,23 @@ const noSignals = {
   vestingNoDepth: 0,
 };
 
-function workflow(store: Store, available = true) {
+function workflow(
+  store: Store,
+  available = true,
+  sleeps: readonly string[] = [],
+) {
   const fn = createEnqueueMarketDataRefresh(
     new Inngest({ id: "enqueue-market-data-refresh-test", isDev: true }),
     store,
     available,
     { correlationId: () => correlation },
   );
-  return new InngestTestEngine({ function: fn });
+  // The engine does not resolve a sleep on its own, so each sleep a test reaches is mocked as a step
+  // that completes at once.
+  return new InngestTestEngine({
+    function: fn,
+    steps: sleeps.map((id) => ({ handler: () => undefined, id })),
+  });
 }
 
 const cronEvent = { data: {}, name: "inngest/scheduled.timer" };
@@ -154,10 +170,14 @@ describe("enqueue the daily market company lookups", () => {
       batchSize: 250,
       correlationId: correlation,
     });
-    expect(Object.keys(result.state)).toHaveLength(4);
+    expect(Object.keys(result.state)).toHaveLength(5);
     assertNoPersonalData("market data refresh result", result.result);
     assertNoPersonalData("market data refresh logs", logged);
     expect(logged).toEqual([
+      {
+        fields: { attempt: 0, outcome: "opened" },
+        message: "market_refresh_opened",
+      },
       {
         fields: {
           call: 0,
@@ -232,7 +252,7 @@ describe("enqueue the daily market company lookups", () => {
       { batchSize: 250, correlationId: correlation },
       { batchSize: 250, correlationId: correlation },
     ]);
-    expect(Object.keys(result.state)).toHaveLength(6);
+    expect(Object.keys(result.state)).toHaveLength(7);
   });
 
   it("answers already enqueued without queueing anything again", async () => {
@@ -335,7 +355,7 @@ describe("enqueue the daily market company lookups", () => {
     const result = await workflow(store).execute({ events: [cronEvent] });
 
     expect(result.error).toBeUndefined();
-    expect(Object.keys(result.state)).toHaveLength(6);
+    expect(Object.keys(result.state)).toHaveLength(7);
     expect(result.result).toMatchObject({
       outcome: "queued",
       scored: 60,
@@ -440,5 +460,120 @@ describe("enqueue the daily market company lookups", () => {
     expect(
       (result.error as { message?: string } | undefined)?.message,
     ).toContain("market_signal_recompute_read_refused");
+  });
+});
+
+describe("opening the day's scheduled run", () => {
+  it("opens the run before it queues anything, with the cron's correlation id", async () => {
+    const store = database();
+    const result = await workflow(store).execute({ events: [cronEvent] });
+
+    expect(result.error).toBeUndefined();
+    expect(store.openScheduledMarketRefresh).toHaveBeenCalledTimes(1);
+    expect(store.openScheduledMarketRefresh).toHaveBeenCalledWith(correlation);
+    expect(
+      vi.mocked(store.openScheduledMarketRefresh).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(store.enqueueMarketDataRefresh).mock.invocationCallOrder[0]!,
+    );
+    assertNoPersonalData("market refresh logs", logged);
+  });
+
+  it("goes on when the day's run is already open", async () => {
+    const store = database();
+    vi.mocked(store.openScheduledMarketRefresh).mockResolvedValue({
+      outcome: "already_open",
+      requestId,
+    });
+    const result = await workflow(store).execute({ events: [cronEvent] });
+
+    expect(result.error).toBeUndefined();
+    expect(store.enqueueMarketDataRefresh).toHaveBeenCalledTimes(1);
+    expect(result.result).toMatchObject({ outcome: "queued", queuedCount: 12 });
+  });
+
+  it("waits a minute at a time while a manual refresh runs, then opens the run and queues the day", async () => {
+    const store = database();
+    vi.mocked(store.openScheduledMarketRefresh)
+      .mockResolvedValueOnce({
+        outcome: "manual_running",
+        requestId,
+        waitUntil: "2026-11-29T05:00:00.000Z",
+      })
+      .mockResolvedValueOnce({
+        outcome: "manual_running",
+        requestId,
+        waitUntil: "2026-11-29T05:00:00.000Z",
+      })
+      .mockResolvedValueOnce({ outcome: "opened", requestId });
+    const result = await workflow(store, true, [
+      "wait-for-manual-market-refresh-0",
+      "wait-for-manual-market-refresh-1",
+    ]).execute({ events: [cronEvent] });
+
+    expect(result.error).toBeUndefined();
+    expect(store.openScheduledMarketRefresh).toHaveBeenCalledTimes(3);
+    expect(store.enqueueMarketDataRefresh).toHaveBeenCalledTimes(1);
+    expect(
+      logged
+        .filter((entry) => entry.message === "market_refresh_opened")
+        .map((entry) => entry.fields),
+    ).toEqual([
+      { attempt: 0, outcome: "manual_running" },
+      { attempt: 1, outcome: "manual_running" },
+      { attempt: 2, outcome: "opened" },
+    ]);
+  });
+
+  it("stops waiting after 160 minutes, leaves the run unopened, and still queues the day and evaluates the signals", async () => {
+    const store = database();
+    vi.mocked(store.openScheduledMarketRefresh).mockResolvedValue({
+      outcome: "manual_running",
+      requestId,
+      waitUntil: "2026-11-29T05:00:00.000Z",
+    });
+    const result = await workflow(
+      store,
+      true,
+      Array.from(
+        { length: 159 },
+        (_, n) => `wait-for-manual-market-refresh-${n}`,
+      ),
+    ).execute({ events: [cronEvent] });
+
+    expect(result.error).toBeUndefined();
+    expect(store.openScheduledMarketRefresh).toHaveBeenCalledTimes(160);
+    expect(store.enqueueMarketDataRefresh).toHaveBeenCalledTimes(1);
+    expect(result.result).toMatchObject({ outcome: "queued", queuedCount: 12 });
+    expect(result.result).toHaveProperty("scored");
+    expect(
+      logged.filter((entry) => entry.message === "market_refresh_opened"),
+    ).toHaveLength(160);
+  }, 120_000);
+
+  it("throws, so the run is retried, when the door refuses the call", async () => {
+    const store = database();
+    vi.mocked(store.openScheduledMarketRefresh).mockResolvedValue({
+      outcome: "invalid_request",
+    });
+    const result = await workflow(store).execute({ events: [cronEvent] });
+
+    expect(
+      (result.error as { message?: string } | undefined)?.message,
+    ).toContain("market_refresh_open_invalid");
+    expect(store.enqueueMarketDataRefresh).not.toHaveBeenCalled();
+  });
+
+  it("does not open a run when the refresh is not available, and still evaluates the signals", async () => {
+    const store = database();
+    const result = await workflow(store, false).execute({
+      events: [cronEvent],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(store.openScheduledMarketRefresh).not.toHaveBeenCalled();
+    expect(result.result).toMatchObject({
+      outcome: "configuration_unavailable",
+    });
   });
 });

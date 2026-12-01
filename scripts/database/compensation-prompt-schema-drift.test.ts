@@ -6,7 +6,7 @@ import { candidateCompensationModelOutputJsonSchema } from "../../packages/contr
 
 const migration = readFileSync(
   new URL(
-    "../../supabase/migrations/20261130063624_candidate_compensation_prompt_v1.sql",
+    "../../supabase/migrations/20261201093624_candidate_compensation_prompt_v1.sql",
     import.meta.url,
   ),
   "utf8",

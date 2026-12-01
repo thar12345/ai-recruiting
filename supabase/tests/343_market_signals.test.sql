@@ -220,9 +220,16 @@ create function pg_temp.fp(p_company integer) returns text language sql as $func
   select pg_temp.q(pg_catalog.format($q$select private.market_signal_input_fingerprint(%L)$q$,
     pg_temp.tid(p_company)))
 $function$;
-create function pg_temp.rules() returns jsonb language sql as $function$
+-- The stored rules document of the current policy: ten fades, which only the validator reads.
+create function pg_temp.document() returns jsonb language sql as $function$
   select pg_temp.q($q$select market_signal_rules_json::text
     from private.current_autonomous_sourcing_policy()$q$)::jsonb
+$function$;
+-- The rules in force, which the read door returns and the apply door compares: the stored document with
+-- the talent intelligence fades merged in.
+create function pg_temp.rules() returns jsonb language sql as $function$
+  select pg_temp.q($q$select private.market_signal_rules_in_force(policy_row)::text
+    from private.current_autonomous_sourcing_policy() as policy_row$q$)::jsonb
 $function$;
 create function pg_temp.policy() returns uuid language sql as $function$
   select pg_temp.q($q$select id::text from private.current_autonomous_sourcing_policy()$q$)::uuid
@@ -231,21 +238,38 @@ $function$;
 -- One rule of a derivation. A rule found true carries its strength, event day and evidence; any
 -- other state carries none.
 create function pg_temp.r(p_kind text, p_state text, p_strength text default null,
-  p_occurred date default null) returns jsonb language sql as $function$
+  p_occurred date default null, p_function text default null) returns jsonb language sql as $function$
   select pg_catalog.jsonb_build_object(
-    'kind', p_kind, 'state', p_state,
+    'kind', p_kind, 'functionKey', p_function, 'state', p_state,
     'strength', case when p_state = 'true' then p_strength end,
     'occurredOn', case when p_state = 'true' then p_occurred::text end,
-    'dedupeKey', case when p_state = 'true' then p_kind || ':' || p_occurred::text end,
+    'dedupeKey', case when p_state = 'true'
+      then p_kind || ':' || coalesce(p_function || ':', '') || p_occurred::text end,
     'evidence', case when p_state = 'true' then '{"figure": 7}'::jsonb end,
     'live', p_state = 'true')
 $function$;
--- A derivation of the three data rules, each as found: s stalled funding, h headcount shrinking
--- and v vesting cohort.
+-- The fourteen slots of a derivation that no test of the three original rules is about: recent raise and
+-- hiring slowdown, and function shrinking for each of the twelve functions, each not judged.
+create function pg_temp.slots() returns jsonb language sql as $function$
+  select pg_catalog.jsonb_build_array(pg_temp.r('recent_raise', 'unknown'),
+      pg_temp.r('hiring_slowdown', 'unknown'))
+    || (select pg_catalog.jsonb_agg(pg_temp.r('function_shrinking', 'unknown', null, null, team.name)
+      order by team.name)
+      from pg_catalog.unnest(array['sales', 'engineering', 'product', 'marketing', 'customer_success',
+        'operations', 'finance', 'people', 'design', 'legal', 'research', 'consulting']) as team(name))
+$function$;
+-- A derivation of the data rules, each as found: s stalled funding, h headcount shrinking and v vesting
+-- cohort, and the fourteen slots of the other rules not judged.
 create function pg_temp.der(p_score integer, p_live jsonb, p_s jsonb, p_h jsonb, p_v jsonb)
 returns jsonb language sql as $function$
-  select pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', p_score,
-    'liveSignalIds', p_live, 'rules', pg_catalog.jsonb_build_array(p_s, p_h, p_v))
+  select pg_catalog.jsonb_build_object('schemaVersion', 2, 'score', p_score,
+    'liveSignalIds', p_live,
+    'rules', pg_catalog.jsonb_build_array(p_s, p_h, p_v) || pg_temp.slots())
+$function$;
+-- The same from the three rules as one array.
+create function pg_temp.derm(p_score integer, p_live jsonb, p_three jsonb)
+returns jsonb language sql as $function$
+  select pg_temp.der(p_score, p_live, p_three -> 0, p_three -> 1, p_three -> 2)
 $function$;
 create function pg_temp.idle() returns jsonb language sql as $function$
   select pg_temp.der(0, '[]'::jsonb, pg_temp.r('stalled_funding', 'unknown'),
@@ -331,8 +355,8 @@ language sql as $function$
 $function$;
 grant execute on function pg_temp.mc(integer, text, integer, date),
   pg_temp.sg(integer, integer, text, text, date, boolean, date, text, date), pg_temp.fp(integer),
-  pg_temp.rules(), pg_temp.policy(), pg_temp.r(text, text, text, date),
-  pg_temp.der(integer, jsonb, jsonb, jsonb, jsonb), pg_temp.idle(), pg_temp.ids(integer[]),
+  pg_temp.rules(), pg_temp.document(), pg_temp.policy(), pg_temp.r(text, text, text, date, text), pg_temp.slots(),
+  pg_temp.der(integer, jsonb, jsonb, jsonb, jsonb), pg_temp.derm(integer, jsonb, jsonb), pg_temp.idle(), pg_temp.ids(integer[]),
   pg_temp.ap(integer, jsonb, text, date, jsonb, uuid, text), pg_temp.out(integer, jsonb),
   pg_temp.sig(integer), pg_temp.chg(integer), pg_temp.sc(integer), pg_temp.cnt(integer),
   pg_temp.rd(integer), pg_temp.wja(text), pg_temp.page(integer, integer) to public;
@@ -368,16 +392,16 @@ $function$;
 -- The default rules with one path replaced.
 create function pg_temp.with_rule(p_path text[], p_value jsonb) returns boolean
 language sql as $function$
-  select pg_temp.valid(pg_catalog.jsonb_set(pg_temp.rules(), p_path, p_value))
+  select pg_temp.valid(pg_catalog.jsonb_set(pg_temp.document(), p_path, p_value))
 $function$;
 -- The default rules with one key removed.
 create function pg_temp.without_rule(p_path text[]) returns boolean language sql as $function$
-  select pg_temp.valid(pg_temp.rules() #- p_path)
+  select pg_temp.valid(pg_temp.document() #- p_path)
 $function$;
 grant execute on function pg_temp.valid(jsonb), pg_temp.with_rule(text[], jsonb),
   pg_temp.without_rule(text[]) to public;
 
-select is(pg_temp.valid(pg_temp.rules()), true, 'the validator accepts the default rules');
+select is(pg_temp.valid(pg_temp.document()), true, 'the validator accepts the default rules');
 select is(pg_temp.valid(null), false, 'the validator refuses no document');
 select is(pg_temp.valid('[]'::jsonb), false, 'and an array');
 select is(pg_temp.without_rule('{fadeMonths,layoffs}'), false, 'and a missing kind');
@@ -690,7 +714,7 @@ select is((select pg_catalog.string_agg(row_value ->> 'market_company_id', ',' o
    from pg_catalog.unnest(array[1, 2, 3, 4, 6, 8]) as n),
   'it holds every tracked company not scored today and every dormant one whose score is not zero');
 select is((pg_temp.page(null, 50) -> 0) - 'market_company_id' - 'tracking_status' - 'listed_on'
-    - 'input_fingerprint' - 'points_json' - 'funding_json' - 'signals_json',
+    - 'input_fingerprint' - 'points_json' - 'funding_json' - 'signals_json' - 'enrichment_json',
   pg_catalog.jsonb_build_object('outcome', 'read', 'as_of', pg_temp.today(),
     'policy_version_id', pg_temp.policy(), 'rules_json', pg_temp.rules(), 'has_more', false,
     'remaining_count', 6),
@@ -822,7 +846,7 @@ select is((select pg_catalog.string_agg(signal ->> 'id', ',' order by signal ->>
 select is((select signal from pg_catalog.jsonb_array_elements(pg_temp.rd(10) -> 'signals_json') as signal
   where signal ->> 'id' = pg_temp.tid(22)::text),
   pg_catalog.jsonb_build_object('id', pg_temp.tid(22), 'kind', 'vesting_cohort',
-    'origin', 'data_rule', 'strength', 'low', 'occurredOn', pg_temp.months_ago(100)::text,
+    'functionKey', null, 'origin', 'data_rule', 'strength', 'low', 'occurredOn', pg_temp.months_ago(100)::text,
     'endedOn', pg_temp.months_ago(99)::text, 'lastConfirmedOn', pg_temp.months_ago(100)::text,
     'isLive', false, 'dedupeKey', 'vesting_cohort:' || pg_temp.months_ago(100)::text),
   'a signal is read with exactly its days, strength, liveness and key');
@@ -929,18 +953,16 @@ create temporary table ms_bad (label text primary key, derivation jsonb not null
 grant all on ms_bad to public;
 insert into ms_bad (label, derivation) values
   ('a_extra_key', pg_temp.idle() || '{"extra": 1}'::jsonb),
-  ('b_schema_version', pg_catalog.jsonb_set(pg_temp.idle(), '{schemaVersion}', '2'::jsonb)),
+  ('b_schema_version', pg_catalog.jsonb_set(pg_temp.idle(), '{schemaVersion}', '1'::jsonb)),
   ('c_negative_score', pg_catalog.jsonb_set(pg_temp.idle(), '{score}', '-1'::jsonb)),
   ('d_score_over_cap', pg_catalog.jsonb_set(pg_temp.idle(), '{score}', '10001'::jsonb)),
   ('e_fractional_score', pg_catalog.jsonb_set(pg_temp.idle(), '{score}', '1.5'::jsonb)),
   ('f_rules_not_array', pg_catalog.jsonb_set(pg_temp.idle(), '{rules}', '{}'::jsonb)),
-  ('g_two_rules', pg_catalog.jsonb_set(pg_temp.idle(), '{rules}', (pg_temp.idle() -> 'rules') - 2)),
-  ('h_repeated_kind', pg_catalog.jsonb_set(pg_temp.idle(), '{rules}',
-    pg_catalog.jsonb_build_array(pg_temp.r('stalled_funding', 'unknown'),
-      pg_temp.r('stalled_funding', 'unknown'), pg_temp.r('vesting_cohort', 'unknown')))),
-  ('i_news_kind', pg_catalog.jsonb_set(pg_temp.idle(), '{rules}',
-    pg_catalog.jsonb_build_array(pg_temp.r('layoffs', 'unknown'),
-      pg_temp.r('headcount_shrinking', 'unknown'), pg_temp.r('vesting_cohort', 'unknown')))),
+  ('g_sixteen_rules', pg_catalog.jsonb_set(pg_temp.idle(), '{rules}', (pg_temp.idle() -> 'rules') - 2)),
+  ('h_repeated_kind', pg_catalog.jsonb_set(pg_temp.idle(), '{rules,1}',
+    pg_temp.r('stalled_funding', 'unknown'))),
+  ('i_news_kind', pg_catalog.jsonb_set(pg_temp.idle(), '{rules,1}',
+    pg_temp.r('layoffs', 'unknown'))),
   ('j_unknown_state', pg_catalog.jsonb_set(pg_temp.idle(), '{rules,0,state}', '"maybe"'::jsonb)),
   ('k_live_without_true', pg_catalog.jsonb_set(pg_temp.idle(), '{rules,0,live}', 'true'::jsonb)),
   ('l_true_without_strength', pg_temp.der(20, '[]'::jsonb, pg_temp.r('stalled_funding', 'unknown'),
@@ -1000,14 +1022,14 @@ select pg_temp.sg(41, 12, 'layoffs', 'low', pg_temp.today() - 10, true);
 select pg_temp.chgrow(41, 'gained', 'recorded', pg_temp.today() - 10);
 select is(pg_temp.out(12, pg_temp.idle()), 'invalid_request',
   'a dormant company is refused rules to apply');
-select is(pg_temp.out(12, '{"schemaVersion":1,"score":5,"rules":[],"liveSignalIds":[]}'::jsonb),
+select is(pg_temp.out(12, '{"schemaVersion":2,"score":5,"rules":[],"liveSignalIds":[]}'::jsonb),
   'invalid_request', 'and a score above zero');
-select is(pg_temp.out(12, pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 0,
+select is(pg_temp.out(12, pg_catalog.jsonb_build_object('schemaVersion', 2, 'score', 0,
   'rules', '[]'::jsonb, 'liveSignalIds', pg_catalog.jsonb_build_array(pg_temp.tid(41)))),
   'invalid_request', 'and a live signal');
 select is(pg_temp.cnt(12) || '/' || pg_temp.sc(12), '2:2/-:-:false:-',
   'and the refusals changed nothing');
-select is(pg_temp.ap(12, '{"schemaVersion":1,"score":0,"rules":[],"liveSignalIds":[]}'::jsonb),
+select is(pg_temp.ap(12, '{"schemaVersion":2,"score":0,"rules":[],"liveSignalIds":[]}'::jsonb),
   '{"outcome":"applied","gained_count":0,"lost_count":2,"openness_score":0}'::jsonb,
   'a dormant company with no score and nothing live is applied: both live signals are lost');
 select is(pg_temp.sig(40), 'headcount_shrinking:medium:' || (pg_temp.today() - 10)::text || ':'
@@ -1049,9 +1071,7 @@ select is(pg_temp.sc(13), '30:' || pg_temp.today()::text || ':true:market-signal
   'the company is scored with the day, the policy version and the rule version');
 
 -- Found true again the same day with a weaker strength: the signal is restated, no change row.
-select is(pg_temp.ap(13, pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 20,
-    'liveSignalIds', pg_catalog.jsonb_build_array(pg_temp.sigid(13, 'headcount_shrinking')),
-    'rules', pg_catalog.jsonb_build_array(pg_temp.r('stalled_funding', 'unknown'),
+select is(pg_temp.ap(13, pg_temp.derm(20, pg_catalog.jsonb_build_array(pg_temp.sigid(13, 'headcount_shrinking')), pg_catalog.jsonb_build_array(pg_temp.r('stalled_funding', 'unknown'),
       pg_temp.r('headcount_shrinking', 'true', 'medium', pg_temp.today()),
       pg_temp.r('vesting_cohort', 'unknown')))),
   '{"outcome":"applied","gained_count":0,"lost_count":0,"openness_score":20}'::jsonb,
@@ -1086,9 +1106,7 @@ select pg_temp.mc(15, 'tracked', 20, pg_temp.today() - 1);
 select pg_temp.sg(51, 15, 'headcount_shrinking', 'medium', pg_temp.today() - 10, true, null, null,
   pg_temp.today() - 1);
 select pg_temp.chgrow(51, 'gained', 'rule_true', pg_temp.today() - 10);
-select is(pg_temp.ap(15, pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 20,
-    'liveSignalIds', pg_catalog.jsonb_build_array(pg_temp.tid(51)),
-    'rules', pg_catalog.jsonb_build_array(pg_temp.r('stalled_funding', 'unknown'),
+select is(pg_temp.ap(15, pg_temp.derm(20, pg_catalog.jsonb_build_array(pg_temp.tid(51)), pg_catalog.jsonb_build_array(pg_temp.r('stalled_funding', 'unknown'),
       pg_temp.r('headcount_shrinking', 'unknown'), pg_temp.r('vesting_cohort', 'unknown')))),
   '{"outcome":"applied","gained_count":0,"lost_count":0,"openness_score":20}'::jsonb,
   'a rule that cannot be judged leaves its open signal live');
@@ -1109,9 +1127,7 @@ select pg_temp.sg(60, 16, 'stalled_funding', 'medium', pg_temp.today() - 5, fals
   pg_temp.today() - 1, null, pg_temp.today() - 2);
 select pg_temp.chgrow(60, 'gained', 'rule_true', pg_temp.today() - 5);
 select pg_temp.chgrow(60, 'lost', 'no_longer_true', pg_temp.today() - 1);
-select is(pg_temp.ap(16, pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 20,
-    'liveSignalIds', pg_catalog.jsonb_build_array(pg_temp.tid(60)),
-    'rules', pg_catalog.jsonb_build_array(
+select is(pg_temp.ap(16, pg_temp.derm(20, pg_catalog.jsonb_build_array(pg_temp.tid(60)), pg_catalog.jsonb_build_array(
       pg_temp.r('stalled_funding', 'true', 'medium', pg_temp.today() - 5),
       pg_temp.r('headcount_shrinking', 'unknown'), pg_temp.r('vesting_cohort', 'unknown')))),
   '{"outcome":"applied","gained_count":1,"lost_count":0,"openness_score":20}'::jsonb,
@@ -1128,9 +1144,7 @@ select pg_temp.mc(17, 'tracked', 20, pg_temp.today() - 1);
 select pg_temp.sg(70, 17, 'stalled_funding', 'medium', pg_temp.today() - 30, true, null, null,
   pg_temp.today() - 1);
 select pg_temp.chgrow(70, 'gained', 'rule_true', pg_temp.today() - 30);
-select is(pg_temp.ap(17, pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 30,
-    'liveSignalIds', '[]'::jsonb,
-    'rules', pg_catalog.jsonb_build_array(
+select is(pg_temp.ap(17, pg_temp.derm(30, '[]'::jsonb, pg_catalog.jsonb_build_array(
       pg_temp.r('stalled_funding', 'true', 'high', pg_temp.today() - 2),
       pg_temp.r('headcount_shrinking', 'unknown'), pg_temp.r('vesting_cohort', 'unknown')))),
   '{"outcome":"applied","gained_count":1,"lost_count":1,"openness_score":30}'::jsonb,
@@ -1247,8 +1261,8 @@ select is((select pg_catalog.string_agg(proc_row.proname, ',' order by proc_row.
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.strpos(proc_row.prosrc, 'fadeMonths') > 0
     and proc_row.proname like '%market_signal%'),
-  'market_signal_rules_are_valid',
-  'only the shape validator names the fade table');
+  'market_signal_rules_are_valid,market_signal_rules_in_force',
+  'only the shape validator and the merge of the talent intelligence fades name the fade table');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.proname in ('apply_market_company_signals', 'read_market_signal_inputs',

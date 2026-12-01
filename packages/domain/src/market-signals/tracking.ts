@@ -8,16 +8,23 @@
  * autonomous sourcing policy row and are never held here.
  *
  * Every tuple below is also a set of literals in
- * `supabase/migrations/*_market_company_tracking.sql`.
+ * `supabase/migrations/*_market_company_tracking.sql`, except the entry reasons, whose
+ * widened check and `private.track_market_company` live in the newest
+ * `*_talent_intelligence_company_tracking.sql`.
  * `scripts/database/market-signals-tracking-catalogue.test.ts` fails when a literal
  * differs from the values here.
  */
 
-/** Why a company entered the table. Only `role_target` is written until later tickets. */
+/**
+ * Why a company entered the table. `role_target` is written by the target list doors and
+ * `news_event` by the news record door. `member` is a company a Member asked to track and
+ * `peer` one a job asked for, both written by the talent intelligence request doors.
+ */
 export const marketCompanyEntryReasons = Object.freeze([
   "role_target",
   "peer",
   "news_event",
+  "member",
 ] as const);
 export type MarketCompanyEntryReason =
   (typeof marketCompanyEntryReasons)[number];

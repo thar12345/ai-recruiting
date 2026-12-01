@@ -8,7 +8,7 @@ import {
 } from "@/features/v2/sample-data/chat/target-companies";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { TargetCompaniesPart } from "./target-companies-part";
 
 const copy = englishMessages.V2.Chat.parts.targetCompanies;

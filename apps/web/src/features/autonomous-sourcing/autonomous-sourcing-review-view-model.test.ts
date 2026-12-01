@@ -311,6 +311,7 @@ describe("the market cell of a card", () => {
           },
           signals: [
             {
+              functionKey: null,
               kind: "layoffs",
               occurredOn: "2026-11-13",
               origin: "news_research",

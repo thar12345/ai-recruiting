@@ -276,6 +276,7 @@ export {
   type DatabaseSchemaState,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
+export * from "./talent-intelligence/index.ts";
 export {
   createEnrollmentControlRepository,
   EnrollmentControlRepositoryError,
@@ -452,6 +453,19 @@ export {
   createClientMailboxRepository,
   createClientMailboxWorkerRepository,
 } from "./client-mailbox-repository.ts";
+export { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
+export { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
+export { createClientConnectionRepository } from "./client-connection-repository.ts";
+export { createClientContextItemRepository } from "./client-context-item-repository.ts";
+export { createClientContextManualRepository } from "./client-context-manual-repository.ts";
+export { createClientContextRetentionRepository } from "./client-context-retention-repository.ts";
+export { createClientContextFollowUpRepository } from "./client-context-follow-up-repository.ts";
+export { createClientContextRequestRepository } from "./client-context-request-repository.ts";
+export { createContextBrainRepository } from "./context-brain-repository.ts";
+export { createContextBrainBuildRepository } from "./context-brain-build-repository.ts";
+export { createContextItemExtractionRepository } from "./context-item-extraction-repository.ts";
+export { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
+export { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 export {
   createCalcomConnectionRepository,
   createCalcomConnectionWorkerRepository,
@@ -500,3 +514,4 @@ export {
 export { createCompensationRepository } from "./compensation-repository.ts";
 
 export { createSourcingCompensationPolicyRepository } from "./sourcing-compensation-policy-repository.ts";
+export * from "./autonomous-sourcing/index.ts";

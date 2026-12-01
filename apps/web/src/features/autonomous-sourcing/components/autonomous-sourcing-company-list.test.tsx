@@ -1126,6 +1126,7 @@ describe("the market signals of a listed company", () => {
     scoredOn: "2026-11-23",
     signals: [
       {
+        functionKey: null,
         kind: "layoffs",
         occurredOn: "2026-11-13",
         signalId: id(101),
@@ -1138,6 +1139,7 @@ describe("the market signals of a listed company", () => {
       },
       {
         basis: "funding_history",
+        functionKey: null,
         kind: "stalled_funding",
         occurredOn: "2026-10-01",
         signalId: id(102),

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { defaultMarketSignalRules, type ModelUsage } from "@provena/domain";
+import {
+  defaultMarketSignalRules,
+  emptyMarketCompanyEnrichmentFacts,
+  type ModelUsage,
+} from "@provena/domain";
 
 import {
   buildMarketNewsResearchInput,
@@ -139,6 +143,7 @@ const page = (path: string) => `https://${canaryUrl}/${path}`;
 const event = (overrides: Record<string, unknown> = {}) => ({
   company: { domain: canaryUrl, name: canarySubject },
   detail: "scale_major",
+  function: null,
   kind: "layoffs",
   occurredOn: "2026-11-13",
   sourceUrl: page("story-1"),
@@ -341,6 +346,7 @@ describe("runMarketNewsResearchStep", () => {
       events: [
         {
           detail: "scale_major",
+          functionKey: null,
           kind: "layoffs",
           leaderRole: null,
           marketCompanyId: subjectCompanyId,
@@ -424,6 +430,76 @@ describe("runMarketNewsResearchStep", () => {
       source_not_returned: 1,
     });
     expect(result.outcome).toBe("researched");
+  });
+
+  it("records an arrival and a tender offer with the function and the strength the code maps", async () => {
+    const setup = researchSetup({
+      outcome: answer([
+        event({
+          detail: "arrival_function_head",
+          function: "sales",
+          kind: "leadership_arrival",
+        }),
+        event({
+          detail: "arrival_ceo",
+          function: null,
+          kind: "leadership_arrival",
+          occurredOn: "2026-11-14",
+        }),
+        event({
+          detail: "tender_completed",
+          kind: "tender_offer",
+        }),
+      ]),
+    });
+    await runResearch(setup.dependencies);
+    const command = recorded(setup);
+    expect(command.outcome).toBe("succeeded");
+    if (command.outcome !== "succeeded") return;
+    expect(
+      command.events.map((kept) => [
+        kept.kind,
+        kept.detail,
+        kept.functionKey,
+        kept.leaderRole,
+        kept.strength,
+      ]),
+    ).toEqual([
+      [
+        "leadership_arrival",
+        "arrival_function_head",
+        "sales",
+        "function_head",
+        "medium",
+      ],
+      ["leadership_arrival", "arrival_ceo", null, "ceo", "high"],
+      ["tender_offer", "tender_completed", null, null, "medium"],
+    ]);
+    expect(command.candidates).toEqual([]);
+  });
+
+  it("counts a function-head arrival with no usable function as a detail mismatch", async () => {
+    const setup = researchSetup({
+      outcome: answer([
+        event({
+          detail: "arrival_function_head",
+          function: null,
+          kind: "leadership_arrival",
+        }),
+        event({
+          detail: "arrival_function_head",
+          function: "other",
+          kind: "leadership_arrival",
+        }),
+        event(),
+      ]),
+    });
+    await runResearch(setup.dependencies);
+    const command = recorded(setup);
+    expect(command.outcome).toBe("succeeded");
+    if (command.outcome !== "succeeded") return;
+    expect(command.events).toHaveLength(1);
+    expect(command.dropCounts.detail_mismatch).toBe(2);
   });
 
   it("keeps no text the model wrote in what it returns", async () => {
@@ -1249,6 +1325,7 @@ function signalPort(
         asOf: "2026-11-23",
         companies: [
           {
+            enrichment: emptyMarketCompanyEnrichmentFacts,
             funding: null,
             inputFingerprint: "0".repeat(32),
             listedOn: null,

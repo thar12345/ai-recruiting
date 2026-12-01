@@ -414,6 +414,7 @@ describe("AutonomousSourcingExclusionSection", () => {
       // The error can render before the action transition re-enables submission.
       await waitFor(() => expect(submit()).toBeEnabled());
       fireEvent.change(website(), { target: { value: "quill.example.test" } });
+      await waitFor(() => expect(submit()).toBeEnabled());
       fireEvent.click(submit());
       await waitFor(() => expect(mocks.excludeNamed).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(website()).toBeValid());

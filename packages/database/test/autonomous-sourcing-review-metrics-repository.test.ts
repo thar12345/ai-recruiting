@@ -77,6 +77,10 @@ const signalBuckets = [
   "rto_mandate",
   "vesting_cohort",
   "strategy_change",
+  "leadership_arrival",
+  "tender_offer",
+  "recent_raise",
+  "hiring_slowdown",
   "none",
   "untracked",
 ];

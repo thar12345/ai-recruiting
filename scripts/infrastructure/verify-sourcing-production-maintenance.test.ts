@@ -193,22 +193,35 @@ test("client-mailbox maintenance refuses an unreviewed schema head", async () =>
   }
 });
 
-test("LinkedIn maintenance refuses after the checked head passes its pinned transition", async () => {
-  let calls = 0;
+test("LinkedIn production maintenance refuses a head past its reviewed target", async () => {
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  for (const formerSource of [candidate, environment]) {
+  for (const [input, appVersion] of [
+    [candidate, candidate.APP_VERSION],
+    [environment, undefined],
+  ] as const) {
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        "production",
+        input.GITHUB_REF,
+        "linkedin",
+        input.SUPABASE_PROJECT_REF,
+        appVersion,
+      ),
+      true,
+    );
     await assert.rejects(
-      verifyLinkedInProductionMaintenance(formerSource, async () => {
-        calls++;
+      verifyLinkedInProductionMaintenance(input, async () => {
+        assert.fail(
+          "an unreviewed schema head must refuse before platform access",
+        );
       }),
       /linkedin_production_maintenance_preflight_failed/u,
     );
   }
-  assert.equal(calls, 0);
   assert.equal(
     stagingMaintenanceSourceFromLedger("20261127080900", "20261117030958"),
     "linkedin",

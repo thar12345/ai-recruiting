@@ -152,6 +152,12 @@ describe("cal.com connection work", () => {
       "code",
       "verifier",
     );
+    expect(port.listWebhooks).not.toHaveBeenCalled();
+    expect(port.deleteWebhook).not.toHaveBeenCalled();
+    expect(port.createWebhook).toHaveBeenCalledWith("at", {
+      subscriberUrl: `https://w.example/api/webhooks/calcom/${publicId}`,
+      secret: "generated-secret",
+    });
     expect(settledWith(settle)).toMatchObject({
       accessTokenEnvelope: "enc:access_token:at",
       refreshTokenEnvelope: "enc:refresh_token:rt",
@@ -267,11 +273,46 @@ describe("cal.com connection work", () => {
         accessTokenEnvelope: "enc:access_token:stale",
         refreshTokenEnvelope: "enc:refresh_token:rt",
         accessTokenExpiresAt: "2026-11-24T00:00:00.000Z",
+        webhookId: "old",
       }),
       port,
     ).result;
     expect(port.refreshAccessToken).toHaveBeenCalledWith("rt");
-    expect(port.listWebhooks).toHaveBeenCalledWith("fresh");
+    expect(port.deleteWebhook).toHaveBeenCalledWith("fresh", "old");
+  });
+
+  it("tears down an OAuth webhook by its stored id without listing", async () => {
+    const port = api();
+    const oauthTeardown = {
+      operation: "teardown" as const,
+      authKind: "oauth" as const,
+      credentialEnvelope: null,
+      accessTokenEnvelope: "enc:access_token:at",
+      accessTokenExpiresAt: "2026-11-26T00:00:00.000Z",
+    };
+    const { result } = run(claim({ ...oauthTeardown, webhookId: "new" }), port);
+    await expect(result).resolves.toMatchObject({ outcome: "torn_down" });
+    expect(port.listWebhooks).not.toHaveBeenCalled();
+    expect(port.deleteWebhook).toHaveBeenCalledTimes(1);
+    expect(port.deleteWebhook).toHaveBeenCalledWith("at", "new");
+
+    const outage = run(
+      claim({ ...oauthTeardown, webhookId: "new" }),
+      api({
+        deleteWebhook: vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calcom_unavailable",
+          retryable: true,
+        }),
+      }),
+    );
+    await expect(outage.result).resolves.toMatchObject({ outcome: "retry" });
+
+    const none = api();
+    await expect(
+      run(claim({ ...oauthTeardown, webhookId: null }), none).result,
+    ).resolves.toMatchObject({ outcome: "torn_down" });
+    expect(none.deleteWebhook).not.toHaveBeenCalled();
   });
 
   it("treats a revoked credential as already torn down", async () => {
