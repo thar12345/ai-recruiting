@@ -1,5 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server";
 
+import {
+  clientConnectCookie,
+  clientConnectCookieMaxAgeSeconds,
+  clientConnectCookiePath,
+} from "@/features/client-connect/client-connect-cookie";
+
 const operationalPaths = new Set(["/api/health", "/api/ready"]);
 /**
  * Slack posts here with no Member session; the route authenticates every
@@ -7,6 +13,7 @@ const operationalPaths = new Set(["/api/health", "/api/ready"]);
  * JSON 401 would answer Slack's retry loop instead.
  */
 const providerIngressPaths = new Set(["/api/slack/events"]);
+const publicIntakePaths = new Set(["/api/search-requests"]);
 const publicSessionPaths = new Set(["/", "/auth/callback", "/not-authorized"]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
@@ -56,7 +63,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (
     isStaticPath(pathname) ||
     operationalPaths.has(pathname) ||
-    providerIngressPaths.has(pathname)
+    providerIngressPaths.has(pathname) ||
+    publicIntakePaths.has(pathname)
   ) {
     return NextResponse.next();
   }
@@ -67,12 +75,38 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     /^\/connect\/(?:email\/(?:admin\/)?|linkedin\/)[A-Za-z0-9_-]{43}$/u.test(
       pathname,
     ) ||
-    /^\/connect\/calcom\/(?:[A-Za-z0-9_-]{43}|callback)$/u.test(pathname)
+    /^\/connect\/calcom\/(?:[A-Za-z0-9_-]{43}|callback)$/u.test(pathname) ||
+    // The consent page for an assistant sign-in. Its two capabilities are the
+    // handle in the path and the cookie the client connect leaf set, so this
+    // leaf sets no cookie of its own.
+    /^\/connect\/mcp\/authorize\/[A-Za-z0-9_-]{43}$/u.test(pathname)
   ) {
     const response = NextResponse.next();
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return response;
+  }
+
+  // The client connect leaf also binds the browser to the link it opened.
+  // Server Components cannot set cookies, so the proxy does. Lax, not Strict:
+  // the consent page is reached through a cross-site redirect from Claude, and
+  // a Strict cookie is not sent on that navigation.
+  const clientConnect = /^\/connect\/mcp\/([A-Za-z0-9_-]{43})$/u.exec(pathname);
+  if (clientConnect !== null) {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    if (request.method === "GET" || request.method === "HEAD") {
+      response.cookies.set(clientConnectCookie, clientConnect[1]!, {
+        httpOnly: true,
+        maxAge: clientConnectCookieMaxAgeSeconds,
+        path: clientConnectCookiePath,
+        sameSite: "lax",
+        secure: request.nextUrl.protocol === "https:",
+      });
+    }
     return response;
   }
 
@@ -142,6 +176,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
 export const config = {
   matcher: [
-    "/((?!_next/|brand/|landing-assets/|api/health$|api/ready$|api/slack/events$).*)",
+    "/((?!_next/|brand/|landing-assets/|api/health$|api/ready$|api/slack/events$|api/search-requests$).*)",
   ],
 };

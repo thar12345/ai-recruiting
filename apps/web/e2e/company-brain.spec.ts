@@ -727,6 +727,7 @@ test.describe("persisted Company page", () => {
     const fixture = await createCompanyBrainFixture(
       syntheticSession.ids.memberId,
       "pending",
+      "00 Company Directory",
     );
     await page.goto("/companies");
     const companyLink = page.getByRole("link", {

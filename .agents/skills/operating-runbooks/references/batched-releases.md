@@ -15,6 +15,14 @@ or repair a blocked batch. The state machine is
 - An authorized operator owns environment-policy and repository-variable changes.
 - Never print secrets, dump application data, send outreach or select a schema
   bridge as a release-health test.
+- `RELEASE_BATCHES_ENABLED` is a repository-level variable (`--repo`), not a
+  `production` or `staging` environment variable. Never create an environment
+  copy: `vars.RELEASE_BATCHES_ENABLED` would read it instead of the repository value.
+- Close a runtime gate (`SENDING_RELEASE_ENABLED`, `TRIAGE_REPLY_SEND_ENABLED`,
+  `SLACK_CLIENT_APPROVAL_ENABLED` and the other `*_ENABLED` flags) by deleting
+  the environment variable: `gh variable delete <NAME> --env <environment>`.
+  The runtime accepts only `1` or unset, so production deploy preflight rejects
+  `0`. Record which gates were set before closing them.
 
 ## Steps
 
@@ -42,16 +50,18 @@ or repair a blocked batch. The state machine is
    failed-application-release or schema-incompatibility runbook for repair.
 7. **approval: EXPLICIT.** Perform the concrete reviewed manual repair. Manual
    deploy and maintenance guards allow repair only when no batch exists, or when
-   the batch is blocked and automation is paused. The reviewed Outreach path uses
+   the batch is blocked and automation is paused. The reviewed LinkedIn path uses
    `release-candidate/<full-source-sha>` without changing the production environment
    policy. The branch must equal the current green main commit. Dispatch production
-   preparation and snapshot with `source_profile=outreach` on that same candidate;
+   preparation and snapshot with `source_profile=linkedin` on that same candidate;
    after successful staging, snapshot and restore proof, dispatch
-   `deploy-production.yml` with `outreach_contract_bridge=true` and no release batch.
+   `deploy-production.yml` with `linkedin_production_bridge=true` and no release batch.
    All closed-gate, drain, maintenance, target and backup checks still apply.
-   After the bridge succeeds, restore the approved environment gate settings and
+   Closed gates are unset environment variables, not `0`.
+   After the bridge succeeds, restore the approved environment gate settings (set
+   each recorded gate back to `1`; leave the others unset) and
    redeploy staging normally at the same source. Then dispatch production on the
-   same candidate with `restore_outreach_gates=true`, `outreach_contract_bridge=false`
+   same candidate with `restore_outreach_gates=true`, `linkedin_production_bridge=false`
    and no release batch. This requires successful production release proof for that
    candidate and uses the ordinary compatibility checks. Verify the effective runtime
    gates before restoring Auth and release automation; changing GitHub variables alone
