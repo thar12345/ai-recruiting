@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   defaultMarketSignalRules,
+  type MarketCompanySignalDerivation,
   type MarketSignalRecord,
 } from "@provena/domain";
 
@@ -16,6 +17,7 @@ const c = "00000000-0000-4000-8000-0000000000a3";
 const news: MarketSignalRecord = {
   dedupeKey: "news:1",
   endedOn: null,
+  functionKey: null,
   id: "00000000-0000-4000-8000-0000000000b1",
   isLive: true,
   kind: "layoffs",
@@ -42,6 +44,7 @@ const derivation = (
       ? ({
           dedupeKey: `${kind}:${day}`,
           evidence: {},
+          functionKey: null,
           kind,
           live: true,
           occurredOn: day,
@@ -51,6 +54,7 @@ const derivation = (
       : ({
           dedupeKey: null,
           evidence: null,
+          functionKey: null,
           kind,
           live: false,
           occurredOn: null,
@@ -58,7 +62,7 @@ const derivation = (
           strength: null,
         } as const),
   ),
-  schemaVersion: 1 as const,
+  schemaVersion: 2 as const,
   score,
 });
 
@@ -66,7 +70,7 @@ function command(
   store: FakeMarketSignalStore,
   id: string,
   fingerprint: string,
-  derived: ReturnType<typeof derivation>,
+  derived: MarketCompanySignalDerivation,
 ) {
   void store;
   return {
@@ -242,10 +246,104 @@ describe("the in-memory market signal store", () => {
     ).toEqual(["lost/faded", "gained/fade_extended"]);
   });
 
+  it("keeps an open signal for each team and ends one without the other", async () => {
+    const store = new FakeMarketSignalStore(day, defaultMarketSignalRules);
+    store.addCompany({ id: a });
+    const team = (
+      functionKey: "sales" | "engineering",
+      state: "true" | "false",
+    ) =>
+      state === "true"
+        ? ({
+            dedupeKey: `function_shrinking:${functionKey}:${day}`,
+            evidence: {},
+            functionKey,
+            kind: "function_shrinking",
+            live: true,
+            occurredOn: day,
+            state,
+            strength: "medium",
+          } as const)
+        : ({
+            dedupeKey: null,
+            evidence: null,
+            functionKey,
+            kind: "function_shrinking",
+            live: false,
+            occurredOn: null,
+            state,
+            strength: null,
+          } as const);
+    const both = await store.applyMarketCompanySignals(
+      command(store, a, await fingerprintOf(store, a), {
+        liveSignalIds: [],
+        rules: [team("sales", "true"), team("engineering", "true")],
+        schemaVersion: 2,
+        score: 0,
+      }),
+    );
+    expect(both).toMatchObject({ gainedCount: 2, opennessScore: 0 });
+    expect(
+      store
+        .signalsOf(a)
+        .map((signal) => `${signal.functionKey}:${String(signal.isLive)}`),
+    ).toEqual(["sales:true", "engineering:true"]);
+    const sales = store.signalsOf(a)[0]!;
+    const ended = await store.applyMarketCompanySignals(
+      command(store, a, await fingerprintOf(store, a), {
+        liveSignalIds: [store.signalsOf(a)[1]!.id],
+        rules: [team("sales", "false"), team("engineering", "true")],
+        schemaVersion: 2,
+        score: 0,
+      }),
+    );
+    expect(ended).toMatchObject({ gainedCount: 0, lostCount: 1 });
+    expect(
+      store
+        .signalsOf(a)
+        .map(
+          (signal) =>
+            `${signal.functionKey}:${signal.endedOn ?? "-"}:${String(signal.isLive)}`,
+        ),
+    ).toEqual([`sales:${day}:false`, "engineering:-:true"]);
+    expect(
+      store
+        .changesOf(sales.id)
+        .map((change) => `${change.change}/${change.reason}`),
+    ).toEqual(["gained/rule_true", "lost/no_longer_true"]);
+  });
+
+  it("hands a company's stored enrichment to the evaluation", async () => {
+    const enrichment = {
+      fundingRounds: [
+        { amountUsd: 5, announcedOn: "2026-10-01", roundType: "seed" },
+      ],
+      fundingStoredOn: "2026-11-10",
+      functionHeadcount: [],
+      functionHeadcountStoredOn: null,
+      openJobs: [],
+      openJobsStoredOn: null,
+    };
+    const store = new FakeMarketSignalStore(day, defaultMarketSignalRules);
+    store.addCompany({ enrichment, id: a });
+    const read = await store.readMarketSignalInputs({
+      afterId: null,
+      limit: null,
+      marketCompanyId: a,
+    });
+    expect(read.outcome === "read" && read.companies[0]!.enrichment).toEqual(
+      enrichment,
+    );
+    const before = await fingerprintOf(store, a);
+    store.touch(a, { enrichment: { ...enrichment, fundingStoredOn: null } });
+    expect(await fingerprintOf(store, a)).not.toBe(before);
+  });
+
   it("ends every open data signal of a dormant company as company_dormant", async () => {
     const open: MarketSignalRecord = {
       dedupeKey: `headcount_shrinking:2026-11-01`,
       endedOn: null,
+      functionKey: null,
       id: "00000000-0000-4000-8000-0000000000b2",
       isLive: true,
       kind: "headcount_shrinking",
@@ -266,7 +364,7 @@ describe("the in-memory market signal store", () => {
       command(store, a, await fingerprintOf(store, a), {
         liveSignalIds: [],
         rules: [],
-        schemaVersion: 1,
+        schemaVersion: 2,
         score: 0,
       }),
     );

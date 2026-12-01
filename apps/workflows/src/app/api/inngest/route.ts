@@ -125,6 +125,17 @@ import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
+import { createRefreshPersonProfile } from "../../../inngest/refresh-person-profile";
+import { createRankRoleTargetCompanies } from "../../../inngest/rank-role-target-companies";
+import { createRefreshTalentPool } from "../../../inngest/refresh-talent-pool";
+import { createRunRoleTalentStudy } from "../../../inngest/run-role-talent-study";
+import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
+import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
+import { createProjectOutcomeEvents } from "../../../inngest/project-outcome-events";
+import { createSweepTalentIntelligence } from "../../../inngest/sweep-talent-intelligence";
+import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
+import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createBuildContextBrain } from "../../../inngest/build-context-brain";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
@@ -216,7 +227,11 @@ import {
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
+import { createMarketCompanyEnrichment } from "../../../lib/market-company-enrichment";
+import { createPersonProfileRefreshProvider } from "../../../lib/person-profile-refresh";
+import { createRoleTalentSample } from "../../../lib/role-talent-study";
 import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
+import { isTalentIntelligenceProviderAvailable } from "../../../lib/talent-intelligence";
 import {
   isMarketNewsAvailable,
   isMarketRefreshAvailable,
@@ -396,9 +411,24 @@ function createHandlers(config: WorkflowsConfig) {
     },
   };
   const marketHeadcountHistory = createMarketHeadcountHistory(config);
+  // The monthly company enrichment pays Crustdata unattended: it needs that module's gate and the Crustdata
+  // key, and without both the function claims no company and every call fails closed.
+  const talentIntelligenceCrustdataAvailable =
+    isTalentIntelligenceProviderAvailable(config, "crustdata");
+  const marketCompanyEnrichment = createMarketCompanyEnrichment(config);
+  // The profile refresh pays Crustdata unattended by the same rule: the gate and the key, or no request is claimed.
+  const personProfileRefresh = createPersonProfileRefreshProvider(config);
+  // The role study pays one Crustdata search per study unattended, by the same rule.
+  const roleTalentSample = createRoleTalentSample(config);
   // The daily market refresh spends money unattended, so it needs its own gate on top
   // of the shared Exa key; without both, every job it queues ends unavailable.
   const marketRefreshAvailable = isMarketRefreshAvailable(config);
+  // Tracking a company by name or domain spends from the talent intelligence cap unattended: it needs
+  // that module's own gate and the Exa key, and without both every request it queues ends unavailable.
+  const talentIntelligenceExaAvailable = isTalentIntelligenceProviderAvailable(
+    config,
+    "exa",
+  );
   // The daily market news research spends money unattended too: the same gate and the OpenAI key.
   const marketNewsAvailable = isMarketNewsAvailable(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
@@ -759,6 +789,30 @@ function createHandlers(config: WorkflowsConfig) {
           exaSourcing.companyLookup,
         ),
         createBackfillMarketHeadcount(client, database, marketHeadcountHistory),
+        createRefreshMarketCompanyEnrichment(
+          client,
+          database,
+          marketCompanyEnrichment,
+          talentIntelligenceCrustdataAvailable,
+        ),
+        createRefreshPersonProfile(
+          client,
+          database,
+          personProfileRefresh,
+          talentIntelligenceCrustdataAvailable,
+        ),
+        createRunRoleTalentStudy(
+          client,
+          database,
+          roleTalentSample,
+          talentIntelligenceCrustdataAvailable,
+        ),
+        createDerivePersonCareerFacts(client, database),
+        createComputeTenureBaselines(client, database),
+        createProjectOutcomeEvents(client, database),
+        createRankRoleTargetCompanies(client, database),
+        createRefreshTalentPool(client, database),
+        createSweepTalentIntelligence(client, database),
         createEnqueueMarketDataRefresh(
           client,
           database,
@@ -772,6 +826,18 @@ function createHandlers(config: WorkflowsConfig) {
             : unavailableSourcingCompanyLookup,
           marketRefreshAvailable,
         ),
+        createTrackMarketCompany(
+          client,
+          database,
+          talentIntelligenceExaAvailable
+            ? exaSourcing.companyLookup
+            : unavailableSourcingCompanyLookup,
+          talentIntelligenceExaAvailable,
+        ),
+        createRunMarketRefreshRequest(client, database, {
+          newsAvailable: marketNewsAvailable,
+          refreshAvailable: marketRefreshAvailable,
+        }),
         createEnqueueMarketNewsResearch(client, database, marketNewsAvailable),
         createResearchMarketNews(
           client,

@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 114 and
+      .data.functionCount == 127 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -72,7 +72,7 @@ functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 114 and
+      (.data | length) == 127 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -92,10 +92,12 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "check-slack-channels-v1",
     "classify-reply-v1",
     "classify-reply-v1-failure",
+    "compute-tenure-baselines-v1",
     "confirm-autonomous-sourcing-target-company-v1",
     "confirm-autonomous-sourcing-target-company-v1-failure",
     "connect-client-mailboxes-v1",
     "deliver-linkedin-actions-v1",
+    "derive-person-career-facts-v1",
     "dispatch-a2-outbox-v1",
     "dispatch-a3-company-brain-outbox-v1",
     "dispatch-outbox-v1",
@@ -147,11 +149,13 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "process-linkedin-controls-v1",
     "process-slack-inbox-v1",
     "process-webhook-inbox-v1",
+    "project-outcome-events-v1",
     "provision-role-sending-v1",
     "provision-slack-channel-v1",
     "provision-slack-channel-v1-failure",
     "raise-pending-client-chases-v1",
     "raise-unbooked-candidate-tasks-v1",
+    "rank-role-target-companies-v1",
     "reconcile-calcom-bookings-v1",
     "reconcile-provider-v1",
     "reconcile-sending-v1",
@@ -160,8 +164,11 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "redact-context-items-v1",
     "redact-filtered-profile-snapshots-v1",
     "redact-webhook-payloads-v1",
+    "refresh-market-company-enrichment-v1",
     "refresh-market-company-v1",
     "refresh-market-company-v1-failure",
+    "refresh-person-profile-v1",
+    "refresh-talent-pool-v1",
     "release-sends-v1",
     "renew-sending-days-v1",
     "replay-autonomous-sourcing-fit-judgement-v1",
@@ -179,6 +186,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "run-autonomous-sourcing-cycle-v1-failure",
     "run-autonomous-sourcing-persona-cycle-v1",
     "run-autonomous-sourcing-persona-cycle-v1-failure",
+    "run-market-refresh-request-v1",
+    "run-market-refresh-request-v1-failure",
+    "run-role-talent-study-v1",
     "send-linkedin-reply-v1",
     "send-triage-reply-v1",
     "send-triage-reply-v1-failure",
@@ -186,7 +196,10 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "stop-enrollment-v1",
     "sweep-context-requests-v1",
     "sweep-linkedin-replies-v1",
+    "sweep-talent-intelligence-v1",
     "sync-slack-threads-v1",
+    "track-market-company-v1",
+    "track-market-company-v1-failure",
     "update-autonomous-sourcing-learnings-v1",
     "update-autonomous-sourcing-learnings-v1-failure",
     "update-submission-card-v1",
@@ -208,10 +221,12 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
+    ["compute-tenure-baselines-v1", 1],
     ["confirm-autonomous-sourcing-target-company-v1", 1],
     ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
     ["connect-client-mailboxes-v1", 1],
     ["deliver-linkedin-actions-v1", 1],
+    ["derive-person-career-facts-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
@@ -263,11 +278,13 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
+    ["project-outcome-events-v1", 1],
     ["provision-role-sending-v1", 2],
     ["provision-slack-channel-v1", 1],
     ["provision-slack-channel-v1-failure", 1],
     ["raise-pending-client-chases-v1", 1],
     ["raise-unbooked-candidate-tasks-v1", 1],
+    ["rank-role-target-companies-v1", 1],
     ["reconcile-calcom-bookings-v1", 1],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
@@ -276,8 +293,11 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["redact-context-items-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
+    ["refresh-market-company-enrichment-v1", 1],
     ["refresh-market-company-v1", 1],
     ["refresh-market-company-v1-failure", 1],
+    ["refresh-person-profile-v1", 2],
+    ["refresh-talent-pool-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-fit-judgement-v1", 1],
@@ -295,6 +315,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
     ["run-autonomous-sourcing-persona-cycle-v1", 1],
     ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
+    ["run-market-refresh-request-v1", 1],
+    ["run-market-refresh-request-v1-failure", 1],
+    ["run-role-talent-study-v1", 2],
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
@@ -302,7 +325,10 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["stop-enrollment-v1", 2],
     ["sweep-context-requests-v1", 1],
     ["sweep-linkedin-replies-v1", 1],
+    ["sweep-talent-intelligence-v1", 1],
     ["sync-slack-threads-v1", 1],
+    ["track-market-company-v1", 1],
+    ["track-market-company-v1-failure", 1],
     ["update-autonomous-sourcing-learnings-v1", 1],
     ["update-autonomous-sourcing-learnings-v1-failure", 1],
     ["update-submission-card-v1", 1],

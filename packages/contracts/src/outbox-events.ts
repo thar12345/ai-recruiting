@@ -848,7 +848,9 @@ export const marketCompanyRefreshRequestedEventName =
 
 /**
  * `private.enqueue_market_data_refresh` is the producer for this event, once for each
- * tracked market company the day's cap pays for. `recordId` is the pending
+ * tracked market company the day's cap pays for, and `private.queue_market_refresh_snapshots`
+ * is a second producer with the identical payload, once for each company a manual run
+ * queues. `recordId` is the pending
  * `refresh-market-company-v1` job run id. The company is the job's subject, so its name,
  * domain, Exa id and every figure Exa returns stay off this envelope and are reloaded
  * from the market tables in the claim.
@@ -866,6 +868,106 @@ export const marketCompanyRefreshRequestedEnvelopeSchema =
 
 export type MarketCompanyRefreshRequestedEnvelope = z.infer<
   typeof marketCompanyRefreshRequestedEnvelopeSchema
+>;
+
+export const marketCompanyTrackRequestedEventName =
+  "provena/market-company.track.requested.v1" as const;
+
+/**
+ * `private.queue_market_tracking_request` is the producer for this event, called by
+ * `private.request_market_company_tracking` for a Member and by
+ * `private.request_market_company_peer_tracking` for a job. `recordId` is the pending
+ * `track-market-company-v1` job run id. The request is the job's subject, so the company's
+ * name and domain, a peer's Crustdata id and every Exa answer stay off this envelope and are
+ * reloaded from the tracking request in the claim.
+ */
+export const marketCompanyTrackRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketCompanyTrackRequestedEnvelope = z.infer<
+  typeof marketCompanyTrackRequestedEnvelopeSchema
+>;
+
+export const personProfileRefreshRequestedEventName =
+  "provena/person-profile-refresh.requested.v1" as const;
+
+/**
+ * `private.queue_person_profile_refresh` is the producer for this event, called by
+ * `private.request_person_profile_refresh` for a Member and by
+ * `private.request_person_profile_refresh_for_pool_match` for the talent pool; the hourly Ready pool queue
+ * writes no event, because the function's own cron claims its requests. `recordId` is the pending
+ * `app.person_profile_refreshes` id. The person, the Role and every profile stay off this envelope and
+ * are reloaded by the claim and the begin door, so the event only wakes the function.
+ */
+export const personProfileRefreshRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type PersonProfileRefreshRequestedEnvelope = z.infer<
+  typeof personProfileRefreshRequestedEnvelopeSchema
+>;
+
+export const roleTalentStudyRequestedEventName =
+  "provena/role-talent-study.requested.v1" as const;
+
+/**
+ * `private.queue_role_talent_study` is the producer for this event, called by
+ * `private.request_role_talent_study_for_member` for a Member; the worker's sweep writes no event, because
+ * the function's own cron claims its studies. `recordId` is the queued `app.role_talent_studies` id. The
+ * brief, the companies compared with and every figure of a study stay in PostgreSQL and are reloaded by the
+ * claim, so the event only wakes the function.
+ */
+export const roleTalentStudyRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type RoleTalentStudyRequestedEnvelope = z.infer<
+  typeof roleTalentStudyRequestedEnvelopeSchema
+>;
+
+export const roleTargetRankingRequestedEventName =
+  "provena/role-target-ranking.requested.v1" as const;
+
+/**
+ * `private.queue_role_target_ranking_request` is the producer for this event, called by the worker door
+ * and the Member door that request a ranking. `recordId` is the `app.role_target_ranking_requests` id.
+ * The brief, the study and every figure of a ranking stay in PostgreSQL and are read by the run, which
+ * also settles every request it finds pending, so the event only wakes the function.
+ */
+export const roleTargetRankingRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type RoleTargetRankingRequestedEnvelope = z.infer<
+  typeof roleTargetRankingRequestedEnvelopeSchema
 >;
 
 export const marketNewsResearchRequestedEventName =
@@ -891,6 +993,31 @@ export const marketNewsResearchRequestedEnvelopeSchema =
 
 export type MarketNewsResearchRequestedEnvelope = z.infer<
   typeof marketNewsResearchRequestedEnvelopeSchema
+>;
+
+export const marketRefreshRequestedEventName =
+  "provena/market-refresh.requested.v1" as const;
+
+/**
+ * `private.queue_market_refresh_request_job` is the producer for this event, called by
+ * `private.request_market_refresh` for a Member's manual run and by
+ * `private.open_scheduled_market_refresh` for the day's scheduled run. `recordId` is the
+ * pending `run-market-refresh-request-v1` job run id. The run is the job's subject, so the
+ * Member who asked, the estimate, the counts and every company stay off this envelope and are
+ * reloaded from the market refresh request in the claim.
+ */
+export const marketRefreshRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.null(),
+    outboxEventId: z.uuid(),
+    roleId: z.null(),
+  })
+  .strict();
+
+export type MarketRefreshRequestedEnvelope = z.infer<
+  typeof marketRefreshRequestedEnvelopeSchema
 >;
 
 export const triageClassificationRunRequestedEventName =
@@ -1312,6 +1439,11 @@ const outboxEventRegistrySource = {
     schema: marketCompanyRefreshRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [marketCompanyTrackRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: marketCompanyTrackRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [marketHeadcountBackfillRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: marketHeadcountBackfillRequestedEnvelopeSchema,
@@ -1322,6 +1454,11 @@ const outboxEventRegistrySource = {
     schema: marketNewsResearchRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [marketRefreshRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: marketRefreshRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [messageDraftGenerateRequestedEventName]: Object.freeze({
     lane: "interactive",
     schema: messageDraftGenerateRequestedEnvelopeSchema,
@@ -1330,6 +1467,11 @@ const outboxEventRegistrySource = {
   "provena/outbox.scan.requested.v1": Object.freeze({
     lane: "recovery",
     schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [personProfileRefreshRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: personProfileRefreshRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/provider-command.execute.requested.v1": Object.freeze({
@@ -1375,6 +1517,16 @@ const outboxEventRegistrySource = {
   "provena/role-sending.setup.requested.v1": Object.freeze({
     lane: "interactive",
     schema: roleSendingSetupRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [roleTalentStudyRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: roleTalentStudyRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [roleTargetRankingRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: roleTargetRankingRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/sending.reconcile.requested.v1": Object.freeze({

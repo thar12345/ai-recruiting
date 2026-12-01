@@ -25,6 +25,7 @@ const request = Object.freeze({
 const event = {
   company: { domain: "northwind-robotics.example", name: "Northwind Robotics" },
   detail: "scale_notable",
+  function: null,
   kind: "layoffs",
   occurredOn: "2026-11-10",
   sourceUrl: "https://news.example/stories/northwind-layoffs",

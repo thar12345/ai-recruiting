@@ -41,7 +41,7 @@ const noKey = {
 
 type Triple = readonly [number, number, number];
 
-/** The twelve signal buckets, with the counts of the ones named and zeros for the rest. */
+/** The fourteen signal buckets, with the counts of the ones named and zeros for the rest. */
 function signals(
   named: Readonly<Partial<Record<AutonomousSourcingSignalBucket, Triple>>>,
 ): readonly AutonomousSourcingReviewMetricsSignalRow[] {

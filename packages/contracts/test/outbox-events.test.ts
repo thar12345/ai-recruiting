@@ -22,11 +22,16 @@ import {
   contextItemRemovedEventName,
   contextRequestQueuedEventName,
   marketCompanyRefreshRequestedEventName,
+  marketCompanyTrackRequestedEventName,
   marketHeadcountBackfillRequestedEventName,
   marketNewsResearchRequestedEventName,
+  marketRefreshRequestedEventName,
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
+  personProfileRefreshRequestedEventName,
+  roleTalentStudyRequestedEventName,
+  roleTargetRankingRequestedEventName,
   slackChannelCheckRequestedEventName,
   slackChannelInviteRequestedEventName,
   slackChannelProvisionRequestedEventName,
@@ -87,10 +92,13 @@ describe("outbox event registry", () => {
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
       "provena/market-company.refresh.requested.v1",
+      "provena/market-company.track.requested.v1",
       "provena/market-headcount.backfill.requested.v1",
       "provena/market-news.research.requested.v1",
+      "provena/market-refresh.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
+      "provena/person-profile-refresh.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
@@ -100,6 +108,8 @@ describe("outbox event registry", () => {
       "provena/role-brain.generate.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
+      "provena/role-talent-study.requested.v1",
+      "provena/role-target-ranking.requested.v1",
       "provena/sending.reconcile.requested.v1",
       "provena/slack-channel.check.requested.v1",
       "provena/slack-channel.invite.requested.v1",
@@ -666,6 +676,228 @@ describe("outbox event registry", () => {
     });
   });
 
+  it("routes a market company tracking request through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(marketCompanyTrackRequestedEventName).toBe(
+      "provena/market-company.track.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(marketCompanyTrackRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      marketCompanyTrackRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      marketCompanyTrackRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      marketCompanyTrackRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The company a request names never travels in the event: a strict envelope keeps it out.
+      { ...payload, name: "Example Company" },
+      { ...payload, domain: "example.com" },
+      { ...payload, crustCompanyId: "3630001" },
+    ]) {
+      expect(
+        validateOutboxEvent(marketCompanyTrackRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(marketCompanyTrackRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a person profile refresh through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(personProfileRefreshRequestedEventName).toBe(
+      "provena/person-profile-refresh.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(personProfileRefreshRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      personProfileRefreshRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      personProfileRefreshRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      personProfileRefreshRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The person and the profile never travel in the event: a strict envelope keeps them out.
+      { ...payload, personId: "7e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, linkedinUrl: "https://www.linkedin.com/in/example" },
+      { ...payload, fullName: "Example Person" },
+    ]) {
+      expect(
+        validateOutboxEvent(personProfileRefreshRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(personProfileRefreshRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a role study through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(roleTalentStudyRequestedEventName).toBe(
+      "provena/role-talent-study.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(roleTalentStudyRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      roleTalentStudyRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(roleTalentStudyRequestedEventName);
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      roleTalentStudyRequestedEventName,
+    );
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The brief and the figures never travel in the event: a strict envelope keeps them out.
+      { ...payload, briefFingerprint: "a".repeat(64) },
+      { ...payload, sampleSize: 30 },
+    ]) {
+      expect(
+        validateOutboxEvent(roleTalentStudyRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(roleTalentStudyRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a target ranking request through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(roleTargetRankingRequestedEventName).toBe(
+      "provena/role-target-ranking.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(roleTargetRankingRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      roleTargetRankingRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      roleTargetRankingRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      roleTargetRankingRequestedEventName,
+    );
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The brief, the study and the figures never travel in the event.
+      { ...payload, briefFingerprint: "a".repeat(64) },
+      { ...payload, entries: [] },
+    ]) {
+      expect(
+        validateOutboxEvent(roleTargetRankingRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(roleTargetRankingRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a market refresh run through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(marketRefreshRequestedEventName).toBe(
+      "provena/market-refresh.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(marketRefreshRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(marketRefreshRequestedEventName);
+    expect(a2OutboxEventNames).not.toContain(marketRefreshRequestedEventName);
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      marketRefreshRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // The Member who asked, the estimate and the counts never travel in the event.
+      {
+        ...payload,
+        requestedByMemberId: "0e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      },
+      { ...payload, estimatedMicroUsd: 21000 },
+    ]) {
+      expect(
+        validateOutboxEvent(marketRefreshRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(marketRefreshRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
   it("routes a market news research through the generic bulk lane on identifiers alone", () => {
     const payload = envelope({
       candidacyId: null,
@@ -1121,10 +1353,13 @@ describe("outbox event registry", () => {
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
       "provena/market-company.refresh.requested.v1",
+      "provena/market-company.track.requested.v1",
       "provena/market-headcount.backfill.requested.v1",
       "provena/market-news.research.requested.v1",
+      "provena/market-refresh.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
+      "provena/person-profile-refresh.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
@@ -1132,6 +1367,8 @@ describe("outbox event registry", () => {
       "provena/reply.classify.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
+      "provena/role-talent-study.requested.v1",
+      "provena/role-target-ranking.requested.v1",
       "provena/sending.reconcile.requested.v1",
       "provena/slack-channel.check.requested.v1",
       "provena/slack-channel.invite.requested.v1",
@@ -1196,10 +1433,13 @@ describe("outbox event registry", () => {
       "provena/linkedin.enrollment.admitted.v1": true,
       "provena/linkedin.stage.prepare.requested.v1": true,
       "provena/market-company.refresh.requested.v1": true,
+      "provena/market-company.track.requested.v1": true,
       "provena/market-headcount.backfill.requested.v1": true,
       "provena/market-news.research.requested.v1": true,
+      "provena/market-refresh.requested.v1": true,
       "provena/message-draft.generate.requested.v1": true,
       "provena/outbox.scan.requested.v1": true,
+      "provena/person-profile-refresh.requested.v1": true,
       "provena/provider-campaign.launch.requested.v1": true,
       "provena/provider-command.execute.requested.v1": true,
       "provena/provider.reconcile.requested.v1": true,
@@ -1209,6 +1449,8 @@ describe("outbox event registry", () => {
       "provena/role-brain.generate.requested.v1": true,
       "provena/role-sending.mailbox.requested.v1": true,
       "provena/role-sending.setup.requested.v1": true,
+      "provena/role-talent-study.requested.v1": true,
+      "provena/role-target-ranking.requested.v1": true,
       "provena/sending.reconcile.requested.v1": true,
       "provena/slack-channel.check.requested.v1": true,
       "provena/slack-channel.invite.requested.v1": true,

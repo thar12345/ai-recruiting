@@ -1317,7 +1317,99 @@ describe("schema compatibility", () => {
     // Context follow-ups add worker doors the build function calls and Member doors nothing calls
     // yet, and the open-ask read gains a key an older worker's exact-key reader would refuse, so the
     // head and the worker minimum move together. The web minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130133851");
+    // The talent intelligence foundation raises the head alone: new tables and doors no deployed
+    // runtime calls.
+    // The talent role brief adds a table and doors no deployed runtime calls, so only the head moves.
+    // Direct and peer company tracking adds tables, columns and doors that no deployed runtime calls,
+    // and two replaced bodies keep their signatures, so only the head moves.
+    // Market refresh runs: the daily refresh cron now opens the scheduled run and the news cron reads
+    // the active run through worker doors that exist only from this migration, so the worker minimum
+    // moves with the head. No web build calls the new web doors yet and every database change is
+    // additive, so the ledger floor and the web minimum stay.
+    // News signal kinds: the worker now reads the market rules in force, twelve fades with the two
+    // talent intelligence ones merged in, and sends the function of an arrival to the record door,
+    // both of which exist only from this migration. The review metrics door returns fourteen signal
+    // rows, and a deployed web build refuses any other count, and a news signal of the two new kinds
+    // is a kind a deployed web or worker reader rejects. Both runtimes depend on this revision, so the
+    // ledger floor, the runtime minimum, the web minimum and the worker minimum all move to it.
+    // Company enrichment: the monthly enrichment cron reads and writes through five worker doors that
+    // exist only from this migration, so the worker minimum moves with the head. The new tables, the four
+    // defaulted policy columns and the replaced limits body are additive and no deployed web build
+    // reads them, so the ledger floor, the runtime minimum and the web minimum stay at the news signal
+    // kinds revision.
+    // Career facts: the derive cron and the hourly sweep read and write through five worker doors that
+    // exist only from this migration, so the worker minimum moves with the head. The two tables, the helpers
+    // and the trigger that follows a snapshot's redaction are additive and no deployed web build reads
+    // them, so the ledger floor, the runtime minimum and the web minimum stay at that revision.
+    // Data signal kinds: the read door gains a result column and the apply door takes the derivation of schema
+    // 2, so a worker built before this migration can neither read nor apply. A web build before this release
+    // reads a market signal that carries a function and the sixteen metrics rows as a shape it refuses. Both
+    // runtimes depend on this revision, so the ledger floor, the runtime minimum, the web minimum and the
+    // worker minimum all move to it, as they did for the news signal kinds. The twelve defaulted policy
+    // columns, the wider checks and the rebuilt open rule key are additive.
+    // Company as of: three defaulted policy columns and a worker door that reads stored figures and that nothing
+    // calls yet, so the head moves and every floor stays at the data signal kinds' revision; the change that
+    // first calls the door moves nothing further unless it needs the door.
+    // Tenure baselines: the weekly compute cron claims, writes and reads through three worker doors that exist
+    // only from this migration, so the worker minimum moves with the head. The six defaulted policy columns,
+    // the table and the replaced limits body are additive and no deployed web build reads them, so the ledger
+    // floor, the runtime minimum and the web minimum stay.
+    // Profile refresh: the hourly function claims, begins and records through six worker doors that exist only
+    // from this migration, so the worker minimum moves with the head. The two web doors have no caller yet, and
+    // the five defaulted policy columns, the three tables and the replaced limits body are additive, so the
+    // ledger floor, the runtime minimum and the web minimum stay.
+    // Outcome events: the cron projects through two worker doors that exist only from this migration, so the
+    // worker minimum moves with the head. The two tables, the guard trigger and the helpers are additive and no
+    // web build calls or reads them, so the ledger floor, the runtime minimum and the web minimum stay.
+    // Role openness: the Beta company page reads a web door that exists only from this migration, so the web
+    // minimum moves with the head and an older database fails readiness instead of the page. No worker code
+    // calls the two worker doors yet, so the worker minimum stays, and the ledger floor stays because an older
+    // build never calls a door that exists only here.
+    // Role studies: the worker calls nine new doors and the company as of door to sample a Role's current
+    // holders, so the worker minimum moves with the head. The two web doors have no caller yet, and the ten
+    // defaulted policy columns, the four tables and the replaced limits body are additive, so the web minimum
+    // and the ledger floor stay.
+    // Outcome stats: the sweep records each Role's kind through two worker doors that exist only from this
+    // migration, so the worker minimum moves with the head. The four web doors have no caller yet, and the two
+    // defaulted policy columns, the table, the two indexes and the replaced limits body are additive, so the web
+    // minimum and the ledger floor stay.
+    // Talent pool: the cron calls the refresh door that exists only from this migration, so the worker minimum
+    // moves with the head. The two Member doors have no caller yet, and the three defaulted policy columns, the
+    // two tables, the complaint index, the helpers and the replaced limits and redaction bodies are additive, so
+    // the web minimum and the ledger floor stay.
+    // Target ranking: the sweep and the ranking function call doors that exist only from this migration, and the
+    // ranking reads the openness door for the first time, so the worker minimum moves with the head. The three
+    // Member doors have no caller yet, and the eleven defaulted policy columns, the four tables, the outcome
+    // index, the helpers and the replaced limits body and study companies read are additive, so the web
+    // minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261130143747");
+  });
+  it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
+    // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
+    // and refuses a door that returns fourteen or a signal with no function key, so it must not run against
+    // a database from before the revision that widened them. A worker before it cannot read the enrichment
+    // or apply a derivation of schema 2. The web minimum has moved on since, so the revision that widened
+    // them is named here and the minimum is at least it.
+    expect(WEB_MIN_SCHEMA_REVISION >= "20261130133859").toBe(true);
+    const before = {
+      currentRevision: "20261130133858",
+      minimumRuntimeRevision: "20261130133856",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: MAX_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WEB_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("compatible");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
@@ -1490,9 +1582,9 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130133844");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130133851");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130074140");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130133904");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130143747");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

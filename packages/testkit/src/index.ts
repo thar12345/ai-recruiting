@@ -135,6 +135,22 @@ export {
   FakeSourcingResolve,
 } from "./sourcing-resolve-fakes.ts";
 export {
+  FakeMarketCompanyEnrichment,
+  unscriptedMarketCompanyEnrichmentFetch,
+  unscriptedMarketCompanyEnrichmentIdentify,
+  type MarketCompanyEnrichmentFakeScenario,
+} from "./market-company-enrichment-fake.ts";
+export {
+  FakePersonProfileRefresh,
+  unscriptedPersonProfileRefresh,
+  type PersonProfileRefreshFakeScenario,
+} from "./person-profile-refresh-fake.ts";
+export {
+  FakeRoleTalentSample,
+  unscriptedRoleTalentSample,
+  type RoleTalentSampleFakeScenario,
+} from "./role-talent-sample-fake.ts";
+export {
   FakeMarketHeadcountHistory,
   unscriptedMarketHeadcountFetch,
   unscriptedMarketHeadcountIdentify,

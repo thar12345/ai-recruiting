@@ -7217,7 +7217,29 @@
         "acquired": "Acquired",
         "rto_mandate": "Return-to-office mandate",
         "vesting_cohort": "Vesting cohort",
-        "strategy_change": "Strategy change"
+        "strategy_change": "Strategy change",
+        "leadership_arrival": "Leadership arrival",
+        "tender_offer": "Tender offer",
+        "recent_raise": "Recent funding round",
+        "function_shrinking": "Team is shrinking",
+        "hiring_slowdown": "Hiring has slowed"
+      },
+      "functions": {
+        "sales": "Sales",
+        "engineering": "Engineering",
+        "product": "Product",
+        "marketing": "Marketing",
+        "customer_success": "Customer success",
+        "operations": "Operations",
+        "finance": "Finance",
+        "people": "People",
+        "design": "Design",
+        "legal": "Legal",
+        "research": "Research",
+        "consulting": "Consulting"
+      },
+      "coverage": {
+        "tender_offer": "Tender offers appear here only when they are reported publicly, so small or internal ones are often missed."
       },
       "strengths": {
         "high": "High strength",
@@ -7226,12 +7248,17 @@
       },
       "origins": {
         "funding_history": "Worked out from the company's funding and headcount history",
-        "headcount_history": "Worked out from the company's headcount history"
+        "headcount_history": "Worked out from the company's headcount history",
+        "funding_rounds": "Worked out from the company's funding rounds",
+        "team_headcount_history": "Worked out from this team's headcount history",
+        "open_jobs_history": "Worked out from the company's open jobs over recent months"
       },
       "item": {
         "happened": "Happened {date}",
         "since": "True since {date}",
-        "source": "Source:"
+        "source": "Source:",
+        "team": "Team: {team}",
+        "teamOnly": "Counts for roles on this team only. It does not change the company's openness score."
       },
       "source": {
         "linkLabel": "Read on {publisher} (opens in a new tab)"
@@ -7251,6 +7278,7 @@
         "gained": "Gained",
         "lost": "Lost",
         "signal": "{kind}, {strength}",
+        "teamSignal": "{kind} ({team}), {strength}",
         "why": "{reason}, {date}",
         "reasons": {
           "rule_true": "The company's data now shows it",
@@ -7324,6 +7352,57 @@
         "unavailableCard": "Market signals couldn't be loaded.",
         "unavailableTitle": "Market signals couldn't be loaded",
         "unavailableDescription": "The companies are listed in full. Try again in a moment to see the signals beside them."
+      },
+      "teamOpenness": {
+        "title": "Openness for a team",
+        "description": "How open this company is for a role on one team: its company-wide signals and that team's own.",
+        "teamLabel": "Team",
+        "choose": "Choose a team to see the company's score for a role on it.",
+        "score": "{score, number} for a role in {team}",
+        "companyScore": "Company score {score, number}",
+        "stale": "Not worked out since {date}, so there is no score.",
+        "unscored": "Not scored yet, so there is no score.",
+        "dormant": "This company is dormant and has no live signals, so there is no score for a team.",
+        "noReasons": "No live signal counts for this team.",
+        "unavailable": "Openness for this team could not be loaded.",
+        "scopeCompany": "Whole company",
+        "scopeTeam": "This team",
+        "fadesOn": "Counts until {date}",
+        "whileTrue": "Counts while it stays true",
+        "weight": "Adds {weight, number} to the score",
+        "reasonsLabel": "Why"
+      },
+      "reasons": {
+        "headcount_fell": "Headcount fell from {from, number} to {to, number} in {months, plural, one {# month} other {# months}}",
+        "headcount_fell_percent": "Headcount fell {percent, number}% in {months, plural, one {# month} other {# months}}",
+        "funding_stalled": "No new funding round for {months, plural, one {# month} other {# months}}, after headcount grew {percent, number}%",
+        "cohort_vesting": "Headcount grew {percent, number}% between {fromMonths, number} and {toMonths, number} months ago, so many people are reaching the end of their vesting",
+        "raised_amount": "Raised {amountUsd, number, ::currency/USD compact-short} {months, plural, =0 {this month} one {# month ago} other {# months ago}}",
+        "raised": "Raised a funding round {months, plural, =0 {this month} one {# month ago} other {# months ago}}",
+        "team_fell": "{team} headcount fell from {from, number} to {to, number} in {months, plural, one {# month} other {# months}}",
+        "open_jobs_fell": "Open jobs fell to {to, number} from an average of {average, number} over the previous {months, plural, one {# month} other {# months}}",
+        "news_scale_major": "Reported major layoffs",
+        "news_scale_notable": "Reported notable layoffs",
+        "news_scale_small": "Reported small layoffs",
+        "news_freeze_company_wide": "Paused hiring across the company",
+        "news_freeze_partial": "Paused hiring in part of the company",
+        "news_share_price_fall": "Its share price fell sharply",
+        "news_valuation_cut": "Raised money at a lower valuation",
+        "news_exit_ceo": "Its chief executive left",
+        "news_exit_founder": "A founder left",
+        "news_exit_function_head": "The head of a function left",
+        "news_deal_announced": "Agreed to be acquired",
+        "news_deal_completed": "Was acquired",
+        "news_mandate_full_office": "Told staff to work in the office full time",
+        "news_mandate_hybrid_increase": "Raised the days staff must spend in the office",
+        "news_mandate_relocation": "Asked staff to relocate",
+        "news_strategy_pivot": "Changed its strategy",
+        "news_strategy_restructuring": "Restructured",
+        "news_strategy_scandal": "Was the subject of a public controversy",
+        "news_arrival_ceo": "A new chief executive arrived",
+        "news_arrival_function_head": "A new head of {team} arrived",
+        "news_tender_announced": "Announced a tender offer for staff shares",
+        "news_tender_completed": "Completed a tender offer for staff shares"
       }
     },
     "MailboxConnection": {

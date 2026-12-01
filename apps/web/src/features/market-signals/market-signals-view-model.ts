@@ -7,14 +7,22 @@ import type {
   MarketSignalsOverview,
   MarketSignalView,
 } from "@provena/application";
+import {
+  marketSignalDataRuleKinds,
+  type MarketOpennessForFunction,
+  type MarketSignalDataRuleKind,
+  type MarketSignalKind,
+} from "@provena/domain";
 
 import type {
   MarketCompanyView,
   MarketListingView,
   MarketSignalChangeItemView,
   MarketSignalItemView,
+  MarketSignalSourceDataBasis,
   MarketSignalsOverviewView,
   MarketSignalSummaryView,
+  MarketTeamOpennessView,
   TargetMarketCellView,
 } from "./market-signals-state";
 
@@ -28,10 +36,37 @@ export function utcMomentOf(day: string): Date {
   return new Date(`${day}T00:00:00.000Z`);
 }
 
+/** The history a data rule's signal was worked out from, by kind; a new data kind fails to compile until mapped. */
+const dataBasis: Readonly<
+  Record<MarketSignalDataRuleKind, MarketSignalSourceDataBasis>
+> = {
+  function_shrinking: "team_headcount_history",
+  headcount_shrinking: "headcount_history",
+  hiring_slowdown: "open_jobs_history",
+  recent_raise: "funding_rounds",
+  stalled_funding: "funding_history",
+  vesting_cohort: "headcount_history",
+};
+
+function isDataRuleKind(
+  kind: MarketSignalKind,
+): kind is MarketSignalDataRuleKind {
+  return (marketSignalDataRuleKinds as readonly string[]).includes(kind);
+}
+
+/** The basis of a signal that is not drawn as news. The database ties data origins to data kinds. */
+function basisOf(kind: MarketSignalKind): MarketSignalSourceDataBasis {
+  if (!isDataRuleKind(kind)) {
+    throw new Error("A signal without a news source must be a data rule.");
+  }
+  return dataBasis[kind];
+}
+
 export function toMarketSignalItemView(
   signal: MarketSignalView,
 ): MarketSignalItemView {
   return Object.freeze({
+    functionKey: signal.functionKey,
     kind: signal.kind,
     occurredOn: signal.occurredOn,
     signalId: signal.signalId,
@@ -45,10 +80,7 @@ export function toMarketSignalItemView(
             url: signal.sourceUrl,
           })
         : Object.freeze({
-            basis:
-              signal.kind === "stalled_funding"
-                ? ("funding_history" as const)
-                : ("headcount_history" as const),
+            basis: basisOf(signal.kind),
             type: "data" as const,
           }),
     strength: signal.strength,
@@ -187,4 +219,47 @@ export function toTargetMarketCells(
     ]),
   );
   return (targetCompanyId) => cells.get(targetCompanyId) ?? unavailable;
+}
+
+/**
+ * The answer for one company and team as the section shows it. A company that is not tracked cannot
+ * be on a page that was found by its id, so it is no view: the section reads that as a failed read
+ * and never as a score of zero.
+ */
+export function toMarketTeamOpennessView(
+  openness: MarketOpennessForFunction,
+): MarketTeamOpennessView | null {
+  switch (openness.state) {
+    case "untracked":
+      return null;
+    case "unscored":
+      return Object.freeze({ state: "unscored" as const });
+    case "stale":
+      return Object.freeze({
+        scoredOn: openness.scoredOn,
+        state: "stale" as const,
+      });
+    case "current":
+      return Object.freeze({
+        companyScore: openness.companyScore,
+        reasons: Object.freeze(
+          openness.reasons.map((reason) =>
+            Object.freeze({
+              fadesOn: reason.fadesOn,
+              kind: reason.kind,
+              occurredOn: reason.occurredOn,
+              scope: reason.scope,
+              sentence: reason.sentence,
+              signalId: reason.signalId,
+              source: reason.source,
+              strength: reason.strength,
+              weight: reason.weight,
+            }),
+          ),
+        ),
+        score: openness.score,
+        scoredOn: openness.scoredOn,
+        state: "current" as const,
+      });
+  }
 }

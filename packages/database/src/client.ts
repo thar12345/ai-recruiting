@@ -205,13 +205,39 @@ import type {
   AutonomousSourcingTargetConfirmationWorkerPort,
   AutonomousSourcingStageWorkerPort,
   ClientCompanyStagePort,
+  MarketCompanyAsOfWorkerPort,
+  MarketCompanyEnrichmentWorkerPort,
+  MarketOpennessMemberPort,
+  MarketOpennessWorkerPort,
+  OutcomeProjectionWorkerPort,
+  OutcomeStatsMemberPort,
+  OutcomeStatsWorkerPort,
+  PersonCareerFactsWorkerPort,
+  PersonProfileRefreshMemberPort,
+  PersonProfileRefreshWorkerPort,
+  RoleTalentStudyMemberPort,
+  RoleTalentStudyWorkerPort,
+  RoleTargetMemberPort,
+  RoleTargetWorkerPort,
+  TalentPoolMemberPort,
+  TalentPoolWorkerPort,
+  TenureBaselineWorkerPort,
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
+  MarketCompanyTrackingWebPort,
+  MarketCompanyTrackingWorkerPort,
   MarketDataRefreshPort,
+  MarketRefreshWebPort,
+  MarketRefreshWorkerPort,
   MarketNewsEnqueuePort,
   MarketNewsWorkerPort,
   MarketSignalPort,
   MarketSignalScreensPort,
+  TalentIntelligencePolicyPort,
+  TalentIntelligenceSpendLedgerPort,
+  TalentIntelligenceSpendReadPort,
+  TalentRoleBriefMemberPort,
+  TalentRoleBriefSource,
   AutonomousSourcingCyclePanelPort,
   AutonomousSourcingFitJudgeWorkerPort,
   AutonomousSourcingMoveReadQueryPort,
@@ -431,6 +457,24 @@ import {
   createAutonomousSourcingStartWorkerRepository,
 } from "./autonomous-sourcing/index.ts";
 import { createAutonomousSourcingPolicyRepository } from "./autonomous-sourcing-policy-repository.ts";
+import {
+  createMarketCompanyAsOfRepository,
+  createMarketCompanyEnrichmentRepository,
+  createMarketCompanyTrackingRepository,
+  createMarketOpennessRepository,
+  createMarketRefreshRepository,
+  createOutcomeEventsRepository,
+  createOutcomeStatsRepository,
+  createPersonCareerFactsRepository,
+  createPersonProfileRefreshRepository,
+  createRoleTalentStudyRepository,
+  createRoleTargetRepository,
+  createTalentIntelligencePolicyRepository,
+  createTalentIntelligenceSpendRepository,
+  createTalentPoolRepository,
+  createTalentRoleBriefRepository,
+  createTenureBaselineRepository,
+} from "./talent-intelligence/index.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
 import { createRoleActivationRepository } from "./role-activation-repository.ts";
@@ -728,12 +772,38 @@ export interface Database
     AutonomousSourcingStageWorkerPort,
     ClientCompanyStagePort,
     MarketHeadcountBackfillWorkerPort,
+    MarketCompanyAsOfWorkerPort,
+    MarketCompanyEnrichmentWorkerPort,
+    MarketOpennessMemberPort,
+    MarketOpennessWorkerPort,
+    OutcomeProjectionWorkerPort,
+    OutcomeStatsMemberPort,
+    OutcomeStatsWorkerPort,
+    PersonCareerFactsWorkerPort,
+    PersonProfileRefreshMemberPort,
+    PersonProfileRefreshWorkerPort,
+    RoleTalentStudyMemberPort,
+    RoleTalentStudyWorkerPort,
+    RoleTargetMemberPort,
+    RoleTargetWorkerPort,
+    TalentPoolMemberPort,
+    TalentPoolWorkerPort,
+    TenureBaselineWorkerPort,
     MarketCompanyRefreshWorkerPort,
+    MarketCompanyTrackingWebPort,
+    MarketCompanyTrackingWorkerPort,
     MarketDataRefreshPort,
+    MarketRefreshWebPort,
+    MarketRefreshWorkerPort,
     MarketNewsEnqueuePort,
     MarketNewsWorkerPort,
     MarketSignalPort,
     MarketSignalScreensPort,
+    TalentIntelligencePolicyPort,
+    TalentIntelligenceSpendLedgerPort,
+    TalentIntelligenceSpendReadPort,
+    TalentRoleBriefMemberPort,
+    TalentRoleBriefSource,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
@@ -1559,6 +1629,70 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketSignalsRead = createMarketSignalsReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentIntelligencePolicy = createTalentIntelligencePolicyRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentIntelligenceSpend = createTalentIntelligenceSpendRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentRoleBrief = createTalentRoleBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyEnrichment = createMarketCompanyEnrichmentRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const personCareerFacts = createPersonCareerFactsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const personProfileRefreshes = createPersonProfileRefreshRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleTalentStudies = createRoleTalentStudyRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const tenureBaselines = createTenureBaselineRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const outcomeEvents = createOutcomeEventsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const outcomeStats = createOutcomeStatsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const talentPool = createTalentPoolRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleTargets = createRoleTargetRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyAsOf = createMarketCompanyAsOfRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketOpenness = createMarketOpennessRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyTracking = createMarketCompanyTrackingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketRefresh = createMarketRefreshRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -7637,6 +7771,900 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return marketSignalsRead.setMarketCompanyListedOn(...arguments_);
+    },
+    loadTalentIntelligencePolicy: async (
+      ...arguments_: Parameters<
+        TalentIntelligencePolicyPort["loadTalentIntelligencePolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentIntelligencePolicy.loadTalentIntelligencePolicy(
+        ...arguments_,
+      );
+    },
+    saveTalentIntelligencePolicy: async (
+      ...arguments_: Parameters<
+        TalentIntelligencePolicyPort["saveTalentIntelligencePolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentIntelligencePolicy.saveTalentIntelligencePolicy(
+        ...arguments_,
+      );
+    },
+    loadTalentIntelligenceSpend: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendReadPort["loadTalentIntelligenceSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentIntelligenceSpend.loadTalentIntelligenceSpend(...arguments_);
+    },
+    reserveTalentIntelligenceSpend: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendLedgerPort["reserveTalentIntelligenceSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentIntelligenceSpend.reserveTalentIntelligenceSpend(
+        ...arguments_,
+      );
+    },
+    settleTalentIntelligenceSpend: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendLedgerPort["settleTalentIntelligenceSpend"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentIntelligenceSpend.settleTalentIntelligenceSpend(
+        ...arguments_,
+      );
+    },
+    releaseStaleTalentIntelligenceReservations: async (
+      ...arguments_: Parameters<
+        TalentIntelligenceSpendLedgerPort["releaseStaleTalentIntelligenceReservations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentIntelligenceSpend.releaseStaleTalentIntelligenceReservations(
+        ...arguments_,
+      );
+    },
+    readTalentRoleBriefInputs: async (
+      ...arguments_: Parameters<
+        TalentRoleBriefSource["readTalentRoleBriefInputs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return talentRoleBrief.readTalentRoleBriefInputs(...arguments_);
+    },
+    readTalentRoleBriefInputsForMember: async (
+      ...arguments_: Parameters<
+        TalentRoleBriefMemberPort["readTalentRoleBriefInputsForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentRoleBrief.readTalentRoleBriefInputsForMember(...arguments_);
+    },
+    setTalentRoleFunction: async (
+      ...arguments_: Parameters<
+        TalentRoleBriefMemberPort["setTalentRoleFunction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentRoleBrief.setTalentRoleFunction(...arguments_);
+    },
+    requestMarketCompanyTracking: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["requestMarketCompanyTracking"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.requestMarketCompanyTracking(...arguments_);
+    },
+    untrackMarketCompany: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["untrackMarketCompany"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.untrackMarketCompany(...arguments_);
+    },
+    loadMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["loadMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.loadMarketTrackingRequest(...arguments_);
+    },
+    loadMarketCompanyIdentifierConflicts: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["loadMarketCompanyIdentifierConflicts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.loadMarketCompanyIdentifierConflicts(
+        ...arguments_,
+      );
+    },
+    resolveMarketCompanyIdentifierConflict: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWebPort["resolveMarketCompanyIdentifierConflict"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketCompanyTracking.resolveMarketCompanyIdentifierConflict(
+        ...arguments_,
+      );
+    },
+    requestMarketCompanyPeerTracking: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["requestMarketCompanyPeerTracking"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.requestMarketCompanyPeerTracking(
+        ...arguments_,
+      );
+    },
+    findMarketCompanyByIdentifier: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["findMarketCompanyByIdentifier"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.findMarketCompanyByIdentifier(...arguments_);
+    },
+    claimMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["claimMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.claimMarketTrackingRequest(...arguments_);
+    },
+    beginMarketTrackingLookup: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["beginMarketTrackingLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.beginMarketTrackingLookup(...arguments_);
+    },
+    recordMarketTrackingLookup: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["recordMarketTrackingLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.recordMarketTrackingLookup(...arguments_);
+    },
+    failMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["failMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.failMarketTrackingRequest(...arguments_);
+    },
+    deadLetterMarketTrackingRequest: async (
+      ...arguments_: Parameters<
+        MarketCompanyTrackingWorkerPort["deadLetterMarketTrackingRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyTracking.deadLetterMarketTrackingRequest(
+        ...arguments_,
+      );
+    },
+    claimMarketCompanyEnrichments: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["claimMarketCompanyEnrichments"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.claimMarketCompanyEnrichments(
+        ...arguments_,
+      );
+    },
+    beginMarketCompanyEnrichment: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["beginMarketCompanyEnrichment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.beginMarketCompanyEnrichment(
+        ...arguments_,
+      );
+    },
+    recordMarketCompanyEnrichmentIdentity: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["recordMarketCompanyEnrichmentIdentity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.recordMarketCompanyEnrichmentIdentity(
+        ...arguments_,
+      );
+    },
+    recordMarketCompanyEnrichment: async (
+      ...arguments_: Parameters<
+        MarketCompanyEnrichmentWorkerPort["recordMarketCompanyEnrichment"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyEnrichment.recordMarketCompanyEnrichment(
+        ...arguments_,
+      );
+    },
+    loadMarketCompanyAsOfHistories: async (
+      ...arguments_: Parameters<
+        MarketCompanyAsOfWorkerPort["loadMarketCompanyAsOfHistories"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketCompanyAsOf.loadMarketCompanyAsOfHistories(...arguments_);
+    },
+    readMarketOpennessForFunction: async (
+      ...arguments_: Parameters<
+        MarketOpennessWorkerPort["readMarketOpennessForFunction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketOpenness.readMarketOpennessForFunction(...arguments_);
+    },
+    readMarketOpennessForPeople: async (
+      ...arguments_: Parameters<
+        MarketOpennessWorkerPort["readMarketOpennessForPeople"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketOpenness.readMarketOpennessForPeople(...arguments_);
+    },
+    readMarketOpennessForFunctionForMember: async (
+      ...arguments_: Parameters<
+        MarketOpennessMemberPort["readMarketOpennessForFunctionForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketOpenness.readMarketOpennessForFunctionForMember(
+        ...arguments_,
+      );
+    },
+    claimPeopleForCareerFacts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["claimPeopleForCareerFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.claimPeopleForCareerFacts(...arguments_);
+    },
+    writePersonCareerFacts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["writePersonCareerFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.writePersonCareerFacts(...arguments_);
+    },
+    deletePersonCareerFacts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["deletePersonCareerFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.deletePersonCareerFacts(...arguments_);
+    },
+    relinkPersonEmploymentStints: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["relinkPersonEmploymentStints"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.relinkPersonEmploymentStints(...arguments_);
+    },
+    readUnlinkedEmployerCounts: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["readUnlinkedEmployerCounts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.readUnlinkedEmployerCounts(...arguments_);
+    },
+    readCareerFactsWalk: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["readCareerFactsWalk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.readCareerFactsWalk(...arguments_);
+    },
+    advanceCareerFactsWalk: async (
+      ...arguments_: Parameters<
+        PersonCareerFactsWorkerPort["advanceCareerFactsWalk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personCareerFacts.advanceCareerFactsWalk(...arguments_);
+    },
+    requestPersonProfileRefresh: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshMemberPort["requestPersonProfileRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return personProfileRefreshes.member.requestPersonProfileRefresh(
+        ...arguments_,
+      );
+    },
+    loadPersonProfileRefreshes: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshMemberPort["loadPersonProfileRefreshes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return personProfileRefreshes.member.loadPersonProfileRefreshes(
+        ...arguments_,
+      );
+    },
+    requestPersonProfileRefreshForPoolMatch: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["requestPersonProfileRefreshForPoolMatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.requestPersonProfileRefreshForPoolMatch(
+        ...arguments_,
+      );
+    },
+    queueReadyPoolProfileRefreshes: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["queueReadyPoolProfileRefreshes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.queueReadyPoolProfileRefreshes(
+        ...arguments_,
+      );
+    },
+    claimPersonProfileRefreshes: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["claimPersonProfileRefreshes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.claimPersonProfileRefreshes(
+        ...arguments_,
+      );
+    },
+    beginPersonProfileRefresh: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["beginPersonProfileRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.beginPersonProfileRefresh(
+        ...arguments_,
+      );
+    },
+    readProfileCareerHistory: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["readProfileCareerHistory"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.readProfileCareerHistory(
+        ...arguments_,
+      );
+    },
+    recordPersonProfileRefresh: async (
+      ...arguments_: Parameters<
+        PersonProfileRefreshWorkerPort["recordPersonProfileRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return personProfileRefreshes.worker.recordPersonProfileRefresh(
+        ...arguments_,
+      );
+    },
+    requestRoleTalentStudyForMember: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyMemberPort["requestRoleTalentStudyForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTalentStudies.member.requestRoleTalentStudyForMember(
+        ...arguments_,
+      );
+    },
+    loadRoleTalentStudyForMember: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyMemberPort["loadRoleTalentStudyForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTalentStudies.member.loadRoleTalentStudyForMember(
+        ...arguments_,
+      );
+    },
+    requestRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["requestRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.requestRoleTalentStudy(...arguments_);
+    },
+    walkRoleTalentStudyRoles: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["walkRoleTalentStudyRoles"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.walkRoleTalentStudyRoles(...arguments_);
+    },
+    claimRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["claimRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.claimRoleTalentStudy(...arguments_);
+    },
+    readRoleTalentStudyCompanies: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["readRoleTalentStudyCompanies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.readRoleTalentStudyCompanies(
+        ...arguments_,
+      );
+    },
+    beginRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["beginRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.beginRoleTalentStudy(...arguments_);
+    },
+    endRoleTalentStudy: async (
+      ...arguments_: Parameters<RoleTalentStudyWorkerPort["endRoleTalentStudy"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.endRoleTalentStudy(...arguments_);
+    },
+    completeRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["completeRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.completeRoleTalentStudy(...arguments_);
+    },
+    readRoleTalentStudyFeederPeers: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["readRoleTalentStudyFeederPeers"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.readRoleTalentStudyFeederPeers(
+        ...arguments_,
+      );
+    },
+    loadRoleTalentStudy: async (
+      ...arguments_: Parameters<
+        RoleTalentStudyWorkerPort["loadRoleTalentStudy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTalentStudies.worker.loadRoleTalentStudy(...arguments_);
+    },
+    claimTenureBaselineGroups: async (
+      ...arguments_: Parameters<
+        TenureBaselineWorkerPort["claimTenureBaselineGroups"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return tenureBaselines.claimTenureBaselineGroups(...arguments_);
+    },
+    writeTenureBaselines: async (
+      ...arguments_: Parameters<
+        TenureBaselineWorkerPort["writeTenureBaselines"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return tenureBaselines.writeTenureBaselines(...arguments_);
+    },
+    loadTenureBaselines: async (
+      ...arguments_: Parameters<TenureBaselineWorkerPort["loadTenureBaselines"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return tenureBaselines.loadTenureBaselines(...arguments_);
+    },
+    projectOutcomeEvents: async (
+      ...arguments_: Parameters<
+        OutcomeProjectionWorkerPort["projectOutcomeEvents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeEvents.projectOutcomeEvents(...arguments_);
+    },
+    restampOutcomeEvents: async (
+      ...arguments_: Parameters<
+        OutcomeProjectionWorkerPort["restampOutcomeEvents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeEvents.restampOutcomeEvents(...arguments_);
+    },
+    loadOutcomeFunnelForRole: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadOutcomeFunnelForRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadOutcomeFunnelForRole(...arguments_);
+    },
+    loadCompanyOutcomesForRole: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadCompanyOutcomesForRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadCompanyOutcomesForRole(...arguments_);
+    },
+    loadRejectReasonsForRole: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadRejectReasonsForRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadRejectReasonsForRole(...arguments_);
+    },
+    loadClientSaidVersusDid: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadClientSaidVersusDid"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadClientSaidVersusDid(...arguments_);
+    },
+    loadTalentRoleKindInputs: async (
+      ...arguments_: Parameters<
+        OutcomeStatsWorkerPort["loadTalentRoleKindInputs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.loadTalentRoleKindInputs(...arguments_);
+    },
+    recordTalentRoleKinds: async (
+      ...arguments_: Parameters<OutcomeStatsWorkerPort["recordTalentRoleKinds"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outcomeStats.recordTalentRoleKinds(...arguments_);
+    },
+    refreshTalentPoolEntries: async (
+      ...arguments_: Parameters<
+        TalentPoolWorkerPort["refreshTalentPoolEntries"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return talentPool.refreshTalentPoolEntries(...arguments_);
+    },
+    loadRolePoolMatches: async (
+      ...arguments_: Parameters<TalentPoolWorkerPort["loadRolePoolMatches"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return talentPool.loadRolePoolMatches(...arguments_);
+    },
+    loadTalentPool: async (
+      ...arguments_: Parameters<TalentPoolWorkerPort["loadTalentPool"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return talentPool.loadTalentPool(...arguments_);
+    },
+    loadRolePoolMatchesForMember: async (
+      ...arguments_: Parameters<
+        TalentPoolMemberPort["loadRolePoolMatchesForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentPool.loadRolePoolMatchesForMember(...arguments_);
+    },
+    loadTalentPoolForMember: async (
+      ...arguments_: Parameters<TalentPoolMemberPort["loadTalentPoolForMember"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return talentPool.loadTalentPoolForMember(...arguments_);
+    },
+    requestRoleTargetRanking: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["requestRoleTargetRanking"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.requestRoleTargetRanking(...arguments_);
+    },
+    walkRoleTargetRankingRoles: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["walkRoleTargetRankingRoles"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.walkRoleTargetRankingRoles(...arguments_);
+    },
+    advanceRoleTargetRankingWalk: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["advanceRoleTargetRankingWalk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.advanceRoleTargetRankingWalk(...arguments_);
+    },
+    loadRoleTargetRankingState: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["loadRoleTargetRankingState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRankingState(...arguments_);
+    },
+    readRoleTargetCandidates: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["readRoleTargetCandidates"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.readRoleTargetCandidates(...arguments_);
+    },
+    publishRoleTargetRecommendations: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["publishRoleTargetRecommendations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.publishRoleTargetRecommendations(...arguments_);
+    },
+    loadRoleTargetRecommendations: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["loadRoleTargetRecommendations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendations(...arguments_);
+    },
+    loadRoleTargetRecommendationChanges: async (
+      ...arguments_: Parameters<
+        RoleTargetWorkerPort["loadRoleTargetRecommendationChanges"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendationChanges(...arguments_);
+    },
+    requestRoleTargetRankingForMember: async (
+      ...arguments_: Parameters<
+        RoleTargetMemberPort["requestRoleTargetRankingForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTargets.requestRoleTargetRankingForMember(...arguments_);
+    },
+    loadRoleTargetRecommendationsForMember: async (
+      ...arguments_: Parameters<
+        RoleTargetMemberPort["loadRoleTargetRecommendationsForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendationsForMember(...arguments_);
+    },
+    loadRoleTargetRecommendationChangesForMember: async (
+      ...arguments_: Parameters<
+        RoleTargetMemberPort["loadRoleTargetRecommendationChangesForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleTargets.loadRoleTargetRecommendationChangesForMember(
+        ...arguments_,
+      );
+    },
+    loadOutcomeFunnelForRoleForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadOutcomeFunnelForRoleForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadOutcomeFunnelForRoleForMember(...arguments_);
+    },
+    loadCompanyOutcomesForRoleForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadCompanyOutcomesForRoleForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadCompanyOutcomesForRoleForMember(...arguments_);
+    },
+    loadRejectReasonsForRoleForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadRejectReasonsForRoleForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadRejectReasonsForRoleForMember(...arguments_);
+    },
+    loadClientSaidVersusDidForMember: async (
+      ...arguments_: Parameters<
+        OutcomeStatsMemberPort["loadClientSaidVersusDidForMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return outcomeStats.loadClientSaidVersusDidForMember(...arguments_);
+    },
+    estimateMarketRefresh: async (
+      ...arguments_: Parameters<MarketRefreshWebPort["estimateMarketRefresh"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.estimateMarketRefresh(...arguments_);
+    },
+    requestMarketRefresh: async (
+      ...arguments_: Parameters<MarketRefreshWebPort["requestMarketRefresh"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.requestMarketRefresh(...arguments_);
+    },
+    loadMarketRefreshRuns: async (
+      ...arguments_: Parameters<MarketRefreshWebPort["loadMarketRefreshRuns"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.loadMarketRefreshRuns(...arguments_);
+    },
+    loadMarketRefreshChanges: async (
+      ...arguments_: Parameters<
+        MarketRefreshWebPort["loadMarketRefreshChanges"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketRefresh.loadMarketRefreshChanges(...arguments_);
+    },
+    openScheduledMarketRefresh: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["openScheduledMarketRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.openScheduledMarketRefresh(...arguments_);
+    },
+    loadActiveMarketRefresh: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["loadActiveMarketRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.loadActiveMarketRefresh(...arguments_);
+    },
+    claimMarketRefreshRequest: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["claimMarketRefreshRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.claimMarketRefreshRequest(...arguments_);
+    },
+    queueMarketRefreshSnapshots: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["queueMarketRefreshSnapshots"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.queueMarketRefreshSnapshots(...arguments_);
+    },
+    queueMarketRefreshNews: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["queueMarketRefreshNews"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.queueMarketRefreshNews(...arguments_);
+    },
+    readMarketRefreshRequestProgress: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["readMarketRefreshRequestProgress"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.readMarketRefreshRequestProgress(...arguments_);
+    },
+    settleMarketRefreshRequest: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["settleMarketRefreshRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.settleMarketRefreshRequest(...arguments_);
+    },
+    deadLetterMarketRefreshRequest: async (
+      ...arguments_: Parameters<
+        MarketRefreshWorkerPort["deadLetterMarketRefreshRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return marketRefresh.deadLetterMarketRefreshRequest(...arguments_);
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<

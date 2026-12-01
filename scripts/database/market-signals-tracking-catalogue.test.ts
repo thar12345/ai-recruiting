@@ -47,7 +47,9 @@ async function headcountBackfillMigration(): Promise<string> {
 
 /** The body of one function the migration creates, up to its closing `$function$`. */
 function functionBody(sql: string, name: string): string {
-  const start = sql.indexOf(`create function private.${name}(`);
+  const start = sql.search(
+    new RegExp(`create (?:or replace )?function private\\.${name}\\(`, "u"),
+  );
   assert.notEqual(start, -1, `${name} is created`);
   const end = sql.indexOf("$function$;", sql.indexOf("$function$", start) + 1);
   assert.notEqual(end, -1, `${name} ends`);
@@ -88,18 +90,55 @@ function returnedWords(body: string): string[] {
 const sorted = (values: Iterable<string>) => [...values].sort();
 const unique = (values: Iterable<string>) => sorted(new Set(values));
 
-test("a market company enters for exactly the domain's three reasons", async () => {
+/**
+ * The migration that widened the entry reasons. The tracking migration's own check and function
+ * keep the three values they were created with, and this one replaces both, so the domain tuple is
+ * tied to the replacement.
+ */
+async function companyTrackingMigration(): Promise<string> {
+  const name = (await readdir(migrationsUrl))
+    .filter((entry) =>
+      entry.endsWith("_talent_intelligence_company_tracking.sql"),
+    )
+    .sort()
+    .at(-1);
+  assert.ok(name, "the talent intelligence company tracking migration exists");
+  return readFile(new URL(name, migrationsUrl), "utf8");
+}
+
+test("a market company was created with three entry reasons", async () => {
   const sql = await trackingMigration();
   const table = tableBody(sql, "market_companies");
   assert.deepEqual(wordsAfter(table, "market_companies_entry_reason_check"), [
-    ...marketCompanyEntryReasons,
+    "role_target",
+    "peer",
+    "news_event",
   ]);
   assert.deepEqual(
     wordsAfter(
       functionBody(sql, "track_market_company"),
       "or p_entry_reason not",
     ),
+    ["role_target", "peer", "news_event"],
+  );
+});
+
+test("a market company enters for exactly the domain's four reasons", async () => {
+  const sql = await companyTrackingMigration();
+  assert.deepEqual(
+    wordsAfter(sql, "add constraint market_companies_entry_reason_check"),
     [...marketCompanyEntryReasons],
+  );
+  assert.deepEqual(
+    wordsAfter(
+      functionBody(sql, "track_market_company"),
+      "or p_entry_reason not",
+    ),
+    [...marketCompanyEntryReasons],
+  );
+  assert.deepEqual(
+    [...marketCompanyEntryReasons],
+    ["role_target", "peer", "news_event", "member"],
   );
 });
 

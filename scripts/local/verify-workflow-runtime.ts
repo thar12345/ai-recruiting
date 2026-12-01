@@ -62,7 +62,7 @@ const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const functionsPageLimit = 100;
 const maximumFunctionPages = 5;
-export const workflowRuntimeFunctionCount = 114;
+export const workflowRuntimeFunctionCount = 127;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -73,6 +73,8 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const roleTargetRankingIntegrationModule =
+  "./apps/workflows/testkit/verify-role-target-ranking-integration.ts";
 const contextBrainBuildIntegrationModule =
   "./apps/workflows/testkit/verify-context-brain-build-integration.ts";
 const simulatedAssistantIntegrationModule =
@@ -113,10 +115,12 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
+    ["compute-tenure-baselines-v1", 1],
     ["confirm-autonomous-sourcing-target-company-v1", 1],
     ["confirm-autonomous-sourcing-target-company-v1-failure", 1],
     ["connect-client-mailboxes-v1", 1],
     ["deliver-linkedin-actions-v1", 1],
+    ["derive-person-career-facts-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
@@ -168,11 +172,13 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
+    ["project-outcome-events-v1", 1],
     ["provision-role-sending-v1", 2],
     ["provision-slack-channel-v1", 1],
     ["provision-slack-channel-v1-failure", 1],
     ["raise-pending-client-chases-v1", 1],
     ["raise-unbooked-candidate-tasks-v1", 1],
+    ["rank-role-target-companies-v1", 1],
     ["reconcile-calcom-bookings-v1", 1],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
@@ -181,8 +187,11 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["redact-context-items-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
+    ["refresh-market-company-enrichment-v1", 1],
     ["refresh-market-company-v1", 1],
     ["refresh-market-company-v1-failure", 1],
+    ["refresh-person-profile-v1", 2],
+    ["refresh-talent-pool-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-fit-judgement-v1", 1],
@@ -200,6 +209,9 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
     ["run-autonomous-sourcing-persona-cycle-v1", 1],
     ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
+    ["run-market-refresh-request-v1", 1],
+    ["run-market-refresh-request-v1-failure", 1],
+    ["run-role-talent-study-v1", 2],
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
@@ -207,7 +219,10 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["stop-enrollment-v1", 2],
     ["sweep-context-requests-v1", 1],
     ["sweep-linkedin-replies-v1", 1],
+    ["sweep-talent-intelligence-v1", 1],
     ["sync-slack-threads-v1", 1],
+    ["track-market-company-v1", 1],
+    ["track-market-company-v1-failure", 1],
     ["update-autonomous-sourcing-learnings-v1", 1],
     ["update-autonomous-sourcing-learnings-v1-failure", 1],
     ["update-submission-card-v1", 1],
@@ -1434,6 +1449,18 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
+/** Rank a fixture Role from its brief to its list through the real dispatcher
+ * and worker; it reads stored rows only and calls no provider. */
+async function verifyRoleTargetRanking(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "role-target-ranking",
+    integrationModuleArguments(
+      roleTargetRankingIntegrationModule,
+      "verifyRoleTargetRankingIntegration",
+    ),
+  );
+}
+
 /** Run extracted client facts and web research through the real build function and the
  * publication door with a fake model. */
 async function verifyContextBrainBuild(): Promise<void> {
@@ -1781,6 +1808,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
+    await verifyRoleTargetRanking();
     await verifyContextBrainBuild();
     // Both servers listen on port 3001 and only this one opens the connector's gate, so it runs and
     // stops before the main workflows server starts.

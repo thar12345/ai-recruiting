@@ -302,6 +302,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.career_facts_walks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.chat_pilot_members",
       "disposition": "exported"
     },
@@ -810,11 +814,39 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_company_enrichment_fetches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_function_headcount_points",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_company_headcount_points",
       "disposition": "exported"
     },
     {
+      "name": "app.market_company_identifier_conflicts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_open_jobs_points",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_openness_changes",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_company_snapshots",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_funding_rounds",
       "disposition": "exported"
     },
     {
@@ -834,6 +866,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_refresh_request_jobs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_requests",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_refresh_runs",
       "disposition": "exported"
     },
@@ -847,6 +887,10 @@
     },
     {
       "name": "app.market_signals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_tracking_requests",
       "disposition": "exported"
     },
     {
@@ -914,6 +958,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.outcome_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outcome_projection_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.outreach_contact_history",
       "disposition": "exported"
     },
@@ -930,11 +982,31 @@
       "disposition": "exported"
     },
     {
+      "name": "app.person_career_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_employment_stints",
+      "disposition": "exported"
+    },
+    {
       "name": "app.person_highlights",
       "disposition": "exported"
     },
     {
       "name": "app.person_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_moves",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_profile_refresh_queue_cursor",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.person_profile_refreshes",
       "disposition": "exported"
     },
     {
@@ -1042,7 +1114,39 @@
       "disposition": "exported"
     },
     {
+      "name": "app.role_talent_studies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_talent_study_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.role_talent_study_feeders",
+      "disposition": "exported"
+    },
+    {
       "name": "app.role_target_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_ranking_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.role_target_ranking_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendation_sets",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_title_families",
       "disposition": "exported"
     },
     {
@@ -1327,6 +1431,46 @@
     },
     {
       "name": "app.suppression_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_policy_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_policy_versions",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_intelligence_spend_days",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_spend_reservations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_pool_entries",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_pool_refresh_state",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_role_function_assignments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_role_kind_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_role_kinds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.tenure_baselines",
       "disposition": "exported"
     },
     {

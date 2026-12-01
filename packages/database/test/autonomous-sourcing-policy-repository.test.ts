@@ -16,7 +16,7 @@ vi.mock("../src/generated/prisma/client.ts", () => ({
 import {
   autonomousSourcingPolicyDefaults,
   autonomousSourcingPolicySettingKeys,
-  defaultMarketSignalRules,
+  defaultMarketSignalRulesDocument,
 } from "@provena/domain";
 
 import {
@@ -87,7 +87,7 @@ describe("autonomous sourcing policy", () => {
       outcome: "loaded",
       policy: {
         changedAt: new Date("2026-11-19T16:56:36.123Z"),
-        marketSignalRules: defaultMarketSignalRules,
+        marketSignalRules: defaultMarketSignalRulesDocument,
         origin: "migration",
         policyVersionId: ids.policy,
         reason: null,
@@ -109,7 +109,7 @@ describe("autonomous sourcing policy", () => {
       outcome: "loaded",
       policy: {
         changedAt: new Date("2026-11-24T09:30:00.000Z"),
-        marketSignalRules: defaultMarketSignalRules,
+        marketSignalRules: defaultMarketSignalRulesDocument,
         origin: "operator",
         policyVersionId: "c0000000-0000-4000-8000-000000000002",
         reason: "Raise the cycle cap for the pilot Roles",
@@ -123,8 +123,11 @@ describe("autonomous sourcing policy", () => {
 
   it("reads a rules document an operator replaced", async () => {
     const rules = {
-      ...defaultMarketSignalRules,
-      fadeMonths: { ...defaultMarketSignalRules.fadeMonths, layoffs: 18 },
+      ...defaultMarketSignalRulesDocument,
+      fadeMonths: {
+        ...defaultMarketSignalRulesDocument.fadeMonths,
+        layoffs: 18,
+      },
     };
     const result = await repository([
       loaded({
@@ -290,7 +293,7 @@ describe("autonomous sourcing policy", () => {
   });
 
   it("refuses a rules document the engine's own reader refuses", async () => {
-    const withoutWeights = { ...defaultMarketSignalRules } as Record<
+    const withoutWeights = { ...defaultMarketSignalRulesDocument } as Record<
       string,
       unknown
     >;
@@ -300,10 +303,13 @@ describe("autonomous sourcing policy", () => {
       "rules",
       {},
       withoutWeights,
-      { ...defaultMarketSignalRules, unexpected: 1 },
+      { ...defaultMarketSignalRulesDocument, unexpected: 1 },
       {
-        ...defaultMarketSignalRules,
-        fadeMonths: { ...defaultMarketSignalRules.fadeMonths, layoffs: 0 },
+        ...defaultMarketSignalRulesDocument,
+        fadeMonths: {
+          ...defaultMarketSignalRulesDocument.fadeMonths,
+          layoffs: 0,
+        },
       },
     ]) {
       await refused([

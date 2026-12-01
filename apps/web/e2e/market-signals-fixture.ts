@@ -45,6 +45,8 @@ export async function databaseUtcDay(daysAgo = 0): Promise<string> {
  * given number of days before the database's UTC day, or never when the score is null.
  */
 export async function insertMarketCompany(options: {
+  /** A dormant company has been quiet for a while and is scored zero. */
+  readonly dormant?: boolean;
   readonly listedOn?: Readonly<{ day: string; memberId: string }>;
   readonly name: string;
   readonly score: number | null;
@@ -56,9 +58,10 @@ export async function insertMarketCompany(options: {
     await owner.query(
       `insert into app.market_companies (
          id, exa_company_id, name, domain, entry_reason, tracking_status,
-         openness_score, openness_scored_on, openness_policy_version_id, openness_rule_version
+         quiet_since, openness_score, openness_scored_on, openness_policy_version_id, openness_rule_version
        ) values (
-         $1::uuid, $2::text, $3::text, $4::text, 'role_target', 'tracked',
+         $1::uuid, $2::text, $3::text, $4::text, 'role_target', $9::text,
+         case when $9::text = 'dormant' then ${utcToday} - 50 end,
          $5::integer,
          case when $5::integer is not null then ${utcToday} - $6::integer end,
          case when $5::integer is not null then $7::uuid end,
@@ -73,6 +76,7 @@ export async function insertMarketCompany(options: {
         options.scoredDaysAgo ?? 0,
         policyVersionId,
         ruleVersion,
+        options.dormant === true ? "dormant" : "tracked",
       ],
     );
   });
@@ -131,11 +135,20 @@ export async function insertMarketCompanyForTarget(
   });
 }
 
-/** A signal written directly. A news signal has a page, a publisher and an evidence detail the screens never show. */
+/**
+ * A signal written directly. A news signal has a page, a publisher and an evidence detail, which a
+ * screen shows only as the sentence of a closed detail. A signal about a team names its function,
+ * and is a data rule or a function-head arrival.
+ */
 export async function insertMarketSignal(
   marketCompanyId: string,
   signal: Readonly<{
     daysAgo: number;
+    /** A news signal's closed detail. It defaults to a value no sentence uses, which no screen shows. */
+    detail?: string;
+    /** A data rule's stored figures. They default to one that no sentence reads. */
+    evidence?: Readonly<Record<string, number | string | null>>;
+    functionKey?: string;
     kind: string;
     live?: boolean;
     news?: boolean;
@@ -148,7 +161,7 @@ export async function insertMarketSignal(
     await owner.query(
       `insert into app.market_signals (
          id, market_company_id, kind, origin, strength, occurred_on, last_confirmed_on, is_live,
-         source_url, evidence_json, rule_version, policy_version_id, dedupe_key
+         source_url, evidence_json, rule_version, policy_version_id, dedupe_key, function_key
        ) values (
          $1::uuid, $2::uuid, $3::text, $4::text, $5::text,
          ${utcToday} - $6::integer,
@@ -156,7 +169,7 @@ export async function insertMarketSignal(
          $7::boolean, $8::text, $9::jsonb,
          case when $4::text = 'data_rule' then $10::text end,
          case when $4::text = 'data_rule' then $11::uuid end,
-         $12::text
+         $12::text, $13::text
        )`,
       [
         signalId,
@@ -169,13 +182,14 @@ export async function insertMarketSignal(
         news ? `https://news.example.test/e2e-${signalId}` : null,
         news
           ? JSON.stringify({
-              detail: "secret-e2e-detail",
+              detail: signal.detail ?? "secret-e2e-detail",
               publisher: "news.example.test",
             })
-          : '{"figure": 7}',
+          : JSON.stringify(signal.evidence ?? { figure: 7 }),
         ruleVersion,
         policyVersionId,
         `${signal.kind}:${signalId}`,
+        signal.functionKey ?? null,
       ],
     );
   });

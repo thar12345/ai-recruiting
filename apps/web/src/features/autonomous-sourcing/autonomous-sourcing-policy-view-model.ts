@@ -2,7 +2,7 @@ import type { AutonomousSourcingCurrentPolicy } from "@provena/application";
 import {
   autonomousSourcingPolicyGroups,
   autonomousSourcingPolicySettings,
-  marketSignalKinds,
+  marketSignalRulesDocumentKinds,
   marketSignalStrengths,
   type AutonomousSourcingPolicyIntegerSetting,
   type AutonomousSourcingPolicyUnit,
@@ -20,14 +20,14 @@ const microUsdPerUsd = 1_000_000;
 const percentPerWhole = 100;
 
 /**
- * Every row a policy shows: one per setting that is not the rules document, and one per number the
- * rules' fades and weights hold.
+ * Each setting outside the rules document gets its own row, as do the fades and weights the
+ * document stores. Talent Intelligence manages its fades separately.
  */
 export const autonomousSourcingPolicyItemIds: ReadonlySet<string> = new Set([
   ...autonomousSourcingPolicySettings
     .filter((setting) => setting.kind !== "rules")
     .map((setting) => setting.key),
-  ...marketSignalKinds.map((kind) => `fade_${kind}`),
+  ...marketSignalRulesDocumentKinds.map((kind) => `fade_${kind}`),
   ...marketSignalStrengths.map((strength) => `weight_${strength}`),
 ]);
 
@@ -112,7 +112,7 @@ function settingRows(
   }
   const rules = policy.marketSignalRules;
   return [
-    ...marketSignalKinds.map((kind) => {
+    ...marketSignalRulesDocumentKinds.map((kind) => {
       const months = rules.fadeMonths[kind];
       return row(
         `fade_${kind}`,

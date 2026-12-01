@@ -21,6 +21,7 @@ const config = Object.freeze({
   appVersion: "test",
   contactEnrichmentEnabled: false,
   marketRefreshEnabled: false,
+  talentIntelligenceEnabled: false,
   healthcheckToken: "fake-local-only",
   inngestDev: true,
   inngestEventKey: "fake-local-only",

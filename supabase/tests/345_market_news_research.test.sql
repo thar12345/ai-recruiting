@@ -23,12 +23,14 @@ insert into nr_doors (signature, runtime_role) values
   ('private.dead_letter_market_news_research(uuid)', 'provena_worker'),
   ('private.market_news_detail_strength(text, text)', null),
   ('private.market_news_leader_role(text)', null),
-  ('private.market_news_dedupe_key(text, date)', null),
+  ('private.market_news_dedupe_key(text, text, date)', null),
+  ('private.market_news_detail_takes_function(text)', null),
+  ('private.market_signal_rules_in_force(app.autonomous_sourcing_policy_versions)', null),
   ('private.market_news_drop_counts_are_valid(jsonb)', null),
   ('private.market_news_drop_counts_total(jsonb)', null),
   ('private.market_news_bump_drop_counts(jsonb, text, integer)', null),
   ('private.market_news_payload_item_is_valid(jsonb, text, date, date)', null),
-  ('private.insert_market_news_signal(uuid, text, text, date, text, jsonb, uuid, integer)', null),
+  ('private.insert_market_news_signal(uuid, text, text, text, date, text, jsonb, uuid, integer)', null),
   ('private.end_market_news_job(uuid, text)', null),
   ('private.end_market_news_task(uuid, text, text)', null),
   ('private.interrupt_market_news_research(uuid)', null);
@@ -72,8 +74,8 @@ select is((select pg_catalog.count(*)::integer from app.schema_revisions as revi
   'and it is the only revision after the prompt seed up to its own');
 select is((select pg_catalog.count(*)::integer
   from nr_doors as door
-  where pg_catalog.to_regprocedure(door.signature) is not null), 21,
-  'the ten worker doors and the eleven helpers exist');
+  where pg_catalog.to_regprocedure(door.signature) is not null), 23,
+  'the ten worker doors and the thirteen helpers exist');
 select is((select pg_catalog.count(*)::integer
   from nr_doors as door
   cross join (values ('provena_web'), ('provena_worker'), ('provena_backup'),
@@ -81,21 +83,21 @@ select is((select pg_catalog.count(*)::integer
     ('authenticator'), ('supabase_auth_admin'), ('public')) as runtime_role(role_name)
   where pg_catalog.has_function_privilege(runtime_role.role_name, door.signature, 'EXECUTE')
     is distinct from (door.runtime_role is not distinct from runtime_role.role_name)),
-  0, 'the ten doors run only as the worker and the eleven helpers as no role');
+  0, 'the ten doors run only as the worker and the thirteen helpers as no role');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_proc as proc_row
   join nr_doors as door on door.signature like 'private.' || proc_row.proname || '(%'
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.prosecdef and proc_row.proconfig = array['search_path=""']),
-  21, 'all twenty-one are security definer with an empty search path');
+  23, 'all twenty-three are security definer with an empty search path');
 select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.provolatile::text,
     ',' order by proc_row.proname)
   from pg_catalog.pg_proc as proc_row
   join nr_doors as door on door.signature like 'private.' || proc_row.proname || '(%'
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and proc_row.provolatile <> 'v'),
-  'market_news_bump_drop_counts:i,market_news_dedupe_key:i,market_news_detail_strength:i,market_news_drop_counts_are_valid:i,market_news_drop_counts_total:i,market_news_leader_role:i,market_news_payload_item_is_valid:s',
-  'the pure helpers are immutable, the payload check is stable and everything else may write');
+  'market_news_bump_drop_counts:i,market_news_dedupe_key:i,market_news_detail_strength:i,market_news_detail_takes_function:i,market_news_drop_counts_are_valid:i,market_news_drop_counts_total:i,market_news_leader_role:i,market_news_payload_item_is_valid:s,market_signal_rules_in_force:s',
+  'the pure helpers are immutable, the payload check and the rules in force are stable and everything else may write');
 select is((select pg_catalog.max(pg_catalog.char_length(named.name))::integer
   from (select conname::text as name from pg_catalog.pg_constraint
       where conrelid in ('app.market_news_tasks'::pg_catalog.regclass,
@@ -206,7 +208,7 @@ begin
   alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
   update app.ai_prompt_versions
   set activated_at = case when p_active then pg_catalog.transaction_timestamp() end
-  where id = 'aa000000-0000-4000-8000-000000000001';
+  where id = 'aa000000-0000-4000-8000-000000000002';
   alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
   execute pg_catalog.format('set local role %I', caller);
 end
@@ -494,9 +496,9 @@ begin
         date '2020-01-01');
       insert into app.ai_runs (id, capability, prompt_version_id, provider, model, status,
         idempotency_key, input_manifest_json)
-      values (ai_run_id, 'market_news_research', 'aa000000-0000-4000-8000-000000000001',
+      values (ai_run_id, 'market_news_research', 'aa000000-0000-4000-8000-000000000002',
         'openai', 'gpt-6-sol', 'processing', 'tki-1:' || ai_run_id::text, '{}'::jsonb),
-        (ai_run_two, 'market_news_research', 'aa000000-0000-4000-8000-000000000001',
+        (ai_run_two, 'market_news_research', 'aa000000-0000-4000-8000-000000000002',
         'openai', 'gpt-6-sol', 'processing', 'tki-2:' || ai_run_two::text, '{}'::jsonb);
       insert into app.market_refresh_spend_reservations (id, run_id, purpose, reserve_key,
         market_company_id, reserved_micro_usd)
@@ -568,30 +570,30 @@ select is((select pg_catalog.string_agg(cases.label || '=' || pg_temp.tki(
     ',' order by cases.label collate "C")
   from (values
     ('a_researching', 'status, prompt_version_id, ai_run_id, reservation_id',
-      $v$'researching', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$),
+      $v$'researching', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$),
     ('b_confirming', 'status, prompt_version_id, ai_run_id, reservation_id',
-      $v$'confirming', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$),
+      $v$'confirming', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$),
     ('c_recorded', 'status, result_code, prompt_version_id, ai_run_id, reservation_id',
-      $v$'recorded', 'recorded', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$),
+      $v$'recorded', 'recorded', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$),
     ('d_failed_without_call', 'status, result_code', $v$'failed', 'prompt_unavailable'$v$),
     ('e_failed_with_call', 'status, result_code, prompt_version_id, ai_run_id, reservation_id',
-      $v$'failed', 'provider_refused', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$),
+      $v$'failed', 'provider_refused', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$),
     ('f_cap', 'status, result_code', $v$'cap_reached', 'cap_reached'$v$),
     ('g_expired', 'status, result_code', $v$'expired', 'expired'$v$),
     ('h_interrupted', 'status, result_code, prompt_version_id, ai_run_id, reservation_id',
-      $v$'interrupted', 'research_interrupted', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$),
+      $v$'interrupted', 'research_interrupted', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$),
     ('i_dead_lettered', 'status, result_code', $v$'dead_lettered', 'retries_exhausted'$v$),
     ('j_unknown_status', 'status, result_code', $v$'gone', null$v$),
     ('k_queued_with_code', 'result_code', $v$'recorded'$v$),
     ('l_researching_without_run', 'status', $v$'researching'$v$),
     ('m_recorded_without_code', 'status, prompt_version_id, ai_run_id, reservation_id',
-      $v$'recorded', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$),
+      $v$'recorded', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$),
     ('n_failed_code', 'status, result_code', $v$'failed', 'cap_reached'$v$),
     ('o_cap_with_run', 'status, result_code, prompt_version_id, ai_run_id, reservation_id',
-      $v$'cap_reached', 'cap_reached', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$),
+      $v$'cap_reached', 'cap_reached', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$),
     ('p_dead_wrong_code', 'status, result_code', $v$'dead_lettered', 'expired'$v$),
     ('q_run_without_prompt', 'ai_run_id, reservation_id', $v$ai_run_id, reservation_id$v$),
-    ('r_prompt_alone', 'prompt_version_id', $v$'aa000000-0000-4000-8000-000000000001'$v$)) as cases(label, cols, vals)),
+    ('r_prompt_alone', 'prompt_version_id', $v$'aa000000-0000-4000-8000-000000000002'$v$)) as cases(label, cols, vals)),
   'a_researching=ok,b_confirming=ok,c_recorded=ok,d_failed_without_call=ok,e_failed_with_call=ok,'
   || 'f_cap=ok,g_expired=ok,h_interrupted=ok,i_dead_lettered=ok,'
   || 'j_unknown_status=market_news_tasks_result_check,'
@@ -650,14 +652,14 @@ select is(pg_temp.tki(pg_temp.tkc(), pg_temp.tkv(1),
     $v$task_two, run_id, date '2020-01-01', job_id, 'industry', 'industry:saas', 'SaaS', 2$v$),
   'market_news_tasks_job_run_key', 'a job run belongs to one task');
 select is(pg_temp.tki(pg_temp.tkc() || ', status, prompt_version_id, ai_run_id, reservation_id',
-    pg_temp.tkv(1) || $v$, 'researching', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$,
+    pg_temp.tkv(1) || $v$, 'researching', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$,
     'id, run_id, research_on, job_run_id, scope, subject_key, industry_label, selection_rank, status, prompt_version_id, ai_run_id, reservation_id',
-    $v$task_two, run_id, date '2020-01-01', job_two, 'industry', 'industry:saas', 'SaaS', 2, 'researching', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_two$v$),
+    $v$task_two, run_id, date '2020-01-01', job_two, 'industry', 'industry:saas', 'SaaS', 2, 'researching', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_two$v$),
   'market_news_tasks_ai_run_key', 'an AI run belongs to one task');
 select is(pg_temp.tki(pg_temp.tkc() || ', status, prompt_version_id, ai_run_id, reservation_id',
-    pg_temp.tkv(1) || $v$, 'researching', 'aa000000-0000-4000-8000-000000000001', ai_run_id, reservation_id$v$,
+    pg_temp.tkv(1) || $v$, 'researching', 'aa000000-0000-4000-8000-000000000002', ai_run_id, reservation_id$v$,
     'id, run_id, research_on, job_run_id, scope, subject_key, industry_label, selection_rank, status, prompt_version_id, ai_run_id, reservation_id',
-    $v$task_two, run_id, date '2020-01-01', job_two, 'industry', 'industry:saas', 'SaaS', 2, 'researching', 'aa000000-0000-4000-8000-000000000001', ai_run_two, reservation_id$v$),
+    $v$task_two, run_id, date '2020-01-01', job_two, 'industry', 'industry:saas', 'SaaS', 2, 'researching', 'aa000000-0000-4000-8000-000000000002', ai_run_two, reservation_id$v$),
   'market_news_tasks_reservation_key', 'a reservation belongs to one task');
 
 -- A candidate of a task that is confirming, with what it points at: the task's company
@@ -701,7 +703,7 @@ begin
         date '2020-01-01');
       insert into app.ai_runs (id, capability, prompt_version_id, provider, model, status,
         idempotency_key, input_manifest_json)
-      values (ai_run_id, 'market_news_research', 'aa000000-0000-4000-8000-000000000001',
+      values (ai_run_id, 'market_news_research', 'aa000000-0000-4000-8000-000000000002',
         'openai', 'gpt-6-sol', 'processing', 'cdi:' || ai_run_id::text, '{}'::jsonb);
       insert into app.market_refresh_spend_reservations (id, run_id, purpose, reserve_key,
         market_company_id, reserved_micro_usd)
@@ -714,7 +716,7 @@ begin
       insert into app.market_news_tasks (id, run_id, research_on, job_run_id, scope, subject_key,
         market_company_id, selection_rank, status, prompt_version_id, ai_run_id, reservation_id)
       values (task_id, run_id, date '2020-01-01', job_id, 'company', 'company:' || company_id::text,
-        company_id, 1, 'confirming', 'aa000000-0000-4000-8000-000000000001', ai_run_id,
+        company_id, 1, 'confirming', 'aa000000-0000-4000-8000-000000000002', ai_run_id,
         reservation_id);
       insert into app.market_signals (id, market_company_id, kind, origin, strength, occurred_on,
         source_url, ai_run_id, dedupe_key)
@@ -1343,7 +1345,7 @@ begin
       'hist:' || %L::text, '{}'::jsonb, pg_catalog.gen_random_uuid(), %L, %L, pg_catalog.now());
     insert into app.ai_runs (id, capability, prompt_version_id, provider, model, status,
       idempotency_key, input_manifest_json, completed_at)
-    values (%L, 'market_news_research', 'aa000000-0000-4000-8000-000000000001', 'openai',
+    values (%L, 'market_news_research', 'aa000000-0000-4000-8000-000000000002', 'openai',
       'gpt-6-sol', 'succeeded', 'hist:' || %L::text, '{}'::jsonb, pg_catalog.now());
     insert into app.market_refresh_spend_reservations (id, run_id, purpose, reserve_key,
       market_company_id, reserved_micro_usd, status, cost_micro_usd, cost_reported, settled_at)
@@ -1353,7 +1355,7 @@ begin
       market_company_id, selection_rank, job_run_id, prompt_version_id, ai_run_id,
       reservation_id, status, result_code)
     values (%L, %L, %L, 'company', 'company:' || %L::text, %L, 1, %L,
-      'aa000000-0000-4000-8000-000000000001', %L, %L, 'recorded', 'recorded')$q$,
+      'aa000000-0000-4000-8000-000000000002', %L, %L, 'recorded', 'recorded')$q$,
     outbox_id, task_id, job_id, job_id, task_id, job_id, outbox_id, day,
     ai_run_id, ai_run_id, reservation_id, run_id, reservation_id, pg_temp.mid(p_exa),
     task_id, run_id, day, pg_temp.mid(p_exa), pg_temp.mid(p_exa), job_id, ai_run_id,
@@ -1578,14 +1580,14 @@ select pg_temp.u(pg_temp.bgn(pg_temp.j('a')));
 select is((select pg_catalog.jsonb_build_object('outcome', begun.result ->> 'outcome',
       'model', begun.result ->> 'model', 'effort', begun.result ->> 'reasoning_effort',
       'schema', begun.result -> 'output_schema_json' = (select output_schema_json
-        from app.ai_prompt_versions where id = 'aa000000-0000-4000-8000-000000000001'),
+        from app.ai_prompt_versions where id = 'aa000000-0000-4000-8000-000000000002'),
       'template', begun.result ->> 'prompt_template' = (select prompt_template
-        from app.ai_prompt_versions where id = 'aa000000-0000-4000-8000-000000000001'),
+        from app.ai_prompt_versions where id = 'aa000000-0000-4000-8000-000000000002'),
       'prompt', begun.result ->> 'prompt_version_id',
       'run', (begun.result ->> 'ai_run_id')::uuid = pg_temp.arid(pg_temp.j('a')))
     from nr_begun as begun where begun.job_id = pg_temp.j('a')),
   pg_catalog.jsonb_build_object('outcome', 'admitted', 'model', 'gpt-6-sol', 'effort', 'medium',
-    'schema', true, 'template', true, 'prompt', 'aa000000-0000-4000-8000-000000000001', 'run', true),
+    'schema', true, 'template', true, 'prompt', 'aa000000-0000-4000-8000-000000000002', 'run', true),
   'the begin returns the stored prompt, model, schema and effort, and the AI run it wrote');
 select is((select (begun.result -> 'context_json') - 'rules'
     from nr_begun as begun where begun.job_id = pg_temp.j('a')),
@@ -1595,10 +1597,11 @@ select is((select (begun.result -> 'context_json') - 'rules'
     'researchFrom', pg_temp.dayt(90), 'researchTo', pg_temp.dayt(0), 'lookbackDays', 90,
     'dedupeDays', 14, 'confirmationsPerTask', 5, 'knownCompanies', '[]'::jsonb),
   'a company task is given its own company, the ninety day window, the limits and no company list');
-select is((select begun.result -> 'context_json' -> 'rules' = policy_row.market_signal_rules_json
+select is(pg_temp.q(pg_catalog.format($q$select (begun.result -> 'context_json' -> 'rules'
+      = private.market_signal_rules_in_force(policy_row))::text
     from nr_begun as begun, app.autonomous_sourcing_policy_versions as policy_row
-    where begun.job_id = pg_temp.j('a') and policy_row.version_number = 1), true,
-  'and the rules the run row''s policy pinned');
+    where begun.job_id = %L and policy_row.version_number = 1$q$, pg_temp.j('a'))), 'true',
+  'and the rules in force: the run row''s policy rules with the talent intelligence fades');
 select is(pg_temp.ts(pg_temp.j('a')) || '|' || pg_temp.tl(pg_temp.j('a')) || '|' || pg_temp.js(pg_temp.j('a')),
   'researching:-:0:0:0:0:0|true:true:true|processing:-:-:true',
   'the task is researching with its AI run, prompt version and reservation, before any call');
@@ -2517,7 +2520,7 @@ select is((select pg_catalog.string_agg(pg_temp.q(pg_catalog.format(
   from (values (1, 'exit_ceo'), (2, 'exit_founder'), (3, 'exit_function_head'), (4, 'scale_major'),
     (5, 'listing')) as detail(position, value)),
   'ceo,founder,function_head,none,none', 'a role is read from an exit detail alone');
-select is(pg_temp.q($q$select private.market_news_dedupe_key('layoffs', date '2026-03-04')$q$),
+select is(pg_temp.q($q$select private.market_news_dedupe_key('layoffs', null, date '2026-03-04')$q$),
   'news:layoffs:2026-03-04', 'the dedupe key is news, the kind and the day');
 select is(pg_temp.q($q$select (private.market_news_drop_counts_total(private.market_news_bump_drop_counts(
       private.market_news_bump_drop_counts('{"a": 1, "b": 2}'::jsonb, 'b', 3), 'a', 1)))::text

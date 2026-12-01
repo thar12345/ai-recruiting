@@ -107,6 +107,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "CRUSTDATA_API_KEY",
   "EXA_API_KEY",
   "MARKET_REFRESH_ENABLED",
+  "TALENT_INTELLIGENCE_ENABLED",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "HEYREACH_WORKSPACE_ID",
   "HEYREACH_API_KEY",
@@ -209,6 +210,7 @@ const workflowsSchema = z.object({
   CRUSTDATA_API_KEY: optionalStringSchema,
   EXA_API_KEY: optionalStringSchema,
   MARKET_REFRESH_ENABLED: optionalEnabledSchema,
+  TALENT_INTELLIGENCE_ENABLED: optionalEnabledSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   HEYREACH_WORKSPACE_ID: z.preprocess(
     (value) => (value === "" ? undefined : value),
@@ -390,6 +392,11 @@ export interface WorkflowsConfig
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
   readonly instantlyWebhookSecret?: string;
+  /**
+   * Selects the Crustdata adapters. With `TALENT_INTELLIGENCE_ENABLED` it also lets
+   * `refresh-market-company-enrichment-v1` make its monthly paid call for each tracked company, and
+   * `run-role-talent-study-v1` its one paid search for each role study.
+   */
   readonly crustDataApiKey?: string;
   /**
    * `EXA_API_KEY` alone selects the Exa people and company search adapters;
@@ -404,6 +411,15 @@ export interface WorkflowsConfig
    * `configuration_unavailable` and sends nothing.
    */
   readonly marketRefreshEnabled: boolean;
+  /**
+   * Exact-`1` `TALENT_INTELLIGENCE_ENABLED`. Without it
+   * `reserveTalentIntelligenceSpend` answers `gate_closed`, so no talent
+   * intelligence job makes a paid call; jobs that compute from stored data run.
+   * With `CRUSTDATA_API_KEY` it also lets `refresh-market-company-enrichment-v1`
+   * enrich tracked companies and `run-role-talent-study-v1` run its studies, which otherwise answer
+   * `configuration_unavailable`.
+   */
+  readonly talentIntelligenceEnabled: boolean;
   /**
    * Exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`. With `SLACK_BOT_TOKEN` it
    * selects the Slack Web API client for the Slack workers; otherwise every
@@ -1018,6 +1034,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
     EXA_API_KEY: environment.EXA_API_KEY,
     MARKET_REFRESH_ENABLED: environment.MARKET_REFRESH_ENABLED,
+    TALENT_INTELLIGENCE_ENABLED: environment.TALENT_INTELLIGENCE_ENABLED,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     HEYREACH_WORKSPACE_ID: environment.HEYREACH_WORKSPACE_ID,
     HEYREACH_API_KEY: environment.HEYREACH_API_KEY,
@@ -1309,6 +1326,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ? {}
       : { exaApiKey: parsed.EXA_API_KEY }),
     marketRefreshEnabled: parsed.MARKET_REFRESH_ENABLED === "1",
+    talentIntelligenceEnabled: parsed.TALENT_INTELLIGENCE_ENABLED === "1",
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
     slackCoreMemberUserIds: Object.freeze(slackCoreMemberUserIds),
     ...(parsed.SLACK_INTERESTED_REPLY_CHANNEL_ID === undefined

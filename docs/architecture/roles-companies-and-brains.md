@@ -407,7 +407,10 @@ description say whether the door cut them. It is web only and is read through
 
 Consumers: role activation and tab gating, sourcing chat source lines, the
 campaign copy draft (`campaign_copy_drafts.role_brain_version_id`), submission
-pinning, and the triage reply drafter's selling points.
+pinning, the triage reply drafter's selling points, and the talent role brief,
+which reads the approved version only and writes nothing
+(`private.talent_role_brief_inputs`, see
+[talent-intelligence.md](talent-intelligence.md)).
 
 ## Company Brain
 

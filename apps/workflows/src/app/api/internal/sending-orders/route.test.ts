@@ -38,6 +38,7 @@ const baseConfig = Object.freeze({
   heyReachDeliveryEnabled: false,
   contactEnrichmentEnabled: false,
   marketRefreshEnabled: false,
+  talentIntelligenceEnabled: false,
   instantlyProviderExecutionEnabled: true,
   appEnv: "local",
   appOrigin: "http://127.0.0.1:3000",

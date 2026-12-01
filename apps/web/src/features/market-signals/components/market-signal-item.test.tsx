@@ -11,6 +11,7 @@ import { MarketSignalItem } from "./market-signal-item";
 
 const copy = englishMessages.Product.MarketSignals;
 const news: MarketSignalItemView = {
+  functionKey: null,
   kind: "layoffs",
   occurredOn: "2026-11-13",
   signalId: "00000000-0000-4000-8000-000000000101",
@@ -48,6 +49,7 @@ describe("MarketSignalItem", () => {
 
   it("shows a rule over the company's data with the history it reads and no link", () => {
     show({
+      functionKey: null,
       kind: "stalled_funding",
       occurredOn: "2026-10-01",
       signalId: "00000000-0000-4000-8000-000000000102",
@@ -66,6 +68,7 @@ describe("MarketSignalItem", () => {
 
   it("says a headcount rule reads the headcount history", () => {
     show({
+      functionKey: null,
       kind: "headcount_shrinking",
       occurredOn: "2026-10-01",
       signalId: "00000000-0000-4000-8000-000000000103",
@@ -75,6 +78,73 @@ describe("MarketSignalItem", () => {
 
     expect(screen.getByText(copy.origins.headcount_history)).toBeVisible();
     expect(screen.getByText("Low strength")).toBeVisible();
+  });
+
+  it.each([
+    ["recent_raise", "funding_rounds", "Recent funding round"],
+    ["hiring_slowdown", "open_jobs_history", "Hiring has slowed"],
+  ] as const)(
+    "names what the new company-wide rule %s reads, with no team line",
+    (kind, basis, name) => {
+      show({
+        functionKey: null,
+        kind,
+        occurredOn: "2026-10-01",
+        signalId: "00000000-0000-4000-8000-000000000104",
+        source: { basis, type: "data" },
+        strength: "low",
+      });
+
+      const item = screen.getByRole("listitem");
+      expect(within(item).getByText(name)).toBeVisible();
+      expect(within(item).getByText(copy.origins[basis])).toBeVisible();
+      expect(within(item).queryByText(/^Team:/u)).toBeNull();
+      expect(within(item).queryByText(copy.item.teamOnly)).toBeNull();
+    },
+  );
+
+  it("says a signal about a team names the team and counts for that team only, in words", () => {
+    show({
+      functionKey: "customer_success",
+      kind: "function_shrinking",
+      occurredOn: "2026-10-01",
+      signalId: "00000000-0000-4000-8000-000000000105",
+      source: { basis: "team_headcount_history", type: "data" },
+      strength: "high",
+    });
+
+    const item = screen.getByRole("listitem");
+    expect(within(item).getByText("Team is shrinking")).toBeVisible();
+    expect(within(item).getByText("Team: Customer success")).toBeVisible();
+    expect(
+      within(item).getByText(
+        "Counts for roles on this team only. It does not change the company's openness score.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(item).getByText(copy.origins.team_headcount_history),
+    ).toBeVisible();
+  });
+
+  it("says the same of a leadership arrival that heads a function", () => {
+    show({ ...news, functionKey: "engineering", kind: "leadership_arrival" });
+
+    expect(screen.getByText("Team: Engineering")).toBeVisible();
+    expect(screen.getByText(copy.item.teamOnly)).toBeVisible();
+  });
+
+  it.each(Object.keys(copy.functions))("has a name for the team %s", (key) => {
+    show({
+      ...news,
+      functionKey: key as MarketSignalItemView["functionKey"],
+      kind: "leadership_arrival",
+    });
+
+    expect(
+      screen.getByText(
+        `Team: ${copy.functions[key as keyof typeof copy.functions]}`,
+      ),
+    ).toBeVisible();
   });
 
   it.each(marketSignalKinds)("has a word for the kind %s", (kind) => {
@@ -102,6 +172,24 @@ describe("MarketSignalItem", () => {
 
     expect(screen.getByText("Happened Jan 1, 2026")).toBeVisible();
   });
+
+  it("says a tender offer appears only when it is reported publicly, and no other kind says so", () => {
+    show({ ...news, kind: "tender_offer", strength: "medium" });
+
+    expect(screen.getByText(copy.coverage.tender_offer)).toBeVisible();
+    expect(copy.coverage.tender_offer).toBe(
+      "Tender offers appear here only when they are reported publicly, so small or internal ones are often missed.",
+    );
+  });
+
+  it.each(marketSignalKinds.filter((kind) => kind !== "tender_offer"))(
+    "gives no coverage sentence for the kind %s",
+    (kind) => {
+      show({ ...news, kind });
+
+      expect(screen.queryByText(copy.coverage.tender_offer)).toBeNull();
+    },
+  );
 
   it("shows no figure of any evidence", () => {
     show(news);

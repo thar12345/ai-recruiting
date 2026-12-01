@@ -178,7 +178,7 @@ describe("toAutonomousSourcingMetricsView", () => {
       "recommended",
       "market",
     ]);
-    expect(group.bySignal).toHaveLength(12);
+    expect(group.bySignal).toHaveLength(16);
     expect(group.bySignal.map((row) => row.bucket).slice(-2)).toEqual([
       "none",
       "untracked",

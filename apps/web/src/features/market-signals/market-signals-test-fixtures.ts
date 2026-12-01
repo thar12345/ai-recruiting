@@ -7,6 +7,14 @@ import type {
   MarketSignalView,
   TargetMarketView,
 } from "@provena/application";
+import {
+  defaultMarketSignalRules,
+  marketOpennessForFunction,
+  type MarketOpennessCompanyInput,
+  type MarketOpennessForFunction,
+  type MarketOpennessSignalInput,
+  type TalentFunctionKey,
+} from "@provena/domain";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -40,6 +48,7 @@ export function newsSignal(
   overrides: Partial<MarketSignalView> = {},
 ): MarketSignalView {
   return {
+    functionKey: null,
     kind: "layoffs",
     occurredOn: "2026-11-13",
     origin: "news_research",
@@ -56,6 +65,7 @@ export function dataSignal(
   overrides: Partial<MarketSignalView> = {},
 ): MarketSignalView {
   return {
+    functionKey: null,
     kind: "stalled_funding",
     occurredOn: "2026-10-01",
     origin: "data_rule",
@@ -65,6 +75,19 @@ export function dataSignal(
     strength: "medium",
     ...overrides,
   };
+}
+
+/** A signal about one team, which is not in the company's score. */
+export function teamSignal(
+  n: number,
+  overrides: Partial<MarketSignalView> = {},
+): MarketSignalView {
+  return dataSignal(n, {
+    functionKey: "sales",
+    kind: "function_shrinking",
+    strength: "medium",
+    ...overrides,
+  });
 }
 
 export function overviewCompany(
@@ -175,4 +198,102 @@ export function targetMarketOf(
     trackingStatus: "tracked",
     ...overrides,
   };
+}
+
+const teamFigures = {
+  anchorMonth: "2026-05-01",
+  companyBase: 400,
+  companyDeclineBp: 100,
+  companyNow: 396,
+  declineBp: 1786,
+  periodMonth: "2026-11-01",
+  teamBase: 84,
+  teamNow: 69,
+};
+
+/** The three live signals a current company holds for a role on sales: one news, one data, one team. */
+export function opennessSignals(): readonly MarketOpennessSignalInput[] {
+  return [
+    {
+      detail: "scale_major",
+      evidence: null,
+      functionKey: null,
+      kind: "layoffs",
+      occurredOn: "2026-11-13",
+      origin: "news_research",
+      publisher: "news.example.test",
+      signalId: id(301),
+      sourceUrl: "https://news.example.test/story-301",
+      strength: "high",
+    },
+    {
+      detail: null,
+      evidence: {
+        anchorHeadcount: 500,
+        anchorMonths: 6,
+        anchorProvider: "exa",
+        declineBp: 1200,
+        nowHeadcount: 440,
+        nowProvider: "exa",
+        pairCount: 3,
+        scaleBp: null,
+      },
+      functionKey: null,
+      kind: "headcount_shrinking",
+      occurredOn: "2026-11-10",
+      origin: "data_rule",
+      publisher: null,
+      signalId: id(302),
+      sourceUrl: null,
+      strength: "medium",
+    },
+    {
+      detail: null,
+      evidence: teamFigures,
+      functionKey: "sales",
+      kind: "function_shrinking",
+      occurredOn: "2026-11-12",
+      origin: "data_rule",
+      publisher: null,
+      signalId: id(303),
+      sourceUrl: null,
+      strength: "high",
+    },
+  ];
+}
+
+export function opennessCompanyOf(
+  overrides: Partial<
+    Extract<MarketOpennessCompanyInput, { state: "current" }>
+  > = {},
+): MarketOpennessCompanyInput {
+  return {
+    companyScore: 50,
+    marketCompanyId: marketIds.company,
+    policyVersionId: id(900),
+    scoredOn: "2026-11-23",
+    signals: opennessSignals(),
+    state: "current",
+    ...overrides,
+  };
+}
+
+/** The domain's answer for the company above and a team, as the use case returns it. */
+export function opennessOf(
+  functionKey: TalentFunctionKey | null = "sales",
+  company: MarketOpennessCompanyInput = opennessCompanyOf(),
+): MarketOpennessForFunction {
+  return marketOpennessForFunction(
+    company.state === "current"
+      ? {
+          ...company,
+          signals: company.signals.filter(
+            (signal) =>
+              signal.functionKey === null || signal.functionKey === functionKey,
+          ),
+        }
+      : company,
+    defaultMarketSignalRules,
+    functionKey,
+  );
 }

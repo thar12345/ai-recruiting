@@ -6,8 +6,8 @@ import {
   autonomousSourcingPolicyPairRules,
   autonomousSourcingPolicyProblemCodes,
   autonomousSourcingPolicySettings,
-  defaultMarketSignalRules,
-  parseMarketSignalRules,
+  defaultMarketSignalRulesDocument,
+  parseMarketSignalRulesDocument,
 } from "@provena/domain";
 import {
   autonomousSourcingPolicyReasonMaximum,
@@ -260,9 +260,9 @@ test("every default is the column's own default, and the seeded version's", asyn
           .replace(/'::jsonb$/u, "")
           .replaceAll("''", "'"),
       );
-      assert.deepEqual(rules, defaultMarketSignalRules);
-      assert.deepEqual(setting.default, defaultMarketSignalRules);
-      assert.notEqual(parseMarketSignalRules(rules), null);
+      assert.deepEqual(rules, defaultMarketSignalRulesDocument);
+      assert.deepEqual(setting.default, defaultMarketSignalRulesDocument);
+      assert.notEqual(parseMarketSignalRulesDocument(rules), null);
     }
   }
 });

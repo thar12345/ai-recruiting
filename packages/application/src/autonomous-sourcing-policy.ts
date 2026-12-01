@@ -4,7 +4,7 @@
  * command that no web path reaches.
  */
 
-import type { MarketSignalRules } from "@provena/domain";
+import type { MarketSignalRulesDocument } from "@provena/domain";
 
 import type { AutonomousSourcingActor } from "./autonomous-sourcing.ts";
 
@@ -28,8 +28,8 @@ export type AutonomousSourcingCurrentPolicy = Readonly<{
   switchSettings: Readonly<Record<string, boolean>>;
   /** Every calendar-day setting by column name, as `YYYY-MM-DD`; null while unset. */
   dateSettings: Readonly<Record<string, string | null>>;
-  /** The market signal rules, read with the same reader the engine uses. */
-  marketSignalRules: MarketSignalRules;
+  /** The stored market signal rules document: the fades of the original ten kinds and every threshold, without the talent intelligence fades. */
+  marketSignalRules: MarketSignalRulesDocument;
 }>;
 
 export interface AutonomousSourcingPolicyPort {

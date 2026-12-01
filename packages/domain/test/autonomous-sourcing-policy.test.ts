@@ -10,7 +10,7 @@ import {
   autonomousSourcingPolicySettings,
   autonomousSourcingPolicyUnits,
   checkAutonomousSourcingPolicySettings,
-  defaultMarketSignalRules,
+  defaultMarketSignalRulesDocument,
   diffAutonomousSourcingPolicy,
   findAutonomousSourcingPolicySetting,
 } from "../src/index.js";
@@ -156,7 +156,9 @@ describe("autonomous sourcing policy catalogue", () => {
       expect(Number.isSafeInteger(setting.maximum)).toBe(true);
     }
     expect(checkAutonomousSourcingPolicySettings(defaults)).toEqual([]);
-    expect(defaults.market_signal_rules_json).toBe(defaultMarketSignalRules);
+    expect(defaults.market_signal_rules_json).toBe(
+      defaultMarketSignalRulesDocument,
+    );
   });
 
   it("holds the seeded values the first migration wrote", () => {
@@ -496,7 +498,7 @@ describe("checkAutonomousSourcingPolicySettings", () => {
     for (const rules of [
       null,
       {},
-      { ...defaultMarketSignalRules, schemaVersion: 2 },
+      { ...defaultMarketSignalRulesDocument, schemaVersion: 2 },
       "{}",
     ]) {
       expect(
@@ -516,9 +518,9 @@ describe("checkAutonomousSourcingPolicySettings", () => {
       checkAutonomousSourcingPolicySettings(
         withChanges({
           market_signal_rules_json: {
-            ...defaultMarketSignalRules,
+            ...defaultMarketSignalRulesDocument,
             fadeMonths: {
-              ...defaultMarketSignalRules.fadeMonths,
+              ...defaultMarketSignalRulesDocument.fadeMonths,
               layoffs: 120,
             },
           },
@@ -529,9 +531,9 @@ describe("checkAutonomousSourcingPolicySettings", () => {
       checkAutonomousSourcingPolicySettings(
         withChanges({
           market_signal_rules_json: {
-            ...defaultMarketSignalRules,
+            ...defaultMarketSignalRulesDocument,
             fadeMonths: {
-              ...defaultMarketSignalRules.fadeMonths,
+              ...defaultMarketSignalRulesDocument.fadeMonths,
               layoffs: 121,
             },
           },
@@ -749,14 +751,16 @@ describe("diffAutonomousSourcingPolicy", () => {
     expect(
       diffAutonomousSourcingPolicy(defaults, {
         companies_per_cycle: 15,
-        market_signal_rules_json: structuredClone(defaultMarketSignalRules),
+        market_signal_rules_json: structuredClone(
+          defaultMarketSignalRulesDocument,
+        ),
       }).changedKeys,
     ).toEqual([]);
   });
 
   it("compares rules by value whatever the key order", () => {
     const reordered = Object.fromEntries(
-      Object.entries(defaultMarketSignalRules).reverse(),
+      Object.entries(defaultMarketSignalRulesDocument).reverse(),
     );
     expect(
       diffAutonomousSourcingPolicy(defaults, {
@@ -766,7 +770,7 @@ describe("diffAutonomousSourcingPolicy", () => {
     expect(
       diffAutonomousSourcingPolicy(defaults, {
         market_signal_rules_json: {
-          ...defaultMarketSignalRules,
+          ...defaultMarketSignalRulesDocument,
           unknownGraceDays: 15,
         },
       }).changedKeys,

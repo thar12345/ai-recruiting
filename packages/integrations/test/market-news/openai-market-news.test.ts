@@ -8,7 +8,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { marketNewsResearchFailureCodes } from "@provena/application";
-import { marketNewsResearchJsonSchema } from "@provena/contracts";
+import {
+  marketNewsResearchJsonSchema,
+  marketNewsResearchOutputSchema,
+} from "@provena/contracts";
 
 import {
   createOpenAIMarketNewsResearchFromSender,
@@ -51,6 +54,7 @@ const answer = {
         name: "Northwind Robotics",
       },
       detail: "scale_notable",
+      function: null,
       kind: "layoffs",
       occurredOn: "2026-11-10",
       sourceUrl: "https://news.example/stories/northwind-layoffs",
@@ -430,6 +434,50 @@ describe("OpenAI market news research adapter", () => {
       outcome: "failed",
       retryable: false,
     });
+  });
+
+  it("passes a function-head arrival and its function through unchanged", async () => {
+    const arrival = {
+      events: [
+        {
+          ...answer.events[0],
+          detail: "arrival_function_head",
+          function: "sales",
+          kind: "leadership_arrival",
+        },
+      ],
+    };
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValue(response({ output_text: JSON.stringify(arrival) })),
+    };
+
+    await expect(research(sender)).resolves.toMatchObject({
+      outcome: "succeeded",
+      output: arrival,
+    });
+  });
+
+  it("passes an answer with no function through for the contract to refuse", async () => {
+    const withoutFunction = Object.fromEntries(
+      Object.entries(answer.events[0]!).filter(([key]) => key !== "function"),
+    );
+    const sender = {
+      create: vi.fn().mockResolvedValue(
+        response({
+          output_text: JSON.stringify({ events: [withoutFunction] }),
+        }),
+      ),
+    };
+
+    const result = await research(sender);
+    expect(result).toMatchObject({ outcome: "succeeded" });
+    expect(
+      marketNewsResearchOutputSchema.safeParse(
+        (result as { output: unknown }).output,
+      ).success,
+    ).toBe(false);
   });
 
   it("passes schema-violating JSON through for the contract to judge", async () => {

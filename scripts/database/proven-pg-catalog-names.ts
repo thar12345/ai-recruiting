@@ -85,6 +85,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "jsonb_typeof",
   "jsonpath",
   "lag",
+  "lead",
   "left",
   "length",
   "lower",

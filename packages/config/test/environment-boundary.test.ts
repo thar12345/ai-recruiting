@@ -78,6 +78,7 @@ describe("deployment environment boundaries", () => {
     "CRUSTDATA_API_KEY",
     "EXA_API_KEY",
     "MARKET_REFRESH_ENABLED",
+    "TALENT_INTELLIGENCE_ENABLED",
     "CONTACT_ENRICHMENT_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {
@@ -93,6 +94,19 @@ describe("deployment environment boundaries", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["MARKET_REFRESH_ENABLED"]),
     ).toThrow("MARKET_REFRESH_ENABLED");
+  });
+
+  it("allows the talent intelligence gate on the workflows boundary only", () => {
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "TALENT_INTELLIGENCE_ENABLED",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "TALENT_INTELLIGENCE_ENABLED",
+      ]),
+    ).toThrow("TALENT_INTELLIGENCE_ENABLED");
   });
 
   it("allows the shared Sending release decision on both runtime boundaries", () => {

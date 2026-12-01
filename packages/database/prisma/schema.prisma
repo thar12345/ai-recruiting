@@ -2719,6 +2719,7 @@ model company_suppressions {
   @@unique([company_id, person_id], map: "company_suppressions_company_person_key", where: raw("(person_id IS NOT NULL)"))
   @@unique([id, company_id], map: "company_suppressions_id_company_key")
   @@unique([source_type, source_id], map: "company_suppressions_provider_source_key", where: raw("((source_type = 'provider_event'::text) AND (source_id IS NOT NULL))"))
+  @@index([company_id], map: "company_suppressions_complaint_idx", where: raw("(is_active AND (reason = 'complaint'::text))"))
   @@schema("app")
 }
 
@@ -4071,6 +4072,9 @@ model job_runs {
   market_company_snapshots                                          market_company_snapshots[]
   market_headcount_backfill_fetches                                 market_headcount_backfill_fetches[]
   market_news_tasks                                                 market_news_tasks?
+  market_refresh_request_jobs                                       market_refresh_request_jobs?
+  market_refresh_requests                                           market_refresh_requests?
+  market_tracking_requests                                          market_tracking_requests?
   message_draft_jobs                                                message_draft_jobs?
   reply_classification_jobs                                         reply_classification_jobs?
   sourcing_chat_turns                                               sourcing_chat_turns?
@@ -4256,53 +4260,119 @@ model mailbox_send_ledger {
 }
 
 model market_companies {
-  id                                                                    String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  exa_company_id                                                        String                               @unique(map: "market_companies_exa_company_key")
-  name                                                                  String
-  domain                                                                String?
-  crust_company_id                                                      String?                              @unique(map: "market_companies_crust_company_key", where: raw("(crust_company_id IS NOT NULL)"))
-  industries                                                            String[]                             @default([])
-  latest_headcount                                                      Int?
-  latest_stage                                                          String?
-  latest_snapshot_on                                                    DateTime?                            @db.Date
-  entry_reason                                                          String
-  tracking_status                                                       String                               @default("tracked")
-  tracking_changed_at                                                   DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  quiet_since                                                           DateTime?                            @db.Date
-  backfill_status                                                       String                               @default("pending")
-  openness_score                                                        Int?
-  openness_scored_on                                                    DateTime?                            @db.Date
-  consecutive_misses                                                    Int                                  @default(0) @db.SmallInt
-  created_at                                                            DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                            DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  lock_version                                                          BigInt                               @default(0)
-  backfill_reason_code                                                  String?
-  crust_match_confidence                                                Decimal?                             @db.Decimal(4, 3)
-  backfill_settled_at                                                   DateTime?                            @db.Timestamptz(6)
-  openness_policy_version_id                                            String?                              @db.Uuid
-  openness_rule_version                                                 String?
-  listed_on                                                             DateTime?                            @db.Date
-  listed_on_source_url                                                  String?
-  listed_on_ai_run_id                                                   String?                              @db.Uuid
-  queue_first_signal_at                                                 DateTime?                            @db.Timestamptz(6)
-  queue_first_signal_id                                                 String?                              @db.Uuid
-  listed_on_origin                                                      String?
-  listed_on_set_by_member_id                                            String?                              @db.Uuid
-  listed_on_set_at                                                      DateTime?                            @db.Timestamptz(6)
-  openness_evaluated_at                                                 DateTime?                            @db.Timestamptz(6)
-  ai_runs                                                               ai_runs?                             @relation(fields: [listed_on_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_ai_run_fkey")
-  members                                                               members?                             @relation(fields: [listed_on_set_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_set_by_fkey")
-  autonomous_sourcing_policy_versions                                   autonomous_sourcing_policy_versions? @relation(fields: [openness_policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_openness_policy_fkey")
-  market_signals_market_companies_queue_first_signal_idTomarket_signals market_signals?                      @relation("market_companies_queue_first_signal_idTomarket_signals", fields: [queue_first_signal_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_queue_first_signal_fkey")
-  market_company_snapshots                                              market_company_snapshots[]
-  market_headcount_backfill_fetches                                     market_headcount_backfill_fetches?
-  market_news_company_candidates                                        market_news_company_candidates[]
-  market_news_tasks                                                     market_news_tasks[]
-  market_refresh_spend_reservations                                     market_refresh_spend_reservations[]
-  market_signal_changes                                                 market_signal_changes[]
-  market_signals_market_signals_market_company_idTomarket_companies     market_signals[]                     @relation("market_signals_market_company_idTomarket_companies")
+  id                                                                                                                   String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  exa_company_id                                                                                                       String                                @unique(map: "market_companies_exa_company_key")
+  name                                                                                                                 String
+  domain                                                                                                               String?
+  crust_company_id                                                                                                     String?                               @unique(map: "market_companies_crust_company_key", where: raw("(crust_company_id IS NOT NULL)"))
+  industries                                                                                                           String[]                              @default([])
+  latest_headcount                                                                                                     Int?
+  latest_stage                                                                                                         String?
+  latest_snapshot_on                                                                                                   DateTime?                             @db.Date
+  entry_reason                                                                                                         String
+  tracking_status                                                                                                      String                                @default("tracked")
+  tracking_changed_at                                                                                                  DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  quiet_since                                                                                                          DateTime?                             @db.Date
+  backfill_status                                                                                                      String                                @default("pending")
+  openness_score                                                                                                       Int?
+  openness_scored_on                                                                                                   DateTime?                             @db.Date
+  consecutive_misses                                                                                                   Int                                   @default(0) @db.SmallInt
+  created_at                                                                                                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                                                                                                         BigInt                                @default(0)
+  backfill_reason_code                                                                                                 String?
+  crust_match_confidence                                                                                               Decimal?                              @db.Decimal(4, 3)
+  backfill_settled_at                                                                                                  DateTime?                             @db.Timestamptz(6)
+  openness_policy_version_id                                                                                           String?                               @db.Uuid
+  openness_rule_version                                                                                                String?
+  listed_on                                                                                                            DateTime?                             @db.Date
+  listed_on_source_url                                                                                                 String?
+  listed_on_ai_run_id                                                                                                  String?                               @db.Uuid
+  queue_first_signal_at                                                                                                DateTime?                             @db.Timestamptz(6)
+  queue_first_signal_id                                                                                                String?                               @db.Uuid
+  listed_on_origin                                                                                                     String?
+  listed_on_set_by_member_id                                                                                           String?                               @db.Uuid
+  listed_on_set_at                                                                                                     DateTime?                             @db.Timestamptz(6)
+  openness_evaluated_at                                                                                                DateTime?                             @db.Timestamptz(6)
+  tracked_by_member_id                                                                                                 String?                               @db.Uuid
+  tracked_by_member_at                                                                                                 DateTime?                             @db.Timestamptz(6)
+  ai_runs                                                                                                              ai_runs?                              @relation(fields: [listed_on_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_ai_run_fkey")
+  members                                                                                                              members?                              @relation(fields: [listed_on_set_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_set_by_fkey")
+  autonomous_sourcing_policy_versions                                                                                  autonomous_sourcing_policy_versions?  @relation(fields: [openness_policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_openness_policy_fkey")
+  market_signals_market_companies_queue_first_signal_idTomarket_signals                                                market_signals?                       @relation("market_companies_queue_first_signal_idTomarket_signals", fields: [queue_first_signal_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_queue_first_signal_fkey")
+  members_market_companies_tracked_by_member_idTomembers                                                               members?                              @relation("market_companies_tracked_by_member_idTomembers", fields: [tracked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_tracked_by_member_fkey")
+  market_company_enrichment_fetches                                                                                    market_company_enrichment_fetches[]
+  market_company_identifier_conflicts_market_company_identifier_conflicts_claimant_market_company_idTomarket_companies market_company_identifier_conflicts[] @relation("market_company_identifier_conflicts_claimant_market_company_idTomarket_companies")
+  market_company_identifier_conflicts_market_company_identifier_conflicts_holder_market_company_idTomarket_companies   market_company_identifier_conflicts[] @relation("market_company_identifier_conflicts_holder_market_company_idTomarket_companies")
+  market_company_identifiers                                                                                           market_company_identifiers?
+  market_company_openness_changes                                                                                      market_company_openness_changes[]
+  market_company_snapshots                                                                                             market_company_snapshots[]
+  market_headcount_backfill_fetches                                                                                    market_headcount_backfill_fetches?
+  market_news_company_candidates                                                                                       market_news_company_candidates[]
+  market_news_tasks                                                                                                    market_news_tasks[]
+  market_refresh_spend_reservations                                                                                    market_refresh_spend_reservations[]
+  market_signal_changes                                                                                                market_signal_changes[]
+  market_signals_market_signals_market_company_idTomarket_companies                                                    market_signals[]                      @relation("market_signals_market_company_idTomarket_companies")
+  market_tracking_requests                                                                                             market_tracking_requests[]
+  person_employment_stints                                                                                             person_employment_stints[]
+  person_moves_person_moves_from_market_company_idTomarket_companies                                                   person_moves[]                        @relation("person_moves_from_market_company_idTomarket_companies")
+  person_moves_person_moves_to_market_company_idTomarket_companies                                                     person_moves[]                        @relation("person_moves_to_market_company_idTomarket_companies")
+  role_talent_study_feeders                                                                                            role_talent_study_feeders[]
+  tenure_baselines                                                                                                     tenure_baselines[]
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
+  @@schema("app")
+}
+
+model market_company_enrichment_fetches {
+  id                                       String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                        String                                     @db.Uuid
+  period_month                             DateTime                                   @db.Date
+  stage                                    String
+  crust_company_id                         String?
+  reservation_id                           String?                                    @unique(map: "market_company_enrichment_fetches_reservation_key") @db.Uuid
+  reserved_micro_usd                       BigInt?
+  credit_price_micro_usd                   BigInt?
+  status                                   String                                     @default("dispatching")
+  result_code                              String?
+  credits_used_milli                       BigInt?
+  credits_reported                         Boolean?
+  cost_micro_usd                           BigInt?
+  funding_status                           String?
+  function_headcount_status                String?
+  open_jobs_status                         String?
+  rows_added                               Int?
+  items_dropped                            Int?
+  dispatched_at                            DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                               DateTime?                                  @db.Timestamptz(6)
+  market_companies                         market_companies                           @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "market_company_enrichment_fetches_company_fkey")
+  talent_intelligence_spend_reservations   talent_intelligence_spend_reservations?    @relation(fields: [reservation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_company_enrichment_fetches_reservation_fkey")
+  market_company_function_headcount_points market_company_function_headcount_points[]
+  market_company_open_jobs_points          market_company_open_jobs_points[]
+  market_funding_rounds                    market_funding_rounds[]
+
+  @@unique([id, market_company_id], map: "market_company_enrichment_fetches_company_key")
+  @@unique([market_company_id, period_month], map: "market_company_enrichment_fetches_one_month_key", where: raw("(status <> ALL (ARRAY['refused'::text, 'not_sent'::text]))"))
+  @@index([market_company_id, settled_at], map: "market_company_enrichment_fetches_company_idx")
+  @@index([dispatched_at], map: "market_company_enrichment_fetches_dispatching_idx", where: raw("(status = 'dispatching'::text)"))
+  @@schema("app")
+}
+
+model market_company_function_headcount_points {
+  id                                String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                 String                            @db.Uuid
+  fetch_id                          String                            @db.Uuid
+  provider                          String
+  function_key                      String
+  provider_label                    String
+  period_month                      DateTime                          @db.Date
+  observed_on                       DateTime                          @db.Date
+  headcount                         Int
+  observed_at                       DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_company_enrichment_fetches market_company_enrichment_fetches @relation(fields: [fetch_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_company_function_headcount_points_fetch_fkey")
+
+  @@unique([market_company_id, provider, provider_label, period_month, fetch_id], map: "market_company_function_headcount_points_key")
+  @@index([market_company_id, function_key, period_month], map: "market_company_function_headcount_points_company_idx")
   @@schema("app")
 }
 
@@ -4320,6 +4390,77 @@ model market_company_headcount_points {
 
   @@unique([market_company_id, provider, observed_on], map: "market_company_headcount_points_key")
   @@index([market_company_id, observed_on], map: "market_company_headcount_points_company_idx")
+  @@schema("app")
+}
+
+model market_company_identifier_conflicts {
+  id                                                                                                String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind                                                                                              String
+  value                                                                                             String
+  holder_market_company_id                                                                          String                    @db.Uuid
+  claimant_market_company_id                                                                        String                    @db.Uuid
+  source                                                                                            String
+  request_id                                                                                        String?                   @db.Uuid
+  status                                                                                            String                    @default("open")
+  resolution                                                                                        String?
+  resolved_by_member_id                                                                             String?                   @db.Uuid
+  resolved_at                                                                                       DateTime?                 @db.Timestamptz(6)
+  created_at                                                                                        DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                        DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                                                                                      BigInt                    @default(0)
+  market_companies_market_company_identifier_conflicts_claimant_market_company_idTomarket_companies market_companies          @relation("market_company_identifier_conflicts_claimant_market_company_idTomarket_companies", fields: [claimant_market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_company_identifier_conflicts_claimant_fkey")
+  market_companies_market_company_identifier_conflicts_holder_market_company_idTomarket_companies   market_companies          @relation("market_company_identifier_conflicts_holder_market_company_idTomarket_companies", fields: [holder_market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_company_identifier_conflicts_holder_fkey")
+  market_tracking_requests                                                                          market_tracking_requests? @relation(fields: [request_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_company_identifier_conflicts_request_fkey")
+  members                                                                                           members?                  @relation(fields: [resolved_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_company_identifier_conflicts_resolver_fkey")
+
+  @@unique([kind, value, claimant_market_company_id], map: "market_company_identifier_conflicts_open_key", where: raw("(status = 'open'::text)"))
+  @@index([status, created_at], map: "market_company_identifier_conflicts_status_idx")
+  @@schema("app")
+}
+
+model market_company_identifiers {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id String           @unique(map: "market_company_identifiers_one_exa_key", where: raw("(kind = 'exa_id'::text)")) @db.Uuid
+  kind              String
+  value             String
+  source            String
+  created_at        DateTime         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at        DateTime         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version      BigInt           @default(0)
+  market_companies  market_companies @relation(fields: [market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_company_identifiers_company_fkey")
+
+  @@unique([kind, value])
+  @@index([market_company_id], map: "market_company_identifiers_company_idx")
+  @@schema("app")
+}
+
+model market_company_open_jobs_points {
+  id                                String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                 String                            @db.Uuid
+  fetch_id                          String                            @db.Uuid
+  provider                          String
+  period_month                      DateTime                          @db.Date
+  observed_on                       DateTime                          @db.Date
+  open_jobs                         Int
+  observed_at                       DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_company_enrichment_fetches market_company_enrichment_fetches @relation(fields: [fetch_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_company_open_jobs_points_fetch_fkey")
+
+  @@unique([market_company_id, provider, period_month, fetch_id], map: "market_company_open_jobs_points_key")
+  @@index([market_company_id, period_month], map: "market_company_open_jobs_points_company_idx")
+  @@schema("app")
+}
+
+model market_company_openness_changes {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id String           @db.Uuid
+  previous_score    Int?
+  new_score         Int
+  changed_on        DateTime         @db.Date
+  created_at        DateTime         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies  market_companies @relation(fields: [market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_company_openness_changes_company_fkey")
+
+  @@index([created_at], map: "market_company_openness_changes_created_idx")
+  @@index([market_company_id, created_at], map: "market_company_openness_changes_company_idx")
   @@schema("app")
 }
 
@@ -4347,6 +4488,24 @@ model market_company_snapshots {
   @@unique([id, market_company_id], map: "market_company_snapshots_company_key")
   @@unique([market_company_id, snapshot_on], map: "market_company_snapshots_company_day_key", where: raw("(status <> 'not_sent'::text)"))
   @@index([job_run_id, status], map: "market_company_snapshots_job_idx")
+  @@schema("app")
+}
+
+model market_funding_rounds {
+  id                                String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                 String                            @db.Uuid
+  fetch_id                          String                            @db.Uuid
+  provider                          String
+  round_key                         String
+  announced_on                      DateTime                          @db.Date
+  round_type                        String
+  amount_usd                        BigInt?
+  lead_investors                    String[]
+  observed_at                       DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_company_enrichment_fetches market_company_enrichment_fetches @relation(fields: [fetch_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_funding_rounds_fetch_fkey")
+
+  @@unique([market_company_id, provider, round_key, fetch_id], map: "market_funding_rounds_key")
+  @@index([market_company_id, round_key, observed_at], map: "market_funding_rounds_company_idx")
   @@schema("app")
 }
 
@@ -4475,6 +4634,59 @@ model market_news_tasks {
   @@schema("app")
 }
 
+model market_refresh_request_jobs {
+  request_id              String                  @db.Uuid
+  job_run_id              String                  @id @db.Uuid
+  kind                    String
+  created_at              DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  job_runs                job_runs                @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "market_refresh_request_jobs_job_fkey")
+  market_refresh_requests market_refresh_requests @relation(fields: [request_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_refresh_request_jobs_request_fkey")
+
+  @@index([request_id, kind], map: "market_refresh_request_jobs_request_idx")
+  @@schema("app")
+}
+
+model market_refresh_requests {
+  id                             String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trigger                        String
+  run_date                       DateTime                      @unique(map: "market_refresh_requests_scheduled_day_key", where: raw("(trigger = 'scheduled'::text)")) @db.Date
+  requested_by_member_id         String?                       @db.Uuid
+  idempotency_key                String                        @unique(map: "market_refresh_requests_key_key")
+  status                         String                        @default("queued")
+  result_code                    String?
+  job_run_id                     String                        @unique(map: "market_refresh_requests_job_key") @db.Uuid
+  correlation_id                 String                        @db.Uuid
+  requested_at                   DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  started_at                     DateTime?                     @db.Timestamptz(6)
+  ended_at                       DateTime?                     @db.Timestamptz(6)
+  deadline_at                    DateTime                      @db.Timestamptz(6)
+  estimated_company_count        Int?
+  estimated_news_task_count      Int?
+  estimated_micro_usd            BigInt?
+  remaining_at_request_micro_usd BigInt?
+  snapshots_queued               Int                           @default(0)
+  snapshots_cap_deferred         Int                           @default(0)
+  snapshots_queued_at            DateTime?                     @db.Timestamptz(6)
+  news_outcome                   String?
+  news_queued_at                 DateTime?                     @db.Timestamptz(6)
+  companies_checked              Int?
+  news_tasks_run                 Int?
+  signals_gained                 Int?
+  signals_lost                   Int?
+  companies_added                Int?
+  spend_micro_usd                BigInt?
+  created_at                     DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                     DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                   BigInt                        @default(0)
+  market_refresh_request_jobs    market_refresh_request_jobs[]
+  job_runs                       job_runs                      @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "market_refresh_requests_job_fkey")
+  members                        members?                      @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_refresh_requests_member_fkey")
+
+  @@index([run_date, trigger], map: "market_refresh_requests_day_idx")
+  @@index([requested_at(sort: Desc), id(sort: Desc)], map: "market_refresh_requests_requested_idx")
+  @@schema("app")
+}
+
 model market_refresh_runs {
   id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   run_date                            DateTime                            @unique @db.Date
@@ -4568,6 +4780,7 @@ model market_signals {
   created_at                                                              DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                              DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                                                            BigInt                               @default(0)
+  function_key                                                            String?
   market_companies_market_companies_queue_first_signal_idTomarket_signals market_companies[]                   @relation("market_companies_queue_first_signal_idTomarket_signals")
   market_news_company_candidates                                          market_news_company_candidates[]
   market_signal_changes                                                   market_signal_changes[]
@@ -4577,8 +4790,43 @@ model market_signals {
 
   @@unique([id, market_company_id], map: "market_signals_company_key")
   @@unique([market_company_id, dedupe_key], map: "market_signals_dedupe_key")
-  @@unique([market_company_id, kind], map: "market_signals_one_open_rule_key", where: raw("((origin = 'data_rule'::text) AND (ended_on IS NULL))"))
+  @@unique([market_company_id, kind, function_key], map: "market_signals_one_open_rule_key", where: raw("((origin = 'data_rule'::text) AND (ended_on IS NULL))"))
   @@index([market_company_id], map: "market_signals_live_idx", where: raw("is_live"))
+  @@schema("app")
+}
+
+model market_tracking_requests {
+  id                                     String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entry_reason                           String
+  idempotency_key                        String                                  @unique(map: "market_tracking_requests_key_key")
+  requested_by_member_id                 String?                                 @db.Uuid
+  name                                   String?
+  domain                                 String?
+  crust_company_id                       String?
+  status                                 String                                  @default("pending")
+  result_code                            String?
+  lookup_queued                          Boolean
+  lookup_attempts                        Int                                     @default(0) @db.SmallInt
+  job_run_id                             String?                                 @unique(map: "market_tracking_requests_job_key") @db.Uuid
+  reservation_id                         String?                                 @db.Uuid
+  market_company_id                      String?                                 @db.Uuid
+  exa_company_id                         String?
+  crust_linked                           Boolean?
+  cost_micro_usd                         BigInt?
+  cost_reported                          Boolean?
+  correlation_id                         String                                  @db.Uuid
+  created_at                             DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                             DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                             DateTime?                               @db.Timestamptz(6)
+  lock_version                           BigInt                                  @default(0)
+  market_company_identifier_conflicts    market_company_identifier_conflicts[]
+  market_companies                       market_companies?                       @relation(fields: [market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "market_tracking_requests_company_fkey")
+  job_runs                               job_runs?                               @relation(fields: [job_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_tracking_requests_job_fkey")
+  members                                members?                                @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_tracking_requests_member_fkey")
+  talent_intelligence_spend_reservations talent_intelligence_spend_reservations? @relation(fields: [reservation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_tracking_requests_reservation_fkey")
+
+  @@index([status], map: "market_tracking_requests_open_idx", where: raw("(status = ANY (ARRAY['pending'::text, 'dispatching'::text]))"))
+  @@index([entry_reason, created_at], map: "market_tracking_requests_queued_idx", where: raw("lookup_queued"))
   @@schema("app")
 }
 
@@ -4777,7 +5025,11 @@ model members {
   linkedin_triage_replies                                                                                 linkedin_triage_replies[]
   local_outreach_acceptance_runs                                                                          local_outreach_acceptance_runs[]
   market_companies                                                                                        market_companies[]
+  market_companies_market_companies_tracked_by_member_idTomembers                                         market_companies[]                            @relation("market_companies_tracked_by_member_idTomembers")
+  market_company_identifier_conflicts                                                                     market_company_identifier_conflicts[]
   market_headcount_backfill_requests                                                                      market_headcount_backfill_requests[]
+  market_refresh_requests                                                                                 market_refresh_requests[]
+  market_tracking_requests                                                                                market_tracking_requests[]
   members_members_added_by_member_idTomembers                                                             members?                                      @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_members_members_added_by_member_idTomembers                                                       members[]                                     @relation("members_added_by_member_idTomembers")
   members_members_revoked_by_member_idTomembers                                                           members?                                      @relation("members_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -4791,6 +5043,7 @@ model members {
   operator_activity_intervals                                                                             operator_activity_intervals[]
   operator_tasks                                                                                          operator_tasks[]
   operator_tasks_operator_tasks_dismissed_by_member_idTomembers                                           operator_tasks[]                              @relation("operator_tasks_dismissed_by_member_idTomembers")
+  person_profile_refreshes                                                                                person_profile_refreshes[]
   provider_campaign_transitions                                                                           provider_campaign_transitions[]
   provider_connections                                                                                    provider_connections[]
   replies                                                                                                 replies[]
@@ -4807,7 +5060,10 @@ model members {
   role_brain_items                                                                                        role_brain_items[]
   role_brain_versions                                                                                     role_brain_versions[]
   role_requests                                                                                           role_requests[]
+  role_talent_studies                                                                                     role_talent_studies[]
   role_target_events                                                                                      role_target_events[]
+  role_target_ranking_requests_role_target_ranking_requests_requested_by_member_idTomembers               role_target_ranking_requests[]                @relation("role_target_ranking_requests_requested_by_member_idTomembers")
+  role_target_ranking_requests_role_target_ranking_requests_retrigger_member_idTomembers                  role_target_ranking_requests[]                @relation("role_target_ranking_requests_retrigger_member_idTomembers")
   roles_roles_assigned_member_idTomembers                                                                 roles[]                                       @relation("roles_assigned_member_idTomembers")
   roles_roles_created_by_member_idTomembers                                                               roles[]                                       @relation("roles_created_by_member_idTomembers")
   scoped_sending_adoption_checks                                                                          scoped_sending_adoption_checks[]
@@ -4841,6 +5097,9 @@ model members {
   submissions                                                                                             submissions[]
   submissions_submissions_withdrawn_by_member_idTomembers                                                 submissions[]                                 @relation("submissions_withdrawn_by_member_idTomembers")
   suppression_events                                                                                      suppression_events[]
+  talent_intelligence_policy_changes                                                                      talent_intelligence_policy_changes[]
+  talent_intelligence_policy_versions                                                                     talent_intelligence_policy_versions[]
+  talent_role_function_assignments                                                                        talent_role_function_assignments[]
   training_dataset_releases                                                                               training_dataset_releases[]
   triage_edge_cases                                                                                       triage_edge_cases[]
   triage_reply_send_history_corrections                                                                   triage_reply_send_history_corrections[]
@@ -5182,14 +5441,91 @@ model people {
   person_profile_snapshots_people_current_profile_snapshot_id_idToperson_profile_snapshots person_profile_snapshots?        @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots", fields: [current_profile_snapshot_id, id], references: [id, person_id], onUpdate: NoAction, map: "people_current_profile_snapshot_fkey")
   people                                                                                   people?                          @relation("peopleTopeople", fields: [merged_into_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_people                                                                             people[]                         @relation("peopleTopeople")
+  person_career_facts                                                                      person_career_facts?
   person_highlights                                                                        person_highlights[]
   person_identifiers                                                                       person_identifiers[]
+  person_moves                                                                             person_moves[]
+  person_profile_refreshes                                                                 person_profile_refreshes[]
   person_profile_snapshots_person_profile_snapshots_person_idTopeople                      person_profile_snapshots[]       @relation("person_profile_snapshots_person_idTopeople")
   send_release_batch_members                                                               send_release_batch_members[]
   sending_address_ownership                                                                sending_address_ownership[]
   sourcing_run_results                                                                     sourcing_run_results[]
   submission_decisions                                                                     submission_decisions[]
   suppression_events                                                                       suppression_events[]
+
+  @@schema("app")
+}
+
+model person_career_facts {
+  person_id                                String                     @id @db.Uuid
+  profile_snapshot_id                      String                     @db.Uuid
+  provider                                 String
+  profile_schema_version                   Int                        @db.SmallInt
+  rule_version                             Int
+  figures_as_of                            DateTime                   @db.Date
+  build_status                             String
+  history_truncated                        Boolean?
+  stint_count                              Int                        @db.SmallInt
+  employer_count                           Int                        @db.SmallInt
+  current_stint_ordinal                    Int?                       @db.SmallInt
+  months_at_current_employer               Int?
+  months_in_current_title                  Int?
+  months_since_last_title_change           Int?
+  title_changes_at_current_employer        Int?                       @db.SmallInt
+  promotions_at_current_employer_heuristic Int?                       @db.SmallInt
+  promoted_into_current_title_heuristic    Boolean?
+  built_at                                 DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  people                                   people                     @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "person_career_facts_person_fkey")
+  person_profile_snapshots                 person_profile_snapshots   @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "person_career_facts_snapshot_fkey")
+  person_employment_stints                 person_employment_stints[]
+
+  @@schema("app")
+}
+
+model person_employment_stints {
+  id                    String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id             String              @db.Uuid
+  ordinal               Int                 @db.SmallInt
+  source                String
+  source_index          Int                 @db.SmallInt
+  provider              String
+  employer_name         String?
+  provider_company_id   String?
+  employer_domain       String?
+  market_company_id     String?             @db.Uuid
+  link_status           String
+  link_kind             String?
+  title                 String?
+  function_key          String
+  seniority_min         String
+  seniority_max         String
+  start_month           DateTime?           @db.Date
+  start_precision       String?
+  end_month             DateTime?           @db.Date
+  end_precision         String?
+  is_current            Boolean
+  employer_span_ordinal Int                 @db.SmallInt
+  title_ordinal         Int                 @db.SmallInt
+  span_start_month      DateTime?           @db.Date
+  span_start_precision  String?
+  span_end_month        DateTime?           @db.Date
+  span_end_precision    String?
+  span_is_current       Boolean
+  created_at            DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies      market_companies?   @relation(fields: [market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_employment_stints_company_fkey")
+  person_career_facts   person_career_facts @relation(fields: [person_id], references: [person_id], onDelete: Cascade, onUpdate: NoAction, map: "person_employment_stints_person_fkey")
+
+  @@unique([person_id, employer_span_ordinal, title_ordinal], map: "person_employment_stints_span_key")
+  @@unique([person_id, ordinal], map: "person_employment_stints_ordinal_key")
+  @@unique([person_id, source, source_index], map: "person_employment_stints_source_key")
+  @@index([market_company_id], map: "person_employment_stints_company_idx", where: raw("(market_company_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model career_facts_walks {
+  walk       String   @id
+  after_id   String?  @db.Uuid
+  updated_at DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
 
   @@schema("app")
 }
@@ -5214,40 +5550,116 @@ model person_identifiers {
   @@schema("app")
 }
 
+model person_moves {
+  id                                                                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                              String                   @db.Uuid
+  refresh_id                                                             String                   @unique(map: "person_moves_refresh_key") @db.Uuid
+  from_market_company_id                                                 String?                  @db.Uuid
+  to_market_company_id                                                   String?                  @db.Uuid
+  from_name                                                              String?
+  to_name                                                                String?
+  moved_month                                                            DateTime?                @db.Date
+  detected_at                                                            DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies_person_moves_from_market_company_idTomarket_companies market_companies?        @relation("person_moves_from_market_company_idTomarket_companies", fields: [from_market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_moves_from_company_fkey")
+  people                                                                 people                   @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "person_moves_person_fkey")
+  person_profile_refreshes                                               person_profile_refreshes @relation(fields: [refresh_id], references: [id], onUpdate: NoAction, map: "person_moves_refresh_fkey")
+  market_companies_person_moves_to_market_company_idTomarket_companies   market_companies?        @relation("person_moves_to_market_company_idTomarket_companies", fields: [to_market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_moves_to_company_fkey")
+
+  @@index([person_id, detected_at(sort: Desc)], map: "person_moves_person_idx")
+  @@schema("app")
+}
+
+model person_profile_refresh_queue_cursor {
+  singleton          Boolean  @id @default(true)
+  after_candidacy_id String?  @db.Uuid
+  window_size        Int      @default(2000)
+  updated_at         DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
+model person_profile_refreshes {
+  id                                                                                               String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                                                        String                                  @unique(map: "person_profile_refreshes_one_open_key", where: raw("(status = ANY (ARRAY['pending'::text, 'dispatching'::text]))")) @db.Uuid
+  requested_for                                                                                    String
+  role_id                                                                                          String?                                 @db.Uuid
+  requested_by_member_id                                                                           String?                                 @db.Uuid
+  idempotency_key                                                                                  String                                  @unique
+  correlation_id                                                                                   String                                  @db.Uuid
+  status                                                                                           String                                  @default("pending")
+  outcome                                                                                          String?
+  result_code                                                                                      String?
+  attempts                                                                                         Int                                     @default(0) @db.SmallInt
+  not_before                                                                                       DateTime?                               @db.Timestamptz(6)
+  provider_connection_id                                                                           String?                                 @db.Uuid
+  reservation_id                                                                                   String?                                 @db.Uuid
+  reserved_micro_usd                                                                               BigInt?
+  credit_price_micro_usd                                                                           BigInt?
+  credits_used_milli                                                                               BigInt?
+  cost_micro_usd                                                                                   BigInt?
+  cost_reported                                                                                    Boolean?
+  previous_snapshot_id                                                                             String?                                 @db.Uuid
+  result_snapshot_id                                                                               String?                                 @db.Uuid
+  requested_at                                                                                     DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  dispatched_at                                                                                    DateTime?                               @db.Timestamptz(6)
+  dispatched_on                                                                                    DateTime?                               @db.Date
+  checked_at                                                                                       DateTime?                               @db.Timestamptz(6)
+  updated_at                                                                                       DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                                                                                     BigInt                                  @default(0)
+  person_moves                                                                                     person_moves?
+  provider_connections                                                                             provider_connections?                   @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_connection_fkey")
+  members                                                                                          members?                                @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_member_fkey")
+  people                                                                                           people                                  @relation(fields: [person_id], references: [id], onUpdate: NoAction, map: "person_profile_refreshes_person_fkey")
+  person_profile_snapshots_person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots person_profile_snapshots?               @relation("person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots", fields: [previous_snapshot_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_previous_snapshot_fkey")
+  talent_intelligence_spend_reservations                                                           talent_intelligence_spend_reservations? @relation(fields: [reservation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_reservation_fkey")
+  person_profile_snapshots_person_profile_refreshes_result_snapshot_idToperson_profile_snapshots   person_profile_snapshots?               @relation("person_profile_refreshes_result_snapshot_idToperson_profile_snapshots", fields: [result_snapshot_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_result_snapshot_fkey")
+  roles                                                                                            roles?                                  @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "person_profile_refreshes_role_fkey")
+
+  @@unique([person_id, dispatched_on], map: "person_profile_refreshes_one_dispatch_a_day_key", where: raw("(status = ANY (ARRAY['dispatching'::text, 'completed'::text, 'failed'::text, 'ambiguous'::text, 'interrupted'::text]))"))
+  @@index([requested_for, requested_at, id], map: "person_profile_refreshes_claim_idx", where: raw("(status = 'pending'::text)"))
+  @@index([dispatched_at], map: "person_profile_refreshes_dispatching_idx", where: raw("(status = 'dispatching'::text)"))
+  @@index([requested_at], map: "person_profile_refreshes_due_idx", where: raw("(status = 'pending'::text)"))
+  @@index([person_id, requested_at(sort: Desc)], map: "person_profile_refreshes_person_idx")
+  @@schema("app")
+}
+
 model person_profile_snapshots {
-  id                                                                     String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  person_id                                                              String                                     @db.Uuid
-  provider_connection_id                                                 String?                                    @db.Uuid
-  external_profile_id                                                    String?
-  profile_schema_version                                                 Int
-  first_name                                                             String?
-  last_name                                                              String?
-  full_name                                                              String
-  current_headline                                                       String?
-  current_company_name                                                   String?
-  current_title                                                          String?
-  country_code                                                           String?
-  profile_json                                                           Json
-  content_checksum                                                       String
-  observed_at                                                            DateTime                                   @db.Timestamptz(6)
-  created_at                                                             DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  source_import_row_id                                                   String?                                    @db.Uuid
-  photo_url                                                              String?
-  evidence_scope                                                         String                                     @default("search")
-  profile_redacted_at                                                    DateTime?                                  @db.Timestamptz(6)
-  provider                                                               String?
-  autonomous_sourcing_judge_replay_results                               autonomous_sourcing_judge_replay_results[]
-  autonomous_sourcing_judgements                                         autonomous_sourcing_judgements[]
-  autonomous_sourcing_results                                            autonomous_sourcing_results[]
-  candidacies                                                            candidacies[]
-  candidate_evaluations                                                  candidate_evaluations[]
-  people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                                   @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
-  person_highlights                                                      person_highlights[]
-  people_person_profile_snapshots_person_idTopeople                      people                                     @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
-  provider_connections                                                   provider_connections?                      @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  import_rows                                                            import_rows?                               @relation(fields: [source_import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  sourcing_label_samples                                                 sourcing_label_samples[]
-  sourcing_run_results                                                   sourcing_run_results[]
+  id                                                                                               String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                                                        String                                     @db.Uuid
+  provider_connection_id                                                                           String?                                    @db.Uuid
+  external_profile_id                                                                              String?
+  profile_schema_version                                                                           Int
+  first_name                                                                                       String?
+  last_name                                                                                        String?
+  full_name                                                                                        String
+  current_headline                                                                                 String?
+  current_company_name                                                                             String?
+  current_title                                                                                    String?
+  country_code                                                                                     String?
+  profile_json                                                                                     Json
+  content_checksum                                                                                 String
+  observed_at                                                                                      DateTime                                   @db.Timestamptz(6)
+  created_at                                                                                       DateTime                                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  source_import_row_id                                                                             String?                                    @db.Uuid
+  photo_url                                                                                        String?
+  evidence_scope                                                                                   String                                     @default("search")
+  profile_redacted_at                                                                              DateTime?                                  @db.Timestamptz(6)
+  provider                                                                                         String?
+  autonomous_sourcing_judge_replay_results                                                         autonomous_sourcing_judge_replay_results[]
+  autonomous_sourcing_judgements                                                                   autonomous_sourcing_judgements[]
+  autonomous_sourcing_results                                                                      autonomous_sourcing_results[]
+  candidacies                                                                                      candidacies[]
+  candidate_evaluations                                                                            candidate_evaluations[]
+  people_people_current_profile_snapshot_id_idToperson_profile_snapshots                           people[]                                   @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
+  person_career_facts                                                                              person_career_facts[]
+  person_highlights                                                                                person_highlights[]
+  person_profile_refreshes_person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots person_profile_refreshes[]                 @relation("person_profile_refreshes_previous_snapshot_idToperson_profile_snapshots")
+  person_profile_refreshes_person_profile_refreshes_result_snapshot_idToperson_profile_snapshots   person_profile_refreshes[]                 @relation("person_profile_refreshes_result_snapshot_idToperson_profile_snapshots")
+  people_person_profile_snapshots_person_idTopeople                                                people                                     @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
+  provider_connections                                                                             provider_connections?                      @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  import_rows                                                                                      import_rows?                               @relation(fields: [source_import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_label_samples                                                                           sourcing_label_samples[]
+  sourcing_run_results                                                                             sourcing_run_results[]
 
   @@unique([id, person_id], map: "person_profile_snapshots_id_person_key")
   @@unique([provider_connection_id, external_profile_id, content_checksum], map: "person_profile_snapshots_provider_profile_checksum_key")
@@ -5301,6 +5713,7 @@ model provider_connections {
   messages_messages_provider_connection_idToprovider_connections                            messages[]                                   @relation("messages_provider_connection_idToprovider_connections")
   messages_messages_sender_provider_connection_idToprovider_connections                     messages[]                                   @relation("messages_sender_provider_connection_idToprovider_connections")
   person_identifiers                                                                        person_identifiers[]
+  person_profile_refreshes                                                                  person_profile_refreshes[]
   person_profile_snapshots                                                                  person_profile_snapshots[]
   provider_campaigns                                                                        provider_campaigns[]
   companies                                                                                 companies?                                   @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -5755,6 +6168,93 @@ model role_requests {
   @@schema("app")
 }
 
+model role_talent_studies {
+  id                                     String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                String                                  @unique(map: "role_talent_studies_active_key", where: raw("(status = ANY (ARRAY['queued'::text, 'sampling'::text]))")) @db.Uuid
+  brief_fingerprint                      String
+  request_reason                         String
+  requested_by_member_id                 String?                                 @db.Uuid
+  idempotency_key                        String                                  @unique
+  correlation_id                         String                                  @db.Uuid
+  status                                 String                                  @default("queued")
+  result_code                            String?
+  attempts                               Int                                     @default(0) @db.SmallInt
+  not_before                             DateTime?                               @db.Timestamptz(6)
+  policy_version_id                      String?                                 @db.Uuid
+  comparison_market_company_ids          String[]                                @db.Uuid
+  comparison_widened                     Boolean?
+  comparison_candidates_truncated        Boolean?
+  size_basis                             String?
+  industry_source                        String?
+  client_headcount                       Int?
+  function_key                           String?
+  seniority_min                          String?
+  seniority_max                          String?
+  sample_limit                           Int?                                    @db.SmallInt
+  reservation_id                         String?                                 @db.Uuid
+  reserved_micro_usd                     BigInt?
+  credit_price_micro_usd                 BigInt?
+  credits_used_milli                     BigInt?
+  cost_micro_usd                         BigInt?
+  provider_row_count                     Int?
+  dropped_count                          Int?
+  sample_size                            Int?
+  pool_estimate                          BigInt?
+  median_role_tenure_months              Int?                                    @db.SmallInt
+  role_tenure_sample_size                Int?
+  feeders_omitted                        Int?
+  titles_omitted                         Int?
+  requested_at                           DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  dispatched_at                          DateTime?                               @db.Timestamptz(6)
+  settled_at                             DateTime?                               @db.Timestamptz(6)
+  updated_at                             DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                           BigInt                                  @default(0)
+  members                                members?                                @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_talent_studies_member_fkey")
+  talent_intelligence_policy_versions    talent_intelligence_policy_versions?    @relation(fields: [policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_talent_studies_policy_fkey")
+  talent_intelligence_spend_reservations talent_intelligence_spend_reservations? @relation(fields: [reservation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_talent_studies_reservation_fkey")
+  roles                                  roles                                   @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "role_talent_studies_role_fkey")
+  role_talent_study_feeders              role_talent_study_feeders[]
+  role_target_recommendation_sets        role_target_recommendation_sets[]
+  role_title_families                    role_title_families[]
+
+  @@index([role_id, brief_fingerprint, settled_at(sort: Desc)], map: "role_talent_studies_role_fingerprint_idx", where: raw("(status = ANY (ARRAY['completed'::text, 'thin'::text, 'failed'::text]))"))
+  @@index([role_id, settled_at(sort: Desc)], map: "role_talent_studies_role_settled_idx", where: raw("(status = ANY (ARRAY['completed'::text, 'thin'::text]))"))
+  @@index([dispatched_at, id], map: "role_talent_studies_sampling_idx", where: raw("(status = 'sampling'::text)"))
+  @@schema("app")
+}
+
+model role_talent_study_cursors {
+  walk                  String    @id
+  after_role_id         String?   @db.Uuid
+  laps_completed        BigInt    @default(0)
+  last_lap_completed_at DateTime? @db.Timestamptz(6)
+  scanned_total         BigInt    @default(0)
+  updated_at            DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
+model role_talent_study_feeders {
+  study_id                 String              @db.Uuid
+  rank                     Int                 @db.SmallInt
+  employer_key             String
+  provider_company_id      String?
+  market_company_id        String?             @db.Uuid
+  company_name             String
+  people_count             Int
+  share_bp                 Int
+  median_tenure_months     Int?                @db.SmallInt
+  tenure_sample_size       Int
+  early_joiner_count       Int
+  early_joiner_known_count Int
+  market_companies         market_companies?   @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "role_talent_study_feeders_market_company_fkey")
+  role_talent_studies      role_talent_studies @relation(fields: [study_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "role_talent_study_feeders_study_fkey")
+
+  @@id([study_id, rank])
+  @@unique([study_id, employer_key], map: "role_talent_study_feeders_employer_key_key")
+  @@schema("app")
+}
+
 model role_target_events {
   id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   role_id         String   @db.Uuid
@@ -5771,6 +6271,105 @@ model role_target_events {
   @@unique([role_id, effective_at], map: "role_target_events_role_effective_key")
   @@unique([role_id, sequence_number], map: "role_target_events_role_sequence_key")
   @@index([role_id, effective_at(sort: Desc)], map: "role_target_events_role_effective_idx")
+  @@schema("app")
+}
+
+model role_target_ranking_cursors {
+  walk                  String    @id
+  after_role_id         String?   @db.Uuid
+  laps_completed        BigInt    @default(0)
+  last_lap_completed_at DateTime? @db.Timestamptz(6)
+  scanned_total         BigInt    @default(0)
+  updated_at            DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
+model role_target_ranking_requests {
+  id                                                                   String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                              String                           @db.Uuid
+  reason                                                               String
+  requested_by_member_id                                               String?                          @db.Uuid
+  idempotency_key                                                      String                           @unique(map: "role_target_ranking_requests_key_key")
+  correlation_id                                                       String                           @db.Uuid
+  requested_at                                                         DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                                                           DateTime?                        @db.Timestamptz(6)
+  settled_outcome                                                      String?
+  settled_set_id                                                       String?                          @db.Uuid
+  retrigger_count                                                      Int                              @default(0)
+  retrigger_reason                                                     String?
+  retrigger_member_id                                                  String?                          @db.Uuid
+  members_role_target_ranking_requests_requested_by_member_idTomembers members?                         @relation("role_target_ranking_requests_requested_by_member_idTomembers", fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_ranking_requests_member_fkey")
+  members_role_target_ranking_requests_retrigger_member_idTomembers    members?                         @relation("role_target_ranking_requests_retrigger_member_idTomembers", fields: [retrigger_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_ranking_requests_retrigger_member_fkey")
+  roles                                                                roles                            @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "role_target_ranking_requests_role_fkey")
+  role_target_recommendation_sets                                      role_target_recommendation_sets? @relation(fields: [settled_set_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_ranking_requests_set_fkey")
+
+  @@index([role_id, requested_at], map: "role_target_ranking_requests_pending_idx", where: raw("(settled_at IS NULL)"))
+  @@index([role_id, settled_at(sort: Desc)], map: "role_target_ranking_requests_settled_idx", where: raw("(settled_at IS NOT NULL)"))
+  @@schema("app")
+}
+
+model role_target_recommendation_sets {
+  id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                             String                              @db.Uuid
+  set_number                          Int
+  inputs_fingerprint                  String
+  brief_fingerprint                   String
+  function_key                        String
+  study_id                            String?                             @db.Uuid
+  study_used                          Boolean
+  thin_inputs                         Boolean
+  thin_reason                         String?
+  policy_version_id                   String                              @db.Uuid
+  outcome_scope                       String?
+  outcome_kind_basis                  String?
+  stage_checked                       Boolean
+  unavailable_parts                   String[]
+  exclusions_json                     Json
+  untracked_feeder_provider_ids       String[]
+  hints_json                          Json
+  entry_count                         Int                                 @db.SmallInt
+  correlation_id                      String                              @db.Uuid
+  built_at                            DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  role_target_ranking_requests        role_target_ranking_requests[]
+  talent_intelligence_policy_versions talent_intelligence_policy_versions @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "role_target_recommendation_sets_policy_fkey")
+  roles                               roles                               @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "role_target_recommendation_sets_role_fkey")
+  role_talent_studies                 role_talent_studies?                @relation(fields: [study_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_target_recommendation_sets_study_fkey")
+  role_target_recommendations         role_target_recommendations[]
+
+  @@unique([role_id, set_number], map: "role_target_recommendation_sets_role_number_key")
+  @@schema("app")
+}
+
+model role_target_recommendations {
+  set_id                          String                          @db.Uuid
+  rank                            Int                             @db.SmallInt
+  market_company_id               String                          @db.Uuid
+  company_name                    String
+  score                           Int
+  sources                         String[]
+  parts_json                      Json
+  reasons_json                    Json
+  unavailable_parts               String[]
+  openness_state                  String?
+  openness_score                  Int?
+  stage_verdict                   String?
+  role_target_recommendation_sets role_target_recommendation_sets @relation(fields: [set_id], references: [id], onUpdate: NoAction, map: "role_target_recommendations_set_fkey")
+
+  @@id([set_id, rank])
+  @@unique([set_id, market_company_id], map: "role_target_recommendations_company_key")
+  @@schema("app")
+}
+
+model role_title_families {
+  study_id            String              @db.Uuid
+  ordinal             Int                 @db.SmallInt
+  normalized_title    String?
+  title               String
+  people_count        Int
+  role_talent_studies role_talent_studies @relation(fields: [study_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "role_title_families_study_fkey")
+
+  @@id([study_id, ordinal])
   @@schema("app")
 }
 
@@ -5856,9 +6455,13 @@ model roles {
   operator_tasks                                                                         operator_tasks[]
   outreach_contact_history                                                               outreach_contact_history[]
   outreach_person_reservations                                                           outreach_person_reservations[]
+  person_profile_refreshes                                                               person_profile_refreshes[]
   role_brains                                                                            role_brains?
   role_requests                                                                          role_requests[]
+  role_talent_studies                                                                    role_talent_studies?
   role_target_events                                                                     role_target_events[]
+  role_target_ranking_requests                                                           role_target_ranking_requests[]
+  role_target_recommendation_sets                                                        role_target_recommendation_sets[]
   members_roles_assigned_member_idTomembers                                              members?                                          @relation("roles_assigned_member_idTomembers", fields: [assigned_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   companies                                                                              companies                                         @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   members_roles_created_by_member_idTomembers                                            members                                           @relation("roles_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onUpdate: NoAction)
@@ -5872,6 +6475,7 @@ model roles {
   strategy_expansion_proposals                                                           strategy_expansion_proposals[]
   strategy_feedback_reviews                                                              strategy_feedback_reviews[]
   submissions                                                                            submissions[]
+  talent_role_function_assignments                                                       talent_role_function_assignments?
   triage_reply_sends                                                                     triage_reply_sends[]
 
   @@unique([company_id, id])
@@ -6940,6 +7544,245 @@ model suppression_events {
   company_suppressions         company_suppressions  @relation(fields: [suppression_id], references: [id], onUpdate: NoAction)
 
   @@index([suppression_id, occurred_at], map: "suppression_events_suppression_occurred_idx")
+  @@schema("app")
+}
+
+model talent_intelligence_policy_changes {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_number      Int      @unique(map: "talent_intelligence_policy_changes_version_key")
+  base_version_number Int
+  settings_json       Json
+  changed_keys        String[]
+  change_reason       String
+  actor_member_id     String   @db.Uuid
+  created_at          DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members             members  @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction, map: "talent_intelligence_policy_changes_actor_fkey")
+
+  @@schema("app")
+}
+
+model talent_intelligence_policy_versions {
+  id                                             String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_number                                 Int                               @unique(map: "talent_intelligence_policy_versions_version_key")
+  origin                                         String
+  created_by_member_id                           String?                           @db.Uuid
+  change_reason                                  String?
+  created_at                                     DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  daily_cap_micro_usd                            BigInt                            @default(50000000)
+  reservation_timeout_minutes                    Int                               @default(30) @db.SmallInt
+  company_lookup_reserve_micro_usd               BigInt                            @default(7000)
+  peer_tracking_daily_limit                      Int                               @default(25) @db.SmallInt
+  manual_refresh_daily_limit                     Int                               @default(3) @db.SmallInt
+  manual_refresh_max_companies                   Int                               @default(500) @db.SmallInt
+  refresh_headcount_move_min_percent             Int                               @default(10) @db.SmallInt
+  refresh_headcount_move_min_people              Int                               @default(5)
+  refresh_openness_move_min_points               Int                               @default(10) @db.SmallInt
+  market_leadership_arrival_fade_months          Int                               @default(9) @db.SmallInt
+  market_tender_offer_fade_months                Int                               @default(6) @db.SmallInt
+  company_enrichment_reserve_micro_usd           BigInt                            @default(600000)
+  crustdata_credit_price_micro_usd               BigInt                            @default(300000)
+  company_enrichment_daily_limit_micro_usd       BigInt                            @default(40000000)
+  company_enrichment_not_found_retry_days        Int                               @default(90) @db.SmallInt
+  market_recent_raise_months                     Int                               @default(6) @db.SmallInt
+  market_recent_raise_strength_level             Int                               @default(2) @db.SmallInt
+  market_function_shrinking_months               Int                               @default(6) @db.SmallInt
+  market_function_shrinking_min_decline_percent  Int                               @default(15) @db.SmallInt
+  market_function_shrinking_high_decline_percent Int                               @default(30) @db.SmallInt
+  market_function_shrinking_min_team_headcount   Int                               @default(10)
+  market_function_shrinking_min_gap_percent      Int                               @default(5) @db.SmallInt
+  market_hiring_slowdown_average_months          Int                               @default(6) @db.SmallInt
+  market_hiring_slowdown_min_drop_percent        Int                               @default(50) @db.SmallInt
+  market_hiring_slowdown_min_average_open_jobs   Int                               @default(10)
+  market_hiring_slowdown_strength_level          Int                               @default(1) @db.SmallInt
+  market_enrichment_fresh_days                   Int                               @default(62) @db.SmallInt
+  company_as_of_headcount_tolerance_months       Int                               @default(3) @db.SmallInt
+  company_early_joiner_headcount_under           Int                               @default(50)
+  company_early_joiner_before_stage_rank         Int                               @default(5) @db.SmallInt
+  tenure_baseline_min_company_stints             Int                               @default(10) @db.SmallInt
+  tenure_baseline_min_size_band_stints           Int                               @default(30) @db.SmallInt
+  tenure_baseline_max_age_years                  Int                               @default(6) @db.SmallInt
+  tenure_typical_from_percent                    Int                               @default(75) @db.SmallInt
+  tenure_longer_from_percent                     Int                               @default(125) @db.SmallInt
+  tenure_much_longer_from_percent                Int                               @default(200) @db.SmallInt
+  profile_refresh_stale_after_days               Int                               @default(120) @db.SmallInt
+  profile_refresh_min_interval_days              Int                               @default(30) @db.SmallInt
+  profile_refresh_not_found_retry_days           Int                               @default(90) @db.SmallInt
+  profile_refresh_reserve_micro_usd              BigInt                            @default(600000)
+  profile_refresh_daily_limit_micro_usd          BigInt                            @default(10000000)
+  role_study_max_age_days                        Int                               @default(60) @db.SmallInt
+  role_study_sample_limit                        Int                               @default(300) @db.SmallInt
+  role_study_minimum_sample                      Int                               @default(30) @db.SmallInt
+  role_study_feeder_minimum_people               Int                               @default(3) @db.SmallInt
+  role_study_title_minimum_people                Int                               @default(3) @db.SmallInt
+  role_study_minimum_companies                   Int                               @default(10) @db.SmallInt
+  role_study_size_range_percent                  Int                               @default(300) @db.SmallInt
+  role_study_reserve_micro_usd_per_result        BigInt                            @default(9000)
+  role_study_daily_limit_micro_usd               BigInt                            @default(15000000)
+  role_study_peer_tracking_count                 Int                               @default(5) @db.SmallInt
+  outcome_stats_window_months                    Int                               @default(18) @db.SmallInt
+  outcome_stats_minimum_sample                   Int                               @default(10) @db.SmallInt
+  talent_pool_not_now_revisit_months             Int                               @default(6) @db.SmallInt
+  talent_pool_recent_contact_days                Int                               @default(90) @db.SmallInt
+  talent_pool_unusable_profile_days              Int                               @default(730) @db.SmallInt
+  role_target_list_limit                         Int                               @default(50) @db.SmallInt
+  role_target_named_weight                       Int                               @default(3000) @db.SmallInt
+  role_target_study_share_weight                 Int                               @default(3000) @db.SmallInt
+  role_target_openness_weight                    Int                               @default(2000) @db.SmallInt
+  role_target_outcomes_weight                    Int                               @default(1500) @db.SmallInt
+  role_target_early_joiner_weight                Int                               @default(500) @db.SmallInt
+  role_target_openness_full_points               Int                               @default(60) @db.SmallInt
+  role_target_openness_change_points             Int                               @default(10) @db.SmallInt
+  role_target_industry_candidate_limit           Int                               @default(100) @db.SmallInt
+  role_target_move_places                        Int                               @default(5) @db.SmallInt
+  role_target_hint_feeder_count                  Int                               @default(10) @db.SmallInt
+  role_talent_studies                            role_talent_studies[]
+  role_target_recommendation_sets                role_target_recommendation_sets[]
+  members                                        members?                          @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "talent_intelligence_policy_versions_creator_fkey")
+  talent_intelligence_spend_days                 talent_intelligence_spend_days[]
+
+  @@schema("app")
+}
+
+model talent_intelligence_spend_days {
+  id                                     String                                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spend_date                             DateTime                                 @unique(map: "talent_intelligence_spend_days_date_key") @db.Date
+  policy_version_id                      String                                   @db.Uuid
+  daily_cap_micro_usd                    BigInt
+  held_micro_usd                         BigInt                                   @default(0)
+  spent_micro_usd                        BigInt                                   @default(0)
+  created_at                             DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                             DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                           BigInt                                   @default(0)
+  talent_intelligence_policy_versions    talent_intelligence_policy_versions      @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "talent_intelligence_spend_days_policy_fkey")
+  talent_intelligence_spend_reservations talent_intelligence_spend_reservations[]
+
+  @@schema("app")
+}
+
+model talent_intelligence_spend_reservations {
+  id                                String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spend_day_id                      String                             @db.Uuid
+  purpose                           String
+  idempotency_key                   String                             @unique(map: "talent_intelligence_spend_reservations_key_key")
+  reserved_micro_usd                BigInt
+  status                            String                             @default("reserved")
+  settled_micro_usd                 BigInt?
+  cost_reported                     Boolean?
+  reserved_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  release_after                     DateTime                           @db.Timestamptz(6)
+  settled_at                        DateTime?                          @db.Timestamptz(6)
+  released_at                       DateTime?                          @db.Timestamptz(6)
+  market_company_enrichment_fetches market_company_enrichment_fetches?
+  market_tracking_requests          market_tracking_requests[]
+  person_profile_refreshes          person_profile_refreshes[]
+  role_talent_studies               role_talent_studies[]
+  talent_intelligence_spend_days    talent_intelligence_spend_days     @relation(fields: [spend_day_id], references: [id], onUpdate: NoAction, map: "talent_intelligence_spend_reservations_day_fkey")
+
+  @@index([spend_day_id, status], map: "talent_intelligence_spend_reservations_day_idx")
+  @@index([status, release_after], map: "talent_intelligence_spend_reservations_release_idx")
+  @@schema("app")
+}
+
+model talent_pool_entries {
+  id                         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                  String    @db.Uuid
+  origin_role_id             String    @db.Uuid
+  origin_company_id          String    @db.Uuid
+  origin_candidacy_id        String    @db.Uuid
+  rule_version               Int       @db.SmallInt
+  kind                       String
+  furthest_stage             String
+  ended_by                   String
+  ended_at                   DateTime  @db.Timestamptz(6)
+  ended_reason_list          String?
+  ended_reason_codes         String[]  @default([])
+  origin_role_filled         Boolean
+  origin_training_use        String
+  origin_function_key        String?
+  origin_seniority_min       String?
+  origin_seniority_max       String?
+  last_job_function_key      String?
+  last_job_seniority_min     String?
+  last_job_seniority_max     String?
+  last_job_facts_snapshot_id String?   @db.Uuid
+  revisit_after              DateTime? @db.Date
+  status                     String
+  closed_reason              String?
+  closed_at                  DateTime? @db.Timestamptz(6)
+  entered_at                 DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                 DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([person_id, origin_role_id], map: "talent_pool_entries_person_role_key")
+  @@index([last_job_function_key], map: "talent_pool_entries_match_idx", where: raw("(status = 'open'::text)"))
+  @@schema("app")
+}
+
+model talent_pool_refresh_state {
+  singleton              Boolean   @id @default(true)
+  after_person_id        String?   @db.Uuid
+  pass_started_at        DateTime? @db.Timestamptz(6)
+  last_pass_completed_at DateTime? @db.Timestamptz(6)
+  passes_completed       BigInt    @default(0)
+  updated_at             DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
+model talent_role_function_assignments {
+  role_id               String   @id @db.Uuid
+  function_key          String?
+  assigned_by_member_id String   @db.Uuid
+  lock_version          BigInt   @default(1)
+  created_at            DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at            DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members               members  @relation(fields: [assigned_by_member_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_member_fkey")
+  roles                 roles    @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "talent_role_function_assignments_role_fkey")
+
+  @@schema("app")
+}
+
+model talent_role_kind_cursors {
+  walk                  String    @id
+  after_role_id         String?   @db.Uuid
+  laps_completed        BigInt    @default(0)
+  last_lap_completed_at DateTime? @db.Timestamptz(6)
+  scanned_total         BigInt    @default(0)
+  updated_at            DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@schema("app")
+}
+
+model talent_role_kinds {
+  role_id       String   @id @db.Uuid
+  function_key  String
+  seniority_min String
+  seniority_max String
+  recorded_at   DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at    DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
+  @@index([function_key], map: "talent_role_kinds_function_idx")
+  @@schema("app")
+}
+
+model tenure_baselines {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  level             String
+  market_company_id String?           @db.Uuid
+  size_band         String?
+  function_key      String
+  status            String
+  median_months     Int?              @db.SmallInt
+  stint_count       Int
+  input_fingerprint String
+  settings_digest   String
+  rule_version      Int               @db.SmallInt
+  policy_version    Int
+  computed_on       DateTime          @db.Date
+  computed_at       DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies  market_companies? @relation(fields: [market_company_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "tenure_baselines_company_fkey")
+
+  @@unique([market_company_id, function_key], map: "tenure_baselines_company_key", where: raw("(level = 'company'::text)"))
+  @@unique([size_band, function_key], map: "tenure_baselines_size_band_key", where: raw("(level = 'size_band'::text)"))
   @@schema("app")
 }
 
@@ -9196,6 +10039,70 @@ model linkedin_sender_profile_owners {
   linkedin_physical_senders linkedin_physical_senders @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_profile_owners_sender_fkey")
 
   @@id([physical_sender_id, normalized_profile_url])
+  @@schema("app")
+}
+
+model outcome_events {
+  id                           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source_kind                  String
+  source_id                    String           @db.Uuid
+  projection_version           Int              @db.SmallInt
+  person_id                    String?          @db.Uuid
+  person_detached_at           DateTime?        @db.Timestamptz(6)
+  role_id                      String           @db.Uuid
+  company_id                   String           @db.Uuid
+  candidacy_id                 String?          @db.Uuid
+  occurred_at                  DateTime         @db.Timestamptz(6)
+  stage                        String
+  outcome                      String
+  reason_list                  String?
+  reason_codes                 String[]         @default([])
+  employer_status              String
+  employer_market_company_id   String?          @db.Uuid
+  employer_provider            String?
+  employer_provider_company_id String?
+  employer_function            String?
+  employer_seniority_min       String?
+  employer_seniority_max       String?
+  found_path                   String
+  found_autonomous_result_id   String?          @db.Uuid
+  found_search_id              String?          @db.Uuid
+  found_target_company_id      String?          @db.Uuid
+  found_source_group           String?
+  found_persona_version_id     String?          @db.Uuid
+  found_market_signal_kinds    String[]
+  found_sourcing_run_result_id String?          @db.Uuid
+  found_sourcing_run_id        String?          @db.Uuid
+  found_strategy_version_id    String?          @db.Uuid
+  shown_as_reject_sample       Boolean?
+  training_use                 String
+  supersedes_source_kind       String?
+  supersedes_source_id         String?          @db.Uuid
+  superseded_by_event_id       String?          @db.Uuid
+  superseded_at                DateTime?        @db.Timestamptz(6)
+  projected_at                 DateTime         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  outcome_events               outcome_events?  @relation("outcome_eventsTooutcome_events", fields: [superseded_by_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "outcome_events_superseded_by_fkey")
+  other_outcome_events         outcome_events[] @relation("outcome_eventsTooutcome_events")
+
+  @@unique([source_kind, source_id], map: "outcome_events_source_key")
+  @@index([company_id, occurred_at], map: "outcome_events_company_policy_idx", where: raw("((superseded_by_event_id IS NULL) AND (training_use = 'allowed'::text))"))
+  @@index([id], map: "outcome_events_employer_pending_idx", where: raw("(employer_status = 'no_career_facts'::text)"))
+  @@index([person_id], map: "outcome_events_person_idx", where: raw("(person_id IS NOT NULL)"))
+  @@index([role_id, person_id, occurred_at], map: "outcome_events_role_unit_idx", where: raw("((superseded_by_event_id IS NULL) AND (person_id IS NOT NULL))"))
+  @@index([role_id, projected_at], map: "outcome_events_role_projected_idx")
+  @@index([supersedes_source_kind, supersedes_source_id], map: "outcome_events_supersedes_idx", where: raw("(supersedes_source_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model outcome_projection_cursors {
+  source_kind           String    @id
+  after_id              String?   @db.Uuid
+  laps_completed        BigInt    @default(0)
+  last_lap_completed_at DateTime? @db.Timestamptz(6)
+  scanned_total         BigInt    @default(0)
+  projected_total       BigInt    @default(0)
+  updated_at            DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+
   @@schema("app")
 }
 

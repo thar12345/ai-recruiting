@@ -23,7 +23,12 @@ import {
   unavailableContextItemExtractor,
 } from "@provena/integrations/context-brain/openai-extraction";
 import { unavailableSourcingCompanyLookup } from "@provena/application";
-import { unavailableMarketHeadcountHistory } from "@provena/integrations/crust";
+import {
+  unavailableCrustPersonProfileRefresh,
+  unavailableRoleTalentSample,
+  unavailableMarketCompanyEnrichment,
+  unavailableMarketHeadcountHistory,
+} from "@provena/integrations/crust";
 import { unavailableMarketNewsResearch } from "@provena/integrations/market-news/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
@@ -90,6 +95,7 @@ vi.mock("@provena/config/workflows", () => ({
       autonomousSourcingRolePersonasEnabled: false,
       heyReachInboxEnabled: false,
       marketRefreshEnabled: false,
+      talentIntelligenceEnabled: false,
       heyReachControlsEnabled: false,
       heyReachDeliveryEnabled: false,
       heyReachManualReplyEnabled: false,
@@ -547,6 +553,125 @@ vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../inngest/compute-tenure-baselines", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/compute-tenure-baselines")
+    >();
+  return {
+    ...actual,
+    createComputeTenureBaselines: vi.fn(actual.createComputeTenureBaselines),
+  };
+});
+
+vi.mock("../../../inngest/project-outcome-events", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/project-outcome-events")
+    >();
+  return {
+    ...actual,
+    createProjectOutcomeEvents: vi.fn(actual.createProjectOutcomeEvents),
+  };
+});
+
+vi.mock(
+  "../../../inngest/derive-person-career-facts",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/derive-person-career-facts")
+      >();
+    return {
+      ...actual,
+      createDerivePersonCareerFacts: vi.fn(
+        actual.createDerivePersonCareerFacts,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/sweep-talent-intelligence",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/sweep-talent-intelligence")
+      >();
+    return {
+      ...actual,
+      createSweepTalentIntelligence: vi.fn(
+        actual.createSweepTalentIntelligence,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/refresh-market-company-enrichment",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/refresh-market-company-enrichment")
+      >();
+    return {
+      ...actual,
+      createRefreshMarketCompanyEnrichment: vi.fn(
+        actual.createRefreshMarketCompanyEnrichment,
+      ),
+    };
+  },
+);
+
+vi.mock("../../../inngest/refresh-person-profile", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/refresh-person-profile")
+    >();
+  return {
+    ...actual,
+    createRefreshPersonProfile: vi.fn(actual.createRefreshPersonProfile),
+  };
+});
+
+vi.mock("../../../inngest/run-role-talent-study", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/run-role-talent-study")
+    >();
+  return {
+    ...actual,
+    createRunRoleTalentStudy: vi.fn(actual.createRunRoleTalentStudy),
+  };
+});
+
+vi.mock(
+  "../../../inngest/run-market-refresh-request",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/run-market-refresh-request")
+      >();
+    return {
+      ...actual,
+      createRunMarketRefreshRequest: vi.fn(
+        actual.createRunMarketRefreshRequest,
+      ),
+    };
+  },
+);
+
+vi.mock("../../../inngest/track-market-company", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/track-market-company")
+    >();
+  return {
+    ...actual,
+    createTrackMarketCompany: vi.fn(actual.createTrackMarketCompany),
+  };
+});
+
 vi.mock(
   "../../../inngest/build-autonomous-sourcing-target-list",
   async (importOriginal) => {
@@ -706,6 +831,15 @@ import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
 import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createRefreshMarketCompanyEnrichment } from "../../../inngest/refresh-market-company-enrichment";
+import { createRefreshPersonProfile } from "../../../inngest/refresh-person-profile";
+import { createRunRoleTalentStudy } from "../../../inngest/run-role-talent-study";
+import { createComputeTenureBaselines } from "../../../inngest/compute-tenure-baselines";
+import { createDerivePersonCareerFacts } from "../../../inngest/derive-person-career-facts";
+import { createProjectOutcomeEvents } from "../../../inngest/project-outcome-events";
+import { createSweepTalentIntelligence } from "../../../inngest/sweep-talent-intelligence";
+import { createRunMarketRefreshRequest } from "../../../inngest/run-market-refresh-request";
+import { createTrackMarketCompany } from "../../../inngest/track-market-company";
 import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
@@ -744,7 +878,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 114,
+      function_count: 127,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1533,6 +1667,323 @@ describe("Inngest serve route", () => {
     expect(selected().lookup).toBe(lookup);
   });
 
+  it("builds the career facts derive run and the talent intelligence sweep from the database alone, with the talent intelligence gate off", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        talentIntelligenceEnabled: false,
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    // Each is built with the Inngest client and the database and nothing else: no gate, no provider.
+    expect(vi.mocked(createDerivePersonCareerFacts).mock.lastCall).toHaveLength(
+      2,
+    );
+    expect(vi.mocked(createSweepTalentIntelligence).mock.lastCall).toHaveLength(
+      2,
+    );
+    expect(vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1]).toBe(
+      vi.mocked(createSweepTalentIntelligence).mock.lastCall![1],
+    );
+    expect(vi.mocked(createComputeTenureBaselines).mock.lastCall).toHaveLength(
+      2,
+    );
+    expect(vi.mocked(createComputeTenureBaselines).mock.lastCall![1]).toBe(
+      vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1],
+    );
+    // The outcome record is compute only, so it too is built with the client and the database and nothing else.
+    expect(vi.mocked(createProjectOutcomeEvents).mock.lastCall).toHaveLength(2);
+    expect(vi.mocked(createProjectOutcomeEvents).mock.lastCall![1]).toBe(
+      vi.mocked(createDerivePersonCareerFacts).mock.lastCall![1],
+    );
+  });
+
+  it("selects the monthly company enrichment only with the talent intelligence gate and the Crustdata key together", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{
+        crustDataApiKey: string;
+        exaApiKey: string;
+        marketRefreshEnabled: boolean;
+        talentIntelligenceEnabled: boolean;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      available: vi.mocked(createRefreshMarketCompanyEnrichment).mock
+        .lastCall![3],
+      provider: vi.mocked(createRefreshMarketCompanyEnrichment).mock
+        .lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    // Neither the market refresh gate nor another provider's key stands in for this module's.
+    configured({
+      exaApiKey: "synthetic-exa-key",
+      marketRefreshEnabled: true,
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    configured({ talentIntelligenceEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    configured({ crustDataApiKey: "synthetic-crust-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableMarketCompanyEnrichment);
+
+    configured({
+      crustDataApiKey: "synthetic-crust-key",
+      talentIntelligenceEnabled: true,
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(true);
+    expect(selected().provider).not.toBe(unavailableMarketCompanyEnrichment);
+  });
+
+  it("selects the profile refresh only with the talent intelligence gate and the Crustdata key together", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{
+        crustDataApiKey: string;
+        exaApiKey: string;
+        talentIntelligenceEnabled: boolean;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      available: vi.mocked(createRefreshPersonProfile).mock.lastCall![3],
+      provider: vi.mocked(createRefreshPersonProfile).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableCrustPersonProfileRefresh);
+
+    configured({ exaApiKey: "synthetic-exa-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableCrustPersonProfileRefresh);
+
+    configured({ talentIntelligenceEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableCrustPersonProfileRefresh);
+
+    configured({ crustDataApiKey: "synthetic-crust-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableCrustPersonProfileRefresh);
+
+    configured({
+      crustDataApiKey: "synthetic-crust-key",
+      talentIntelligenceEnabled: true,
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(true);
+    expect(selected().provider).not.toBe(unavailableCrustPersonProfileRefresh);
+  });
+
+  it("selects the role study only with the talent intelligence gate and the Crustdata key together", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{
+        crustDataApiKey: string;
+        exaApiKey: string;
+        talentIntelligenceEnabled: boolean;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      available: vi.mocked(createRunRoleTalentStudy).mock.lastCall![3],
+      provider: vi.mocked(createRunRoleTalentStudy).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({ exaApiKey: "synthetic-exa-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({ talentIntelligenceEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({ crustDataApiKey: "synthetic-crust-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().provider).toBe(unavailableRoleTalentSample);
+
+    configured({
+      crustDataApiKey: "synthetic-crust-key",
+      talentIntelligenceEnabled: true,
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(true);
+    expect(selected().provider).not.toBe(unavailableRoleTalentSample);
+  });
+
+  it("selects company tracking only with the talent intelligence gate and the Exa key together", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const composed = () =>
+      vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+        companyLookup: lookup,
+        peopleSearch: { provider: "exa", search: vi.fn() },
+      });
+    const configured = (
+      change: Partial<{
+        exaApiKey: string;
+        marketRefreshEnabled: boolean;
+        talentIntelligenceEnabled: boolean;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      available: vi.mocked(createTrackMarketCompany).mock.lastCall![3],
+      lookup: vi.mocked(createTrackMarketCompany).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    // The market refresh's own gate does not stand in for this module's.
+    configured({ exaApiKey: "synthetic-exa-key", marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ talentIntelligenceEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ exaApiKey: "synthetic-exa-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().available).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({
+      exaApiKey: "synthetic-exa-key",
+      talentIntelligenceEnabled: true,
+    });
+    composed();
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({ available: true, lookup });
+    expect(selected().lookup).toBe(lookup);
+  });
+
+  it("hands the market refresh run each gate separately: the refresh gate with the Exa key, and the news gate with the OpenAI key", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{
+        exaApiKey: string;
+        marketRefreshEnabled: boolean;
+        openAiApiKey: string;
+      }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () =>
+      vi.mocked(createRunMarketRefreshRequest).mock.lastCall![2];
+
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({
+      newsAvailable: false,
+      refreshAvailable: false,
+    });
+
+    configured({ marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({
+      newsAvailable: false,
+      refreshAvailable: false,
+    });
+
+    configured({ exaApiKey: "synthetic-exa-key", marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({
+      newsAvailable: false,
+      refreshAvailable: true,
+    });
+
+    configured({
+      exaApiKey: "synthetic-exa-key",
+      marketRefreshEnabled: true,
+      openAiApiKey: "synthetic-openai-key",
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({ newsAvailable: true, refreshAvailable: true });
+  });
+
   it("selects the market news research only with the exact gate and the OpenAI key together", async () => {
     const get = () =>
       GET(
@@ -2066,6 +2517,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
+        ["provena-workflows-compute-tenure-baselines-v1", 1],
         ["provena-workflows-confirm-autonomous-sourcing-target-company-v1", 1],
         [
           "provena-workflows-confirm-autonomous-sourcing-target-company-v1-failure",
@@ -2073,6 +2525,7 @@ describe("Inngest serve route", () => {
         ],
         ["provena-workflows-connect-client-mailboxes-v1", 1],
         ["provena-workflows-deliver-linkedin-actions-v1", 1],
+        ["provena-workflows-derive-person-career-facts-v1", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
@@ -2124,11 +2577,13 @@ describe("Inngest serve route", () => {
         ["provena-workflows-process-linkedin-controls-v1", 1],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
+        ["provena-workflows-project-outcome-events-v1", 1],
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-provision-slack-channel-v1", 1],
         ["provena-workflows-provision-slack-channel-v1-failure", 1],
         ["provena-workflows-raise-pending-client-chases-v1", 1],
         ["provena-workflows-raise-unbooked-candidate-tasks-v1", 1],
+        ["provena-workflows-rank-role-target-companies-v1", 1],
         ["provena-workflows-reconcile-calcom-bookings-v1", 1],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
@@ -2137,8 +2592,11 @@ describe("Inngest serve route", () => {
         ["provena-workflows-redact-context-items-v1", 1],
         ["provena-workflows-redact-filtered-profile-snapshots-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
+        ["provena-workflows-refresh-market-company-enrichment-v1", 1],
         ["provena-workflows-refresh-market-company-v1", 1],
         ["provena-workflows-refresh-market-company-v1-failure", 1],
+        ["provena-workflows-refresh-person-profile-v1", 2],
+        ["provena-workflows-refresh-talent-pool-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
         ["provena-workflows-replay-autonomous-sourcing-fit-judgement-v1", 1],
@@ -2165,6 +2623,9 @@ describe("Inngest serve route", () => {
           "provena-workflows-run-autonomous-sourcing-persona-cycle-v1-failure",
           1,
         ],
+        ["provena-workflows-run-market-refresh-request-v1", 1],
+        ["provena-workflows-run-market-refresh-request-v1-failure", 1],
+        ["provena-workflows-run-role-talent-study-v1", 2],
         ["provena-workflows-send-linkedin-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
@@ -2172,7 +2633,10 @@ describe("Inngest serve route", () => {
         ["provena-workflows-stop-enrollment-v1", 2],
         ["provena-workflows-sweep-context-requests-v1", 1],
         ["provena-workflows-sweep-linkedin-replies-v1", 1],
+        ["provena-workflows-sweep-talent-intelligence-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],
+        ["provena-workflows-track-market-company-v1", 1],
+        ["provena-workflows-track-market-company-v1-failure", 1],
         ["provena-workflows-update-autonomous-sourcing-learnings-v1", 1],
         [
           "provena-workflows-update-autonomous-sourcing-learnings-v1-failure",
@@ -2235,6 +2699,10 @@ describe("Inngest serve route", () => {
         [
           "provena-workflows-enrich-publication-v1",
           [{ event: "provena/publication.enrich.requested.v1" }],
+        ],
+        [
+          "provena-workflows-refresh-market-company-enrichment-v1",
+          [{ cron: "CRON_TZ=UTC 47 1 * * *" }],
         ],
       ]);
       for (const name of [

@@ -15,8 +15,8 @@
  */
 
 import {
-  marketSignalKinds,
-  type MarketSignalKind,
+  marketSignalSearchKinds,
+  type MarketSignalSearchKind,
 } from "../market-signals/signal-kinds.ts";
 import { autonomousSourcingReviewDwellMaxMs } from "./review-reason.ts";
 
@@ -44,18 +44,17 @@ export type AutonomousSourcingReviewMetricsSplit =
   (typeof autonomousSourcingReviewMetricsSplits)[number];
 
 /**
- * The market signal rows of a figure: one for each kind a search's company had live
- * when it was dispatched, `none` for a company that was scored with nothing live and
- * `untracked` for one that was not tracked, was never scored or had a stale score.
- * A search with several kinds is counted in each, so the rows overlap.
+ * The market signal rows of a figure: one for each company-wide kind a search's company
+ * had live when it was dispatched, `none` for a company that was scored with nothing
+ * live (or with only a team signal) and `untracked` for one that was not tracked, was
+ * never scored or had a stale score. A kind that always names a team is never recorded
+ * on a search, so it has no row. A search with several kinds is counted in each, so the
+ * rows overlap.
  */
-export const autonomousSourcingSignalBuckets = [
-  ...marketSignalKinds,
-  "none",
-  "untracked",
-] as const;
 export type AutonomousSourcingSignalBucket =
-  MarketSignalKind | "none" | "untracked";
+  MarketSignalSearchKind | "none" | "untracked";
+export const autonomousSourcingSignalBuckets: readonly AutonomousSourcingSignalBucket[] =
+  Object.freeze([...marketSignalSearchKinds, "none", "untracked"]);
 
 /** The days of a window, or null for all of them. */
 export function autonomousSourcingReviewMetricsWindowDays(

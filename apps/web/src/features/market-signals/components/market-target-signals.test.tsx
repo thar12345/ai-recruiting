@@ -22,6 +22,7 @@ const summary: MarketSignalSummaryView = {
   scoredOn: "2026-11-23",
   signals: [
     {
+      functionKey: null,
       kind: "layoffs",
       occurredOn: "2026-11-13",
       signalId: "00000000-0000-4000-8000-000000000101",

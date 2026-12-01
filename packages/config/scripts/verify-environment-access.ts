@@ -358,6 +358,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
   ["scripts/local/ai-prompts.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/market-news-check.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/autonomous-sourcing-trial.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-status.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
@@ -486,6 +487,18 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/local/verify-company-creation-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-talent-intelligence-spend-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-talent-intelligence-outcome-events-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-talent-pool-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
   [
@@ -697,6 +710,14 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["packages/domain/src/context-brain.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
+  [
+    "packages/domain/src/talent-intelligence/role-brief.ts",
+    new Set(["crypto"]),
+  ],
+  [
+    "packages/domain/src/talent-intelligence/target-ranking.ts",
+    new Set(["crypto"]),
+  ],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
   ["packages/config/src/internal/web-public-env.ts", new Set(["atob"])],
 ]);

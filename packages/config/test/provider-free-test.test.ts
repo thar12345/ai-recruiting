@@ -47,6 +47,7 @@ describe("provider-free test environment", () => {
       CRUSTDATA_API_KEY: "",
       EXA_API_KEY: "",
       MARKET_REFRESH_ENABLED: "",
+      TALENT_INTELLIGENCE_ENABLED: "",
       MCP_CONNECT_ENABLED: "",
       OPENAI_API_KEY: "",
       SLACK_CLIENT_APPROVAL_ENABLED: "",
@@ -80,6 +81,7 @@ describe("provider-free test environment", () => {
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       EXA_API_KEY: "synthetic-exa-key",
       MARKET_REFRESH_ENABLED: "1",
+      TALENT_INTELLIGENCE_ENABLED: "1",
       MCP_CONNECT_ENABLED: "1",
       MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
       MCP_OAUTH_REDIRECT_ALLOWLIST:
@@ -133,6 +135,7 @@ describe("provider-free test environment", () => {
     expect(parsed.triageClassifierEnabled).toBe(false);
     expect(parsed.triageReplySendEnabled).toBe(false);
     expect(parsed.marketRefreshEnabled).toBe(false);
+    expect(parsed.talentIntelligenceEnabled).toBe(false);
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
     expect(parsed.slackSearchRequestChannelId).toBeUndefined();

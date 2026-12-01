@@ -7,7 +7,7 @@ import type {
 import {
   autonomousSourcingPolicySettingKeys,
   checkAutonomousSourcingPolicySettings,
-  parseMarketSignalRules,
+  parseMarketSignalRulesDocument,
 } from "@provena/domain";
 
 import {
@@ -103,7 +103,7 @@ function readSettings(value: unknown): {
   for (const key of autonomousSourcingPolicySettingKeys) {
     const entry = record[key];
     if (key === rulesKey) {
-      rules = parseMarketSignalRules(entry);
+      rules = parseMarketSignalRulesDocument(entry);
     } else if (typeof entry === "number") {
       settings[key] = readInteger(entry, 0);
     } else if (typeof entry === "boolean") {

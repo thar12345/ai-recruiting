@@ -1,7 +1,7 @@
 import type { AutonomousSourcingCurrentPolicy } from "@provena/application";
 import {
   autonomousSourcingPolicyDefaults,
-  defaultMarketSignalRules,
+  defaultMarketSignalRulesDocument,
 } from "@provena/domain";
 
 /** The time zone of the sending policy in the fixtures: the one the approval weeks are counted in. */
@@ -31,9 +31,9 @@ export function currentPolicyFixture(
   return Object.freeze({
     changedAt: new Date("2026-11-24T23:59:59.000Z"),
     marketSignalRules: Object.freeze({
-      ...defaultMarketSignalRules,
+      ...defaultMarketSignalRulesDocument,
       fadeMonths: Object.freeze({
-        ...defaultMarketSignalRules.fadeMonths,
+        ...defaultMarketSignalRulesDocument.fadeMonths,
         layoffs: 18,
       }),
       weights: Object.freeze({ high: 90, low: 11, medium: 55 }),
@@ -62,7 +62,7 @@ export function currentPolicyFixture(
 export function seedPolicyFixture(): AutonomousSourcingCurrentPolicy {
   return Object.freeze({
     changedAt: new Date("2026-11-19T16:56:36.000Z"),
-    marketSignalRules: defaultMarketSignalRules,
+    marketSignalRules: defaultMarketSignalRulesDocument,
     origin: "migration",
     policyVersionId: "a5000000-0000-4000-8000-000000000001",
     reason: null,

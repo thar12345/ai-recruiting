@@ -17,6 +17,8 @@ export type MarketScoredSignal = Readonly<{
   kind: MarketSignalKind;
   strength: MarketSignalStrength;
   occurredOn: string;
+  /** The team a signal is about, or null for a company-wide signal. */
+  functionKey: string | null;
 }>;
 
 /**
@@ -53,15 +55,52 @@ export function marketSignalWeight(
   return Math.max(1, roundHalfUpDivide(base * factorBp, 10_000));
 }
 
-/** The sum of the weights of the signals that are live, capped. */
+/**
+ * Whether a signal counts for a role on one team: every company-wide signal, and a team signal only
+ * when it names the team asked for. No team, and the catch-all `other`, mean company-wide signals
+ * only, because a team signal says nothing about a role whose team is unknown.
+ */
+export function marketSignalCountsForFunction(
+  signal: Pick<MarketScoredSignal, "functionKey">,
+  functionKey: string | null,
+): boolean {
+  if (signal.functionKey === null) return true;
+  return (
+    functionKey !== null &&
+    functionKey !== "other" &&
+    signal.functionKey === functionKey
+  );
+}
+
+/**
+ * The sum of the weights of the live signals that count for a role on one team, capped: the
+ * company-wide signals and the signals that name `functionKey`. With no team it is the company
+ * score.
+ */
+export function marketOpennessScoreForFunction(
+  liveSignals: readonly MarketScoredSignal[],
+  rules: MarketSignalRules,
+  asOf: string,
+  functionKey: string | null,
+): number {
+  let score = 0;
+  for (const signal of liveSignals) {
+    if (!marketSignalCountsForFunction(signal, functionKey)) continue;
+    score += marketSignalWeight(signal, rules, asOf);
+  }
+  return Math.min(score, marketOpennessScoreCap);
+}
+
+/**
+ * The sum of the weights of the company-wide signals that are live, capped. A team signal does not
+ * change the company score: the score orders companies for every role, and a sales team's signal
+ * says nothing about an engineering role. Openness for a role on that team counts that team's
+ * signals too, through the same function.
+ */
 export function marketOpennessScore(
   liveSignals: readonly MarketScoredSignal[],
   rules: MarketSignalRules,
   asOf: string,
 ): number {
-  let score = 0;
-  for (const signal of liveSignals) {
-    score += marketSignalWeight(signal, rules, asOf);
-  }
-  return Math.min(score, marketOpennessScoreCap);
+  return marketOpennessScoreForFunction(liveSignals, rules, asOf, null);
 }

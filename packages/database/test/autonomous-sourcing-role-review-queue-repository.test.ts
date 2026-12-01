@@ -141,6 +141,7 @@ const thinWillingness = (resultId: string) => ({
 });
 
 const marketSignal = (n: number) => ({
+  functionKey: null,
   kind: "layoffs",
   occurredOn: `2026-11-${String(21 - n).padStart(2, "0")}`,
   origin: "news_research",
