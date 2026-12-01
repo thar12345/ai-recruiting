@@ -65,7 +65,9 @@ function isEngineFile(relativePath: string): boolean {
   }
   if (
     relativePath.startsWith("packages/domain/src/") ||
-    relativePath.startsWith("packages/integrations/src/")
+    relativePath.startsWith("packages/integrations/src/") ||
+    relativePath.startsWith("packages/application/src/autonomous-sourcing/") ||
+    relativePath.startsWith("packages/database/src/autonomous-sourcing/")
   ) {
     return true;
   }
@@ -425,6 +427,18 @@ describe("autonomous sourcing policy literals", () => {
     assert.equal(
       isEngineFile("packages/database/src/sending-repository.ts"),
       false,
+    );
+    assert.equal(
+      isEngineFile(
+        "packages/application/src/autonomous-sourcing/persona-mode.ts",
+      ),
+      true,
+    );
+    assert.equal(
+      isEngineFile(
+        "packages/database/src/autonomous-sourcing/persona-mode-repository.ts",
+      ),
+      true,
     );
     assert.equal(
       isEngineFile("apps/workflows/src/inngest/advance-autonomous-sourcing.ts"),

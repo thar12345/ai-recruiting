@@ -32,6 +32,18 @@ import {
   unavailableAutonomousSourcingLearningAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
 import {
+  createOpenAIAutonomousSourcingRolePersonaWriter,
+  unavailableAutonomousSourcingRolePersonaWriter,
+} from "@provena/integrations/autonomous-sourcing/openai-role-persona-writer";
+import {
+  createOpenAIAutonomousSourcingFitJudge,
+  unavailableAutonomousSourcingFitJudge,
+} from "@provena/integrations/autonomous-sourcing/openai-fit-judge";
+import {
+  createOpenAIAutonomousSourcingMoveReader,
+  unavailableAutonomousSourcingMoveReader,
+} from "@provena/integrations/autonomous-sourcing/openai-move-reader";
+import {
   createOpenAIAutonomousSourcingProfileJudge,
   unavailableAutonomousSourcingProfileJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
@@ -67,6 +79,7 @@ vi.mock("@provena/config/workflows", () => ({
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
+      autonomousSourcingRolePersonasEnabled: false,
       heyReachInboxEnabled: false,
       marketRefreshEnabled: false,
       heyReachControlsEnabled: false,
@@ -142,6 +155,40 @@ vi.mock("@provena/database", () => ({
     completeAutonomousSourcingLearningRun: vi.fn(),
     failAutonomousSourcingLearningRun: vi.fn(),
     deadLetterAutonomousSourcingLearningRun: vi.fn(),
+    requestAutonomousSourcingPersonaWriting: vi.fn(),
+    claimAutonomousSourcingPersonaWriting: vi.fn(),
+    beginAutonomousSourcingPersonaWritingAttempt: vi.fn(),
+    recordAutonomousSourcingPersonaWritingAttempt: vi.fn(),
+    completeAutonomousSourcingPersonaWriting: vi.fn(),
+    failAutonomousSourcingPersonaWriting: vi.fn(),
+    deadLetterAutonomousSourcingPersonaWriting: vi.fn(),
+    applyAutonomousSourcingRolePersonaUpkeep: vi.fn(),
+    loadAutonomousSourcingPersonaRunFeedback: vi.fn(),
+    loadAutonomousSourcingRolePersonaStats: vi.fn(),
+    loadAutonomousSourcingPersonaSearchPlanInputs: vi.fn(),
+    saveAutonomousSourcingPersonaSearchPlan: vi.fn(),
+    claimAutonomousSourcingPersonaSearch: vi.fn(),
+    markAutonomousSourcingPersonaSearchDispatched: vi.fn(),
+    persistAutonomousSourcingPersonaResults: vi.fn(),
+    settleAutonomousSourcingPersonaSearch: vi.fn(),
+    openAutonomousSourcingPersonaCycle: vi.fn(),
+    claimAutonomousSourcingPersonaCycle: vi.fn(),
+    claimAutonomousSourcingPersonaCycleStageLookups: vi.fn(),
+    moveAutonomousSourcingPersonaCycleStage: vi.fn(),
+    finalizeAutonomousSourcingPersonaCycle: vi.fn(),
+    deadLetterAutonomousSourcingPersonaCycle: vi.fn(),
+    loadAutonomousSourcingPersonaCycleWriter: vi.fn(),
+    loadAutonomousSourcingCyclePanel: vi.fn(),
+    listAutonomousSourcingRolesToEnrol: vi.fn(),
+    listAutonomousSourcingPersonaRolesToAdvance: vi.fn(),
+    advanceAutonomousSourcingPersonaRole: vi.fn(),
+    openNextAutonomousSourcingPersonaCycle: vi.fn(),
+    enrolAutonomousSourcingRole: vi.fn(),
+    listAutonomousSourcingRoleStartsToOpen: vi.fn(),
+    recordAutonomousSourcingRoleStartAttempt: vi.fn(),
+    loadAutonomousSourcingBriefInputs: vi.fn(),
+    saveAutonomousSourcingBriefSnapshot: vi.fn(),
+    readAutonomousSourcingBriefSnapshot: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),
@@ -246,6 +293,16 @@ vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
   unavailableSourcingChatAgent: { respond: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/autonomous-sourcing/openai-fit-judge", () => ({
+  createOpenAIAutonomousSourcingFitJudge: vi.fn(() => ({ judge: vi.fn() })),
+  unavailableAutonomousSourcingFitJudge: { judge: vi.fn() },
+}));
+
+vi.mock("@provena/integrations/autonomous-sourcing/openai-move-reader", () => ({
+  createOpenAIAutonomousSourcingMoveReader: vi.fn(() => ({ read: vi.fn() })),
+  unavailableAutonomousSourcingMoveReader: { read: vi.fn() },
+}));
+
 vi.mock(
   "@provena/integrations/autonomous-sourcing/openai-profile-judge",
   () => ({
@@ -283,6 +340,18 @@ vi.mock(
       draftLearnings: vi.fn(),
     })),
     unavailableAutonomousSourcingLearningAgent: { draftLearnings: vi.fn() },
+  }),
+);
+
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-role-persona-writer",
+  () => ({
+    createOpenAIAutonomousSourcingRolePersonaWriter: vi.fn(() => ({
+      writeRolePersonas: vi.fn(),
+    })),
+    unavailableAutonomousSourcingRolePersonaWriter: {
+      writeRolePersonas: vi.fn(),
+    },
   }),
 );
 
@@ -487,6 +556,70 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/enrol-autonomous-sourcing-roles",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/enrol-autonomous-sourcing-roles")
+      >();
+    return {
+      ...actual,
+      createEnrolAutonomousSourcingRoles: vi.fn(
+        actual.createEnrolAutonomousSourcingRoles,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/advance-autonomous-sourcing-personas",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/advance-autonomous-sourcing-personas")
+      >();
+    return {
+      ...actual,
+      createAdvanceAutonomousSourcingPersonas: vi.fn(
+        actual.createAdvanceAutonomousSourcingPersonas,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/run-autonomous-sourcing-persona-cycle",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/run-autonomous-sourcing-persona-cycle")
+      >();
+    return {
+      ...actual,
+      createRunAutonomousSourcingPersonaCycle: vi.fn(
+        actual.createRunAutonomousSourcingPersonaCycle,
+      ),
+    };
+  },
+);
+
+vi.mock(
+  "../../../inngest/write-autonomous-sourcing-personas",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/write-autonomous-sourcing-personas")
+      >();
+    return {
+      ...actual,
+      createWriteAutonomousSourcingPersonas: vi.fn(
+        actual.createWriteAutonomousSourcingPersonas,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/confirm-autonomous-sourcing-target-company",
   async (importOriginal) => {
     const actual =
@@ -537,6 +670,11 @@ import { createResearchMarketNews } from "../../../inngest/research-market-news"
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createReplayAutonomousSourcingJudgement } from "../../../inngest/replay-autonomous-sourcing-judgement";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
+import { createEnrolAutonomousSourcingRoles } from "../../../inngest/enrol-autonomous-sourcing-roles";
+import { createAdvanceAutonomousSourcingPersonas } from "../../../inngest/advance-autonomous-sourcing-personas";
+import { createRunAutonomousSourcingPersonaCycle } from "../../../inngest/run-autonomous-sourcing-persona-cycle";
+import { createWriteAutonomousSourcingPersonas } from "../../../inngest/write-autonomous-sourcing-personas";
+import { noAutonomousSourcingPersonaSearchHints } from "@provena/application";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
@@ -564,7 +702,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 100,
+      function_count: 109,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -995,6 +1133,71 @@ describe("Inngest serve route", () => {
     ).not.toBe(unavailableAutonomousSourcingProfileJudge);
   });
 
+  it("gives the persona round the fit judge only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingFitJudge).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![6],
+    ).toBe(unavailableAutonomousSourcingFitJudge);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingFitJudge).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![6],
+    ).not.toBe(unavailableAutonomousSourcingFitJudge);
+  });
+
+  it("gives the persona round the willingness reader only with the shared key, and the database as its signal source", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingMoveReader).not.toHaveBeenCalled();
+    const keylessCall = vi.mocked(createRunAutonomousSourcingPersonaCycle).mock
+      .lastCall!;
+    expect(keylessCall[7]).toBe(unavailableAutonomousSourcingMoveReader);
+    expect(keylessCall[8]).toBe(keylessCall[1]);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingMoveReader).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![7],
+    ).not.toBe(unavailableAutonomousSourcingMoveReader);
+  });
+
   it("gives the autonomous sourcing cycle a growth read that fails closed without the Crustdata key", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -1405,6 +1608,185 @@ describe("Inngest serve route", () => {
     ).not.toBe(unavailableAutonomousSourcingLearningAgent);
   });
 
+  it("gives the persona writer the writer adapter only with the shared key, the gate as configured and the doors it calls", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(
+      createOpenAIAutonomousSourcingRolePersonaWriter,
+    ).not.toHaveBeenCalled();
+    const [, keylessDatabase, keylessAgent, keylessHints, keylessGate] =
+      vi.mocked(createWriteAutonomousSourcingPersonas).mock.lastCall!;
+    expect(keylessAgent).toBe(unavailableAutonomousSourcingRolePersonaWriter);
+    expect(keylessHints).toBe(noAutonomousSourcingPersonaSearchHints);
+    expect(keylessGate).toBe(false);
+    expect(keylessDatabase).toEqual(
+      expect.objectContaining({
+        beginAutonomousSourcingPersonaWritingAttempt: expect.anything(),
+        claimAutonomousSourcingPersonaWriting: expect.anything(),
+        completeAutonomousSourcingPersonaWriting: expect.anything(),
+        deadLetterAutonomousSourcingPersonaWriting: expect.anything(),
+        failAutonomousSourcingPersonaWriting: expect.anything(),
+        recordAutonomousSourcingPersonaWritingAttempt: expect.anything(),
+        requestAutonomousSourcingPersonaWriting: expect.anything(),
+      }),
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        autonomousSourcingRolePersonasEnabled: true,
+        openAiApiKey: sharedKey,
+      }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(
+      createOpenAIAutonomousSourcingRolePersonaWriter,
+    ).toHaveBeenCalledWith(sharedKey);
+    const [, , keyedAgent, , keyedGate] = vi.mocked(
+      createWriteAutonomousSourcingPersonas,
+    ).mock.lastCall!;
+    expect(keyedAgent).not.toBe(unavailableAutonomousSourcingRolePersonaWriter);
+    expect(keyedGate).toBe(true);
+  });
+
+  it("gives the persona round the gate as configured and the doors it calls", async () => {
+    const off = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(off.status).toBe(200);
+    const [, offDatabase, , , , offGate] = vi.mocked(
+      createRunAutonomousSourcingPersonaCycle,
+    ).mock.lastCall!;
+    expect(offGate).toBe(false);
+    expect(offDatabase).toEqual(
+      expect.objectContaining({
+        claimAutonomousSourcingPersonaCycle: expect.anything(),
+        claimAutonomousSourcingPersonaCycleStageLookups: expect.anything(),
+        deadLetterAutonomousSourcingPersonaCycle: expect.anything(),
+        finalizeAutonomousSourcingPersonaCycle: expect.anything(),
+        loadAutonomousSourcingPersonaCycleWriter: expect.anything(),
+        moveAutonomousSourcingPersonaCycleStage: expect.anything(),
+        applyAutonomousSourcingRolePersonaUpkeep: expect.anything(),
+        saveAutonomousSourcingPersonaSearchPlan: expect.anything(),
+        claimAutonomousSourcingPersonaSearch: expect.anything(),
+      }),
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        autonomousSourcingRolePersonasEnabled: true,
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(
+      vi.mocked(createRunAutonomousSourcingPersonaCycle).mock.lastCall![5],
+    ).toBe(true);
+  });
+
+  it("gives the automatic start the gate as configured and the doors it calls", async () => {
+    const off = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(off.status).toBe(200);
+    const [, offDatabase, offGate] = vi.mocked(
+      createEnrolAutonomousSourcingRoles,
+    ).mock.lastCall!;
+    expect(offGate).toBe(false);
+    expect(offDatabase).toEqual(
+      expect.objectContaining({
+        enrolAutonomousSourcingRole: expect.anything(),
+        listAutonomousSourcingRoleStartsToOpen: expect.anything(),
+        listAutonomousSourcingRolesToEnrol: expect.anything(),
+        loadAutonomousSourcingBriefInputs: expect.anything(),
+        openAutonomousSourcingPersonaCycle: expect.anything(),
+        recordAutonomousSourcingRoleStartAttempt: expect.anything(),
+        saveAutonomousSourcingBriefSnapshot: expect.anything(),
+      }),
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        autonomousSourcingRolePersonasEnabled: true,
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(
+      vi.mocked(createEnrolAutonomousSourcingRoles).mock.lastCall![2],
+    ).toBe(true);
+  });
+
+  it("gives the persona sweep the gate as configured and the doors it calls", async () => {
+    const off = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(off.status).toBe(200);
+    const [, offDatabase, offGate] = vi.mocked(
+      createAdvanceAutonomousSourcingPersonas,
+    ).mock.lastCall!;
+    expect(offGate).toBe(false);
+    expect(offDatabase).toEqual(
+      expect.objectContaining({
+        advanceAutonomousSourcingPersonaRole: expect.anything(),
+        listAutonomousSourcingPersonaRolesToAdvance: expect.anything(),
+        loadAutonomousSourcingBriefInputs: expect.anything(),
+        openNextAutonomousSourcingPersonaCycle: expect.anything(),
+        saveAutonomousSourcingBriefSnapshot: expect.anything(),
+      }),
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        autonomousSourcingRolePersonasEnabled: true,
+      }),
+    );
+    const on = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(on.status).toBe(200);
+    expect(
+      vi.mocked(createAdvanceAutonomousSourcingPersonas).mock.lastCall![2],
+    ).toBe(true);
+  });
+
   it("gives the judge replay the learning agent only with the shared key, and the learning doors it calls", async () => {
     const keyless = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -1554,6 +1936,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
         ["provena-workflows-admit-linkedin-candidates-v1", 2],
+        ["provena-workflows-advance-autonomous-sourcing-personas-v1", 2],
         ["provena-workflows-advance-autonomous-sourcing-v1", 1],
         ["provena-workflows-backfill-market-headcount-v1", 2],
         ["provena-workflows-backfill-market-headcount-v1-failure", 1],
@@ -1584,6 +1967,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
+        ["provena-workflows-enrol-autonomous-sourcing-roles-v1", 1],
         ["provena-workflows-evaluate-sourcing-run-v1", 1],
         ["provena-workflows-evaluate-sourcing-run-v1-failure", 1],
         ["provena-workflows-execute-provider-command-v1", 1],
@@ -1611,6 +1995,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-notify-calcom-booking-v1", 2],
         ["provena-workflows-notify-interested-reply-v1", 2],
         ["provena-workflows-notify-interested-reply-v1-failure", 1],
+        ["provena-workflows-notify-landing-search-request-v1", 2],
         ["provena-workflows-observe-linkedin-delivery-v1", 1],
         ["provena-workflows-poll-linkedin-inbox-v1", 1],
         ["provena-workflows-post-submission-card-v1", 2],
@@ -1635,6 +2020,11 @@ describe("Inngest serve route", () => {
         ["provena-workflows-refresh-market-company-v1-failure", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
+        ["provena-workflows-replay-autonomous-sourcing-fit-judgement-v1", 1],
+        [
+          "provena-workflows-replay-autonomous-sourcing-fit-judgement-v1-failure",
+          1,
+        ],
         ["provena-workflows-replay-autonomous-sourcing-judgement-v1", 1],
         [
           "provena-workflows-replay-autonomous-sourcing-judgement-v1-failure",
@@ -1649,6 +2039,11 @@ describe("Inngest serve route", () => {
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1-failure", 1],
+        ["provena-workflows-run-autonomous-sourcing-persona-cycle-v1", 1],
+        [
+          "provena-workflows-run-autonomous-sourcing-persona-cycle-v1-failure",
+          1,
+        ],
         ["provena-workflows-send-linkedin-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
@@ -1663,6 +2058,8 @@ describe("Inngest serve route", () => {
           1,
         ],
         ["provena-workflows-update-submission-card-v1", 1],
+        ["provena-workflows-write-autonomous-sourcing-personas-v1", 1],
+        ["provena-workflows-write-autonomous-sourcing-personas-v1-failure", 1],
       ]);
     } finally {
       vi.unstubAllGlobals();

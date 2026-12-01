@@ -312,6 +312,26 @@ describe("MCP client metadata fetch", () => {
     expect(close).toHaveBeenCalled();
   });
 
+  it("gives up after five seconds when the DNS lookup never answers", async () => {
+    vi.useFakeTimers();
+    const { fetcher, resolver, transport } = setup({});
+    resolver.lookup.mockImplementation(() => new Promise(() => undefined));
+    const pending = fetcher.fetch(documentUrl);
+    await vi.advanceTimersByTimeAsync(4_999);
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    await expect(pending).resolves.toStrictEqual({
+      ok: false,
+      reason: "timeout",
+    });
+    expect(transport.request).not.toHaveBeenCalled();
+  });
+
   it("times out a connection that never opens", async () => {
     vi.useFakeTimers();
     const { fetcher } = setup(

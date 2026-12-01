@@ -35,9 +35,11 @@ const actor = { actorAuthUserId: ids.user, actorMemberId: ids.member };
 const settingsJson = { ...autonomousSourcingPolicyDefaults };
 const integerSettings = Object.fromEntries(
   Object.entries(autonomousSourcingPolicyDefaults).filter(
-    ([key]) => key !== "market_signal_rules_json",
+    ([, value]) => typeof value === "number",
   ),
 );
+const switchSettings = { move_read_enabled: true };
+const dateSettings = { autostart_roles_created_from: null };
 const seedJson = {
   changedAt: "2026-11-19T16:56:36.123456+00:00",
   origin: "migration",
@@ -90,6 +92,8 @@ describe("autonomous sourcing policy", () => {
         policyVersionId: ids.policy,
         reason: null,
         settings: integerSettings,
+        switchSettings,
+        dateSettings,
         versionNumber: 1,
       },
     });
@@ -110,6 +114,8 @@ describe("autonomous sourcing policy", () => {
         policyVersionId: "c0000000-0000-4000-8000-000000000002",
         reason: "Raise the cycle cap for the pilot Roles",
         settings: { ...integerSettings, cycle_cap_micro_usd: 80_000_000 },
+        switchSettings,
+        dateSettings,
         versionNumber: 2,
       },
     });
@@ -241,6 +247,46 @@ describe("autonomous sourcing policy", () => {
     ]).port.loadAutonomousSourcingPolicy(actor);
 
     expect(result).toMatchObject({ policy: { settings: overrides } });
+  });
+
+  it("reads a switch and a date an operator changed beside the whole numbers", async () => {
+    const result = await repository([
+      loaded({
+        ...operatorJson,
+        settings: {
+          ...operatorJson.settings,
+          autostart_roles_created_from: "2028-02-29",
+          move_read_enabled: false,
+        },
+      }),
+    ]).port.loadAutonomousSourcingPolicy(actor);
+
+    expect(result).toMatchObject({
+      policy: {
+        dateSettings: { autostart_roles_created_from: "2028-02-29" },
+        settings: { ...integerSettings, cycle_cap_micro_usd: 80_000_000 },
+        switchSettings: { move_read_enabled: false },
+      },
+    });
+  });
+
+  it("refuses a switch that is not a boolean and a date that is not a day", async () => {
+    for (const overrides of [
+      { move_read_enabled: 1 },
+      { move_read_enabled: "true" },
+      { move_read_enabled: null },
+      { autostart_roles_created_from: "2026-02-30" },
+      { autostart_roles_created_from: "2026-1-01" },
+      { autostart_roles_created_from: 20261201 },
+      { autostart_roles_created_from: true },
+    ]) {
+      await refused([
+        loaded({
+          ...operatorJson,
+          settings: { ...operatorJson.settings, ...overrides },
+        }),
+      ]);
+    }
   });
 
   it("refuses a rules document the engine's own reader refuses", async () => {

@@ -140,7 +140,9 @@ derivation that is not consistent. Closed outcomes: `applied`, `stale`, `policy_
 The score and the signals feed the target list. `private.autonomous_sourcing_target_order` orders the market group by the
 score when it is at most two days old, and a company the apply door counted a `high` signal for as gained is stamped so
 the order puts it first on each Role that listed it earlier. A search keeps the kinds of the live signals when it is
-dispatched. A rule and the judge never read them. See [market-signals.md](market-signals.md).
+dispatched. The willingness read's signals door reads the score and the live signals of a person's current employer, once
+the score is at most two days old. A rule and the fit judge never read them. See [market-signals.md](market-signals.md)
+and [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
 
 ## Locks
 

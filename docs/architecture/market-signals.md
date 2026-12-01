@@ -137,6 +137,10 @@ in TypeScript calls them, and no provider is called.
   is missing or stale, and an empty array when it is scored with nothing live. No persona, request or judge input
   reads it. The judge's begin doors name no market table, and the repository reader accepts exactly the keys of a
   row, so the judge never receives a signal or a score.
+- **Willingness read.** `private.read_autonomous_sourcing_move_signals` reads one employer's headcount points, funding
+  round, signals and openness score without a lock and returns figures and dates only. It reads the employer the
+  person's profile names, and answers `untracked` for a company with no market row. See
+  [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
 - **Gate.** `private.autonomous_sourcing_cycle_blocker` and `private.autonomous_sourcing_targets_exhausted` count a
   candidate as something to plan, so a Role whose only options are market companies is neither refused nor paused. A
   candidate exists only while the group has room, so with no room the Role is refused `no_target_companies` and the

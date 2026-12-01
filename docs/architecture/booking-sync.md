@@ -70,13 +70,17 @@ outside any transaction, and settles through
 `private.settle_calcom_connection_work`, fenced on the claim token.
 
 - Setup validates the API key or exchanges the OAuth code, reads the profile,
-  deletes any webhook at Provena's URL for that connection, and creates one with
-  a fresh Provena-generated secret for `BOOKING_CREATED`, `BOOKING_RESCHEDULED`
+  and creates a webhook with a fresh Provena-generated secret for `BOOKING_CREATED`, `BOOKING_RESCHEDULED`
   and `BOOKING_CANCELLED`. The URL is
-  `WORKFLOWS_ORIGIN/api/webhooks/calcom/<public_id>`.
+  `WORKFLOWS_ORIGIN/api/webhooks/calcom/<public_id>`. An API-key setup first
+  deletes any webhook already at that URL. OAuth setup cannot list webhooks:
+  Provena's OAuth client is registered for `BOOKING_READ`, `PROFILE_READ` and
+  `WEBHOOK_WRITE` only, and a spent code is never retried.
 - A Member disconnect (Company page) or the hiring manager's disconnect (their
   link, while valid) marks the connection `disconnected` at once and queues a
-  teardown that deletes the webhook and then clears every secret. After five
+  teardown that deletes the webhook and then clears every secret. An API-key
+  teardown deletes every webhook at Provena's URL; an OAuth teardown deletes
+  the stored webhook id. After five
   failed attempts the secrets are cleared anyway.
 - The real adapter (`packages/integrations/src/calcom/`, subpath
   `./calcom/execution`) is built only in hosted environments with the key and the

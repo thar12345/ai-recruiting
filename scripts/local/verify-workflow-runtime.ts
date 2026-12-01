@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 100;
+export const workflowRuntimeFunctionCount = 109;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -74,6 +74,10 @@ const sourcingChatIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const sourcingRunIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-run-integration.ts";
+const autonomousSourcingPersonaCycleIntegrationModule =
+  "./apps/workflows/testkit/verify-autonomous-sourcing-persona-cycle-integration.ts";
+const autonomousSourcingAutoStartIntegrationModule =
+  "./apps/workflows/testkit/verify-autonomous-sourcing-auto-start-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
@@ -91,6 +95,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
     ["admit-linkedin-candidates-v1", 2],
+    ["advance-autonomous-sourcing-personas-v1", 2],
     ["advance-autonomous-sourcing-v1", 1],
     ["backfill-market-headcount-v1", 2],
     ["backfill-market-headcount-v1-failure", 1],
@@ -115,6 +120,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
+    ["enrol-autonomous-sourcing-roles-v1", 1],
     ["evaluate-sourcing-run-v1", 1],
     ["evaluate-sourcing-run-v1-failure", 1],
     ["execute-provider-command-v1", 1],
@@ -142,6 +148,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
+    ["notify-landing-search-request-v1", 2],
     ["observe-linkedin-delivery-v1", 1],
     ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
@@ -166,6 +173,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["refresh-market-company-v1-failure", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1-failure", 1],
     ["request-linkedin-enrollment-stage-v1", 2],
@@ -177,6 +186,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["respond-sourcing-chat-v1-failure", 1],
     ["run-autonomous-sourcing-cycle-v1", 1],
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
@@ -188,6 +199,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["update-autonomous-sourcing-learnings-v1", 1],
     ["update-autonomous-sourcing-learnings-v1-failure", 1],
     ["update-submission-card-v1", 1],
+    ["write-autonomous-sourcing-personas-v1", 1],
+    ["write-autonomous-sourcing-personas-v1-failure", 1],
   ]);
 
 interface DispatchFixture {
@@ -1404,6 +1417,30 @@ async function verifySourcingRun(): Promise<void> {
   );
 }
 
+/** Run a role_personas round from its start command to stored results awaiting judgement, through
+ * the real dispatcher and doors with fake providers. */
+async function verifyAutonomousSourcingPersonaCycle(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "autonomous-sourcing-persona-cycle",
+    integrationModuleArguments(
+      autonomousSourcingPersonaCycleIntegrationModule,
+      "verifyAutonomousSourcingPersonaCycleIntegration",
+    ),
+  );
+}
+
+/** Start a Role by itself from the go-live date, through the cron function, the real dispatcher and
+ * doors, and open its first persona round with fake providers. */
+async function verifyAutonomousSourcingAutoStart(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "autonomous-sourcing-auto-start",
+    integrationModuleArguments(
+      autonomousSourcingAutoStartIntegrationModule,
+      "verifyAutonomousSourcingAutoStartIntegration",
+    ),
+  );
+}
+
 /** Only the child verifier's fixed diagnostic labels may leave its stderr. */
 export function parseEnrichmentIntegrationFailureStage(
   stderr: string,
@@ -1668,6 +1705,11 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     // assertions first in line, unaffected by the wall-clock time this
     // check's own worker attempt spends.
     await verifySourcingRun();
+    // After verifySourcingRun, which also removes the shared Exa connection and gate row: this check
+    // creates and removes the same two.
+    await verifyAutonomousSourcingPersonaCycle();
+    // After the persona round check, which removes the same shared Exa connection and gate row.
+    await verifyAutonomousSourcingAutoStart();
     const reconcileFixture = await runWorkflowRuntimeCheck(
       "provider-reconcile-preflight",
       openProviderReconcileFixture,
