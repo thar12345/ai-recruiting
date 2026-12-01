@@ -7,7 +7,7 @@ import { followUpSuggestionsSample } from "@/features/v2/sample-data/chat/follow
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { V2ChatAssistantMessageView } from "../assistant-message";
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { FollowUpSuggestionsPart } from "./follow-up-suggestions-part";
 
 const copy = englishMessages.V2.Chat.parts.followUpSuggestions;
