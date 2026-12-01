@@ -71,6 +71,7 @@ esac
       execute({ SOURCE_PROFILE: "client_mailbox_production" }).status,
       0,
     );
+    assert.equal(execute({ SOURCE_PROFILE: "linkedin" }).status, 0);
     assert.notEqual(
       execute({ SOURCE_PROFILE: "client_mailbox_staging" }).status,
       0,
@@ -140,7 +141,7 @@ test("production preparation, snapshot and explicit bridge retain source and rel
   );
   assert.match(
     deploy,
-    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=client_mailbox_production bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
+    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=linkedin bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
   );
   assert.match(deploy, /\.head_sha == \$sha and \.head_branch == \$branch/u);
   assert.match(deploy, /--arg branch "\$\{GITHUB_REF#refs\/heads\/\}"/u);
@@ -153,7 +154,7 @@ test("gate restoration requires prior successful production for the exact candid
     "utf8",
   );
   const modeStart = deploy.indexOf(
-    'case "${OUTREACH_CONTRACT_BRIDGE}:${RESTORE_OUTREACH_GATES}"',
+    'case "${LINKEDIN_PRODUCTION_BRIDGE}:${RESTORE_OUTREACH_GATES}"',
   );
   assert.ok(modeStart > 0);
   const mode = deploy.slice(modeStart, deploy.indexOf("esac", modeStart) + 4);
@@ -167,7 +168,7 @@ test("gate restoration requires prior successful production for the exact candid
   ] as const) {
     const result = spawnSync("bash", ["-eu", "-c", mode], {
       env: {
-        OUTREACH_CONTRACT_BRIDGE: bridge,
+        LINKEDIN_PRODUCTION_BRIDGE: bridge,
         RESTORE_OUTREACH_GATES: restore,
       },
       encoding: "utf8",
@@ -227,7 +228,7 @@ test("gate restoration requires prior successful production for the exact candid
     assert.notEqual(accepts([{ ...prior, ...patch }]).status, 0);
   assert.match(
     deploy,
-    /sourcing_contract_bridge="\$\{OUTREACH_CONTRACT_BRIDGE\}"/u,
+    /sourcing_contract_bridge="\$\{LINKEDIN_PRODUCTION_BRIDGE\}"/u,
   );
 });
 

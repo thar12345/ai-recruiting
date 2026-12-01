@@ -6,7 +6,7 @@ import { confirmationProposals } from "@/features/v2/sample-data/chat/confirmati
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import type { V2ConfirmationState } from "../script";
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { ConfirmationPart } from "./confirmation-part";
 import type { ConfirmationData } from "./schema";
 
