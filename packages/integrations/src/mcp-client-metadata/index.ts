@@ -56,6 +56,28 @@ function isJsonUtf8(contentType: string | undefined): boolean {
   );
 }
 
+/** Settles with `promise`, or rejects when `signal` aborts, so a stalled lookup cannot outlast the deadline. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new Error("aborted"));
+    if (signal.aborted) {
+      onAbort();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function readDocument(
   response: JdHttpResponse,
   signal: AbortSignal,
@@ -120,7 +142,10 @@ export function createMcpClientMetadataFetcher(
     try {
       let addresses;
       try {
-        addresses = await resolver.lookup(url.hostname);
+        addresses = await abortable(
+          resolver.lookup(url.hostname),
+          controller.signal,
+        );
       } catch (error) {
         return failure(
           isSafeJdExtractionFailure(error) &&

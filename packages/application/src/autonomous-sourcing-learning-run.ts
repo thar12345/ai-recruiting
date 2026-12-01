@@ -17,6 +17,12 @@
  * line or a line a Member deleted, or does not fit the limit, is dropped and
  * counted; the rest of a paid answer stands. Text is never repaired.
  *
+ * Two versions of the prompt run through the same step. Version 1 reads the request above and
+ * its answer is turned into the shape the completion door takes; version 2 also reads which
+ * persona found each person and may tag a lesson with one (`./autonomous-sourcing/persona-learnings.ts`).
+ * Either way the database chooses the examples and drops a line that names a person of the run's
+ * decisions: names are held only there, so this code counts what the door reports.
+ *
  * Decisions, notes and lines live inside a step: step results carry identifiers,
  * codes and counts only, and nothing here logs a line or a note.
  */
@@ -30,14 +36,13 @@ import {
 import {
   autonomousSourcingLearningDismissedLinesMaximum,
   autonomousSourcingLearningLineMaxLength,
-  autonomousSourcingLearningNoteMaxLength,
   checkAutonomousSourcingLearningCitations,
   findPersonalDataMatches,
   normalizeAutonomousSourcingLearningLine,
-  redactPersonalData,
   type AiRunCost,
   type AutonomousSourcingLearningExampleKind,
   type AutonomousSourcingLearningOriginKind,
+  type AutonomousSourcingLearningPromptVersion,
   type AutonomousSourcingLearningRunErrorCode,
   type AutonomousSourcingLearningRunTriggerKind,
   type AutonomousSourcingReviewDecision,
@@ -51,6 +56,31 @@ import {
   systemAiRunClock,
   type AiRunClock,
 } from "./ai-run-cost.ts";
+import {
+  autonomousSourcingLearningInputLimits,
+  brainTexts,
+  comparable,
+  cut,
+  decisionRef,
+  lineRef,
+  masked,
+  maskedNote,
+  refNumber,
+  sendable,
+} from "./autonomous-sourcing/learning-screening.ts";
+import {
+  buildAutonomousSourcingPersonaLearningRequest,
+  resolveAutonomousSourcingPersonaLearningAnswer,
+  toAutonomousSourcingLearningCompletion,
+  type AutonomousSourcingLearningCompletionAnswer,
+  type AutonomousSourcingLearningCompletionCounts,
+  type AutonomousSourcingPersonaLearningAgentRequest,
+  type AutonomousSourcingPersonaLearningContext,
+  type ResolveAutonomousSourcingLearningCompletionResult,
+} from "./autonomous-sourcing/persona-learnings.ts";
+
+export { autonomousSourcingLearningInputLimits };
+const inputLimits = autonomousSourcingLearningInputLimits;
 
 // ---------------------------------------------------------------------------
 // What the door loads, what the agent is given
@@ -139,13 +169,23 @@ export type AutonomousSourcingLearningInput = Readonly<{
   limits: Readonly<{ maxExamples: number; maxLines: number }>;
 }>;
 
-export type AutonomousSourcingLearningAgentRequest = Readonly<{
+/** The first version of the request: what the learning replay builds, and prompt version 1 reads. */
+export type AutonomousSourcingLearningAgentRequestV1 = Readonly<{
+  inputVersion: 1;
   input: AutonomousSourcingLearningInput;
   jsonSchema: unknown;
   model: string;
   promptTemplate: string;
   reasoningEffort: string | null;
 }>;
+
+/**
+ * What an adapter is asked to send: the first version's input, or the persona-aware one prompt
+ * version 2 reads. `inputVersion` says which, so an adapter never guesses from the keys.
+ */
+export type AutonomousSourcingLearningAgentRequest =
+  | AutonomousSourcingLearningAgentRequestV1
+  | AutonomousSourcingPersonaLearningAgentRequest;
 
 /**
  * Every code an attempt may fail with. The provider codes are the triage
@@ -204,82 +244,6 @@ export interface AutonomousSourcingLearningAgentPort {
 // What the agent is given: screening, masking and limits
 // ---------------------------------------------------------------------------
 
-/** What one request may hold, whatever the door loaded. */
-export const autonomousSourcingLearningInputLimits = Object.freeze({
-  brainItemLength: 1_000,
-  brainItemsPerSectionMaximum: 20,
-  companyNameLength: 200,
-  groupLength: 40,
-  lineLength: autonomousSourcingLearningLineMaxLength,
-});
-
-const inputLimits = autonomousSourcingLearningInputLimits;
-
-/**
- * Cut to at most `maximum` characters without splitting a surrogate pair. The
- * text arrives masked and whole, so a cut can never leave half of an address or a
- * number behind to be read as something else.
- */
-function cut(value: string, maximum: number): string {
-  const points = Array.from(value);
-  return points.length <= maximum ? value : points.slice(0, maximum).join("");
-}
-
-/** Personal-data shapes masked over the whole text, and only then cut. */
-function masked(value: string, maximum: number): string {
-  return cut(redactPersonalData(value), maximum);
-}
-
-/**
- * A note masked over its whole text and only then cut on a word boundary, so a
- * cut never leaves a half-masked address; the word the limit lands inside is
- * left out whole.
- */
-function maskedNote(note: string): string | null {
-  const text = redactPersonalData(note).trim();
-  if (text === "") return null;
-  const points = Array.from(text);
-  if (points.length <= autonomousSourcingLearningNoteMaxLength) return text;
-  const head = points
-    .slice(0, autonomousSourcingLearningNoteMaxLength)
-    .join("");
-  const wholeWords = head.replace(/\s+\S*$/u, "");
-  return (wholeWords === "" ? head : wholeWords).trim();
-}
-
-function isBlank(text: string): boolean {
-  return text.trim() === "";
-}
-
-/**
- * Text that mentions a protected attribute is never sent. It is what Members and
- * an earlier model wrote about the people to find, and the agent has no use for a
- * requirement it must then not act on. Fail closed: a line that is left out of
- * the request is still kept by the door when a Member wrote it.
- */
-function sendable(text: string): boolean {
-  return (
-    !isBlank(text) && !autonomousSourcingTextMentionsProtectedAttribute(text)
-  );
-}
-
-function brainTexts(items: readonly string[]): readonly string[] {
-  return Object.freeze(
-    items
-      .filter(sendable)
-      .slice(0, inputLimits.brainItemsPerSectionMaximum)
-      .map((item) => masked(item, inputLimits.brainItemLength)),
-  );
-}
-
-function decisionRef(number: number): string {
-  return `d${String(number)}`;
-}
-
-function lineRef(number: number): string {
-  return `l${String(number)}`;
-}
-
 export type AutonomousSourcingLearningMapping = Readonly<{
   /** Each ref the agent was shown, with the decision it stands for. */
   decisions: ReadonlyMap<
@@ -303,10 +267,6 @@ export type AutonomousSourcingLearningMapping = Readonly<{
   maxLines: number;
 }>;
 
-function comparable(text: string): string {
-  return normalizeAutonomousSourcingLearningLine(text).toLowerCase();
-}
-
 /**
  * The request for one attempt and the map back from its short refs. The stored
  * template, schema, model and effort pass through untouched.
@@ -315,7 +275,7 @@ export function buildAutonomousSourcingLearningRequest(
   prompt: AutonomousSourcingLearningPrompt,
   context: AutonomousSourcingLearningContext,
 ): Readonly<{
-  request: AutonomousSourcingLearningAgentRequest;
+  request: AutonomousSourcingLearningAgentRequestV1;
   mapping: AutonomousSourcingLearningMapping;
 }> {
   const brain = context.roleBrain;
@@ -439,6 +399,7 @@ export function buildAutonomousSourcingLearningRequest(
           targetBackgrounds: brainTexts(brain.targetBackgrounds),
         }),
       }),
+      inputVersion: 1 as const,
       jsonSchema: prompt.jsonSchema,
       model: prompt.model,
       promptTemplate: prompt.promptTemplate,
@@ -490,10 +451,6 @@ export type ResolveAutonomousSourcingLearningAnswerResult =
       outcome: "resolved";
     }>
   | Readonly<{ outcome: "invalid" }>;
-
-function refNumber(ref: string): number {
-  return Number(ref.slice(1));
-}
 
 /**
  * The answer as the code will use it, or `invalid`. Lines that are not usable are
@@ -702,8 +659,11 @@ export type BeginAutonomousSourcingLearningAttemptPortResult =
       aiRunId: string;
       attemptNumber: number;
       promptVersionId: string;
+      /** Which version of the prompt the door loaded: it decides which request is built. */
+      promptVersionNumber: AutonomousSourcingLearningPromptVersion;
       prompt: AutonomousSourcingLearningPrompt;
-      context: AutonomousSourcingLearningContext;
+      /** The first version's context and the personas and facts the persona-aware one adds. */
+      context: AutonomousSourcingPersonaLearningContext;
     }>
   | Readonly<{
       outcome:
@@ -755,8 +715,8 @@ export type CompleteAutonomousSourcingLearningRunCommand = Readonly<{
   runId: string;
   claimToken: string;
   aiRunId: string;
-  answer: AutonomousSourcingLearningAnswer;
-  counts: AutonomousSourcingLearningAnswerCounts;
+  answer: AutonomousSourcingLearningCompletionAnswer;
+  counts: AutonomousSourcingLearningCompletionCounts;
   inputTokenCount: number;
   outputTokenCount: number;
   cost: AiRunCost;
@@ -769,6 +729,8 @@ export type CompleteAutonomousSourcingLearningRunPortResult =
       humanLinesKept: number;
       linesWritten: number;
       examplesWritten: number;
+      /** Agent lines the database dropped because they named a person of the run's decisions. */
+      droppedNamedPerson: number;
     }>
   /** A Member's save moved the learnings first: nothing was written. */
   | Readonly<{ outcome: "superseded" }>
@@ -859,7 +821,8 @@ export type AutonomousSourcingLearningAttemptStepResult = Readonly<{
   agentCalled: boolean;
   /** What code dropped, filled and wrote: counts only. */
   counts: Readonly<
-    Partial<AutonomousSourcingLearningAnswerCounts> & {
+    Partial<AutonomousSourcingLearningCompletionCounts> & {
+      droppedNamedPerson?: number;
       examplesWritten?: number;
       humanLinesKept?: number;
       linesWritten?: number;
@@ -917,7 +880,9 @@ type SettledAttempt =
  */
 function judgeAttempt(
   agentOutcome: AutonomousSourcingLearningAgentOutcome,
-  mapping: AutonomousSourcingLearningMapping,
+  resolve: (
+    output: unknown,
+  ) => ResolveAutonomousSourcingLearningCompletionResult,
   model: string,
   clock: AiRunClock,
 ): SettledAttempt {
@@ -951,10 +916,7 @@ function judgeAttempt(
       kind: "record",
     };
   }
-  const resolved = resolveAutonomousSourcingLearningAnswer(
-    agentOutcome.output,
-    mapping,
-  );
+  const resolved = resolve(agentOutcome.output);
   if (resolved.outcome === "invalid") {
     return {
       command: { ...tokens, cost, errorCode: null, outcome: "output_invalid" },
@@ -1033,10 +995,43 @@ export async function runAutonomousSourcingLearningAttemptStep(
     }
   }
 
-  const { mapping, request } = buildAutonomousSourcingLearningRequest(
-    begun.prompt,
-    begun.context,
-  );
+  // Version 1 of the prompt reads the first request and answers with examples the database no longer
+  // asks for, so its answer is turned into the completion door's shape. Version 2 reads the
+  // persona-aware request. Both settle through the same door.
+  let request: AutonomousSourcingLearningAgentRequest;
+  let resolve: (
+    output: unknown,
+  ) => ResolveAutonomousSourcingLearningCompletionResult;
+  if (begun.promptVersionNumber === 2) {
+    const built = buildAutonomousSourcingPersonaLearningRequest(
+      begun.prompt,
+      begun.context,
+    );
+    request = built.request;
+    resolve = (output) =>
+      resolveAutonomousSourcingPersonaLearningAnswer(output, built.mapping);
+  } else {
+    const built = buildAutonomousSourcingLearningRequest(
+      begun.prompt,
+      begun.context,
+    );
+    request = built.request;
+    resolve = (output) => {
+      const resolved = resolveAutonomousSourcingLearningAnswer(
+        output,
+        built.mapping,
+      );
+      return resolved.outcome === "invalid"
+        ? Object.freeze({ outcome: "invalid" })
+        : Object.freeze({
+            outcome: "resolved",
+            ...toAutonomousSourcingLearningCompletion(
+              resolved.answer,
+              resolved.counts,
+            ),
+          });
+    };
+  }
   let agentOutcome: AutonomousSourcingLearningAgentOutcome;
   try {
     agentOutcome = await dependencies.agent.draftLearnings(request);
@@ -1053,7 +1048,7 @@ export async function runAutonomousSourcingLearningAttemptStep(
 
   const settled = judgeAttempt(
     agentOutcome,
-    mapping,
+    resolve,
     begun.prompt.model,
     clock,
   );
@@ -1098,6 +1093,7 @@ export async function runAutonomousSourcingLearningAttemptStep(
         agentCalled: true,
         counts: {
           ...counts,
+          droppedNamedPerson: completed.droppedNamedPerson,
           examplesWritten: completed.examplesWritten,
           humanLinesKept: completed.humanLinesKept,
           linesWritten: completed.linesWritten,

@@ -12,7 +12,7 @@ on:
           - request
           - report
       request_json:
-        description: The request file, one JSON object of identifiers and numbers (at most 4096 bytes). estimate and request take actorMemberId, actorAuthUserId, promptVersionId, roleId (null for every Role), maxDecisions, costCapMicroUsd, idempotencyKey and correlationId. report takes replayId alone. Inputs are visible in the run.
+        description: The request file, one JSON object of identifiers and numbers (at most 4096 bytes). estimate and request take actorMemberId, actorAuthUserId, promptVersionId, roleId (null for every Role), maxDecisions, costCapMicroUsd, idempotencyKey and correlationId. A learning request or a fit request adds kind and has its own keys, listed in the runbook. report takes replayId, and compareWithReplayId as well to compare a fit replay with a batch judge replay. Inputs are visible in the run.
         required: true
         type: string
       confirm_production_project_ref:

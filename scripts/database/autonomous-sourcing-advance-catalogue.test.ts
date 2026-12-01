@@ -86,7 +86,7 @@ function functionBody(sql: string, name: string): string {
 
 const sorted = (values: Iterable<string>) => [...values].sort();
 
-test("the settings pause check allows exactly the domain's six reasons", async () => {
+test("the settings pause check allows exactly the domain's eight reasons", async () => {
   const sql = await newestMigrationContaining(
     "autonomous_sourcing_settings_pause_reason_check",
     "'queue_full', 'targets_exhausted'",
@@ -112,7 +112,7 @@ test("a Resume covers exactly the overridable two, in the check and in the door"
   );
 });
 
-test("a cycle's trigger is one of the domain's three", async () => {
+test("a cycle's trigger is one of the domain's four", async () => {
   const sql = await newestMigrationContaining(
     "constraint autonomous_sourcing_cycles_trigger_check check (",
   );
@@ -148,9 +148,15 @@ test("the state read names exactly the domain's seven waits, beside paused and s
   ).filter((reason) =>
     (autonomousSourcingPauseReasons as readonly string[]).includes(reason),
   );
+  // The per-company read never produces the two reasons of the role_personas mode.
+  const personaOnlyReasons = ["member_paused", "weekly_target_met"];
   assert.deepEqual(
     sorted(new Set([...conditions, "low_approval"])),
-    sorted(autonomousSourcingPauseReasons),
+    sorted(
+      autonomousSourcingPauseReasons.filter(
+        (reason) => !personaOnlyReasons.includes(reason),
+      ),
+    ),
     "the state read can produce every pause reason and no other",
   );
   const triggers = Array.from(

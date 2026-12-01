@@ -86,6 +86,34 @@ export const autonomousSourcingLearningAttemptsMaximum = 2;
  */
 export const autonomousSourcingLearningMinimumCitations = 3;
 
+/**
+ * The counts the persona-aware completion door takes, in code-point order: what code dropped
+ * from a paid answer, by reason. The SQL helper that validates them holds the same list.
+ */
+export const autonomousSourcingLearningCountKeys = [
+  "droppedDismissed",
+  "droppedDuplicate",
+  "droppedMixedOutcome",
+  "droppedOverLimit",
+  "droppedPersonaMismatch",
+  "droppedPersonalData",
+  "droppedProtected",
+  "droppedUncited",
+] as const;
+export type AutonomousSourcingLearningCountKey =
+  (typeof autonomousSourcingLearningCountKeys)[number];
+
+/** The learning prompt versions the begin and completion doors read: 2 adds personas to the input. */
+export const autonomousSourcingLearningPromptVersions = [1, 2] as const;
+export type AutonomousSourcingLearningPromptVersion =
+  (typeof autonomousSourcingLearningPromptVersions)[number];
+
+/**
+ * The shortest first or last name the completion door looks for in an agent line, in characters.
+ * The SQL helper that screens lines for a person's name holds the same literal.
+ */
+export const autonomousSourcingLearningNameTokenMinimumLength = 2;
+
 /** How long a Role waits after a failed run before the cron tries again. */
 export const autonomousSourcingLearningFailureBackoffHours = 6;
 

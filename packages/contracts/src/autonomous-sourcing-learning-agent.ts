@@ -123,3 +123,98 @@ export const autonomousSourcingLearningAgentJsonSchema = Object.freeze({
   required: ["lines", "examples"],
   type: "object",
 } as const);
+
+/** `p1` to `p99`: the ref of a persona the agent was shown, in the order the database numbers them. */
+export const autonomousSourcingLearningPersonaRefPattern = /^p[0-9]{1,2}$/u;
+
+/**
+ * PRO-797. What the learning agent returns under prompt version 2: the lines it would add or rewrite,
+ * each with the decisions it cites and, when every decision it cites was found by one persona, that
+ * persona. There is no `examples` key: the database chooses the examples the judge reads, so the
+ * agent cannot steer which profiles the judge sees. The persona ref is checked against the
+ * decisions' personas in code and again by the completion door; a line that names a persona it
+ * does not match is dropped and counted, not an invalid answer.
+ */
+export const autonomousSourcingPersonaLearningAgentOutputSchema = z
+  .object({
+    lines: z
+      .array(
+        z
+          .object({
+            basedOnLineRef: z
+              .string()
+              .regex(autonomousSourcingLearningLineRefPattern)
+              .nullable(),
+            decisionRefs: z
+              .array(decisionRefSchema)
+              .max(limits.decisionRefsPerLineMaximum),
+            personaRef: z
+              .string()
+              .regex(autonomousSourcingLearningPersonaRefPattern)
+              .nullable(),
+            text: z.string().min(1).max(limits.lineTextLength),
+          })
+          .strict(),
+      )
+      .max(limits.linesMaximum),
+  })
+  .strict();
+
+export type AutonomousSourcingPersonaLearningAgentOutput = z.infer<
+  typeof autonomousSourcingPersonaLearningAgentOutputSchema
+>;
+
+/**
+ * JSON Schema persisted with prompt version 2 and sent unchanged to OpenAI in strict mode, built as
+ * version 1's is: every key is required, nothing else is allowed, and a nullable ref is `anyOf` a
+ * pattern string and null.
+ */
+export const autonomousSourcingPersonaLearningAgentJsonSchema = Object.freeze({
+  additionalProperties: false,
+  properties: {
+    lines: {
+      items: {
+        additionalProperties: false,
+        properties: {
+          basedOnLineRef: {
+            anyOf: [
+              {
+                pattern: autonomousSourcingLearningLineRefPattern.source,
+                type: "string",
+              },
+              { type: "null" },
+            ],
+          },
+          decisionRefs: {
+            items: {
+              pattern: autonomousSourcingLearningDecisionRefPattern.source,
+              type: "string",
+            },
+            maxItems: limits.decisionRefsPerLineMaximum,
+            type: "array",
+          },
+          personaRef: {
+            anyOf: [
+              {
+                pattern: autonomousSourcingLearningPersonaRefPattern.source,
+                type: "string",
+              },
+              { type: "null" },
+            ],
+          },
+          text: {
+            maxLength: limits.lineTextLength,
+            minLength: 1,
+            type: "string",
+          },
+        },
+        required: ["basedOnLineRef", "text", "decisionRefs", "personaRef"],
+        type: "object",
+      },
+      maxItems: limits.linesMaximum,
+      type: "array",
+    },
+  },
+  required: ["lines"],
+  type: "object",
+} as const);

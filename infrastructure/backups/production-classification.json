@@ -46,6 +46,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_briefs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_company_lookups",
       "disposition": "exported"
     },
@@ -55,6 +59,10 @@
     },
     {
       "name": "app.autonomous_sourcing_cycle_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_cycle_role_personas",
       "disposition": "exported"
     },
     {
@@ -118,6 +126,30 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_move_reads",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_run_uncovered_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_searches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_upkeep_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_upkeeps",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_persona_versions",
       "disposition": "exported"
     },
@@ -151,6 +183,30 @@
     },
     {
       "name": "app.autonomous_sourcing_role_brain_suggestions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_actions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_starts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_search_yields",
       "disposition": "exported"
     },
     {
@@ -559,6 +615,10 @@
     },
     {
       "name": "app.job_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.landing_search_requests",
       "disposition": "exported"
     },
     {

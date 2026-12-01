@@ -8,7 +8,7 @@ import {
 } from "@/features/v2/sample-data/chat/trend-chart";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import type { TrendChartData } from "./schema";
 import { TrendChartPart } from "./trend-chart-part";
 
