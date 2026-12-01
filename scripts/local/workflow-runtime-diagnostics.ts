@@ -23,6 +23,8 @@ export const workflowRuntimeChecks = [
   "simulated-assistant",
   "sourcing-chat",
   "sourcing-run",
+  "autonomous-sourcing-persona-cycle",
+  "autonomous-sourcing-auto-start",
   "enrichment",
   "enrollment-control",
   "sending-webhook",

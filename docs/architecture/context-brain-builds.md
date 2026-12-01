@@ -25,7 +25,7 @@ A Context Brain build composes a new version of a Company's Brain, or of one Rol
 | Model adapter        | `packages/integrations/src/context-brain/openai-context-composition.ts`                                                           |
 | Function and sweep   | `apps/workflows/src/inngest/build-context-brain.ts`, `apps/workflows/src/inngest/sweep-context-requests.ts`                       |
 | Migrations           | `supabase/migrations/20261129212703_context_brain_builds.sql`, `supabase/migrations/20261130002045_role_context_brain_builds.sql` |
-| Database tests       | `supabase/tests/372_context_brain_builds.test.sql`, `supabase/tests/373_role_context_brain_builds.test.sql`                       |
+| Database tests       | `supabase/tests/389_context_brain_builds.test.sql`, `supabase/tests/390_role_context_brain_builds.test.sql`                       |
 | SQL and TS parity    | `scripts/database/context-brain-build-catalogue.test.ts`                                                                          |
 | Concurrency lane     | `scripts/local/verify-context-brain-build-concurrency.ts`                                                                         |
 | Integration check    | `apps/workflows/testkit/verify-context-brain-build-integration.ts`                                                                |

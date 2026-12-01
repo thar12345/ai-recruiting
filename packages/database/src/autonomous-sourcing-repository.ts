@@ -2,7 +2,6 @@ import type {
   AutonomousSourcingActor,
   AutonomousSourcingHome,
   AutonomousSourcingHomeRole,
-  AutonomousSourcingPauseReason,
   AutonomousSourcingPolicy,
   AutonomousSourcingPort,
   AutonomousSourcingReadiness,
@@ -10,6 +9,7 @@ import type {
   SetAutonomousSourcingOutcome,
   SetAutonomousSourcingResult,
 } from "@provena/application";
+import { autonomousSourcingPauseReasons } from "@provena/domain";
 
 import {
   normalizeUuidInput,
@@ -57,14 +57,6 @@ const readinessValues = [
   "company_brain_missing",
   "seniority_band_missing",
 ] as const satisfies readonly AutonomousSourcingReadiness[];
-const pauseReasons = [
-  "queue_full",
-  "targets_exhausted",
-  "low_approval",
-  "monthly_cap_reached",
-  "role_inactive",
-  "role_brain_not_approved",
-] as const satisfies readonly AutonomousSourcingPauseReason[];
 const setOutcomes = [
   "enabled",
   "disabled",
@@ -132,7 +124,7 @@ function readRole(value: unknown): AutonomousSourcingHomeRole {
   const pauseReason =
     record.pauseReason === null
       ? null
-      : readMember(record.pauseReason, pauseReasons);
+      : readMember(record.pauseReason, autonomousSourcingPauseReasons);
   const enabledChangedAt =
     record.enabledChangedAt === null
       ? null

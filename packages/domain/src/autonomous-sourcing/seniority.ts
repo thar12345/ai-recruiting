@@ -1,6 +1,7 @@
 /**
  * PRO-671. A persona stays inside the seniority band of the Role Brain version
- * its cycle pinned. The persona agent proposes the titles and the years of
+ * its cycle pinned, whether it is the per-company persona or the Role persona.
+ * The persona agent proposes the titles and the years of
  * experience; this module narrows both to the band before the persona is
  * saved, so the search that follows never asks for people the Role does not aim
  * at. It is pure and holds no state.
@@ -155,33 +156,51 @@ function titleIsInsideBand(
 }
 
 /**
- * The draft inside the band. A null band is a Role Brain version that has none,
- * and the draft is returned unchanged.
+ * The titles and years of experience inside a band: the part of the clamp both
+ * persona shapes share.
  *
- * Years of experience become the intersection of the draft's range, where a
- * null maximum is open, with the band's range. A draft that lies wholly
- * outside the band gets the band's own range. Titles whose marker is outside
- * the band's levels are dropped and titles with no marker are kept, so the
- * result may have no title at all; the caller treats that as an unusable
- * draft.
+ * Years of experience become the intersection of the given range, where a null
+ * maximum is open, with the band's range. A range that lies wholly outside the
+ * band gets the band's own range. Titles whose marker is outside the band's
+ * levels are dropped and titles with no marker are kept, so the result may have
+ * no title at all; the caller treats that as an unusable persona.
+ */
+export function clampTitlesAndYearsToSeniorityBand(
+  fields: Readonly<{
+    titles: readonly string[];
+    experienceYears: Readonly<{ min: number; max: number | null }>;
+  }>,
+  band: RoleBrainSeniorityBand,
+): Readonly<{
+  titles: readonly string[];
+  experienceYears: Readonly<{ min: number; max: number }>;
+}> {
+  const min = Math.max(fields.experienceYears.min, band.yearsMin);
+  const max =
+    fields.experienceYears.max === null
+      ? band.yearsMax
+      : Math.min(fields.experienceYears.max, band.yearsMax);
+  const experienceYears =
+    min <= max ? { max, min } : { max: band.yearsMax, min: band.yearsMin };
+  return Object.freeze({
+    experienceYears: Object.freeze(experienceYears),
+    titles: Object.freeze(
+      fields.titles.filter((title) => titleIsInsideBand(title, band)),
+    ),
+  });
+}
+
+/**
+ * The draft inside the band. A null band is a Role Brain version that has none,
+ * and the draft is returned unchanged; otherwise the clamp above applies.
  */
 export function applySeniorityBandToPersonaDraft(
   draft: AutonomousSourcingPersonaDraft,
   band: RoleBrainSeniorityBand | null,
 ): AutonomousSourcingPersonaDraft {
   if (band === null) return draft;
-  const min = Math.max(draft.experienceYears.min, band.yearsMin);
-  const max =
-    draft.experienceYears.max === null
-      ? band.yearsMax
-      : Math.min(draft.experienceYears.max, band.yearsMax);
-  const experienceYears =
-    min <= max ? { max, min } : { max: band.yearsMax, min: band.yearsMin };
   return Object.freeze({
     ...draft,
-    experienceYears: Object.freeze(experienceYears),
-    titles: Object.freeze(
-      draft.titles.filter((title) => titleIsInsideBand(title, band)),
-    ),
+    ...clampTitlesAndYearsToSeniorityBand(draft, band),
   });
 }

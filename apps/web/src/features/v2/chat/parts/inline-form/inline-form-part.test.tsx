@@ -9,7 +9,7 @@ import {
 import { IntlTestProvider } from "@/test/render-with-intl";
 
 import type { V2ChatPartActions } from "../actions";
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import type { V2ConfirmationState } from "../script";
 import { InlineFormPart } from "./inline-form-part";
 import type { InlineFormData } from "./schema";

@@ -387,7 +387,7 @@ test("the Company prompt row embeds the contract's schema and the reviewed templ
     /'ac000000-0000-4000-8000-000000000002'::uuid, 'company_context_brain_composition', 1, 'openai',\s*'gpt-5\.6-luna', new_prompt, new_schema, new_schema_hash, 'medium',/u,
   );
   assert.ok(
-    (await tapSuite("372_context_brain_builds.test.sql")).includes(`'${hash}'`),
+    (await tapSuite("389_context_brain_builds.test.sql")).includes(`'${hash}'`),
     "the pgTAP suite pins the same template hash",
   );
 });
@@ -428,7 +428,7 @@ test("the Role prompt row embeds the contract's schema and the reviewed template
     /'ac000000-0000-4000-8000-000000000003'::uuid, 'role_context_brain_composition', 1, 'openai',\s*'gpt-5\.6-luna', new_prompt, new_schema, new_schema_hash, 'medium',/u,
   );
   assert.ok(
-    (await tapSuite("373_role_context_brain_builds.test.sql")).includes(
+    (await tapSuite("390_role_context_brain_builds.test.sql")).includes(
       `'${hash}'`,
     ),
     "the pgTAP suite pins the same template hash",

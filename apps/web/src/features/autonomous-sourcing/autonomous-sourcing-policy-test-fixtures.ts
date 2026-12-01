@@ -4,6 +4,9 @@ import {
   defaultMarketSignalRules,
 } from "@provena/domain";
 
+/** The time zone of the sending policy in the fixtures: the one the approval weeks are counted in. */
+export const policyWeekTimeZone = "America/Chicago";
+
 /** Every whole-number setting at the catalogue's value, for a fixture to move a few of. */
 const wholeNumberSettings: Readonly<Record<string, number>> = Object.freeze(
   Object.fromEntries(
@@ -12,6 +15,10 @@ const wholeNumberSettings: Readonly<Record<string, number>> = Object.freeze(
     ),
   ),
 );
+
+/** The on-or-off and calendar-day settings at the catalogue's value. */
+const switchSettings = Object.freeze({ move_read_enabled: true });
+const dateSettings = Object.freeze({ autostart_roles_created_from: null });
 
 /**
  * An operator's version 3. One setting of each unit is moved to a value no default has, so a test
@@ -44,6 +51,8 @@ export function currentPolicyFixture(
       profiles_per_company: 40,
       reject_sample_percent: 15,
     }),
+    switchSettings,
+    dateSettings,
     versionNumber: 3,
     ...overrides,
   });
@@ -58,6 +67,8 @@ export function seedPolicyFixture(): AutonomousSourcingCurrentPolicy {
     policyVersionId: "a5000000-0000-4000-8000-000000000001",
     reason: null,
     settings: wholeNumberSettings,
+    switchSettings,
+    dateSettings,
     versionNumber: 1,
   });
 }

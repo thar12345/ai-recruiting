@@ -34,7 +34,7 @@ test("context request concurrency only runs against the disposable local port wi
 test("the follow-up races call the doors with the signatures the migration creates", async () => {
   const migrations = new URL("../../supabase/migrations/", import.meta.url);
   const sql = await readFile(
-    new URL("20261130042334_context_follow_ups.sql", migrations),
+    new URL("20261130133851_context_follow_ups.sql", migrations),
     "utf8",
   );
   assert.match(

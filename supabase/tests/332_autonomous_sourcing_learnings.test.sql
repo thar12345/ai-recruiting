@@ -112,8 +112,8 @@ select is((select pg_catalog.string_agg(attribute_row.attname::text, ',' order b
   where attribute_row.attrelid = 'app.autonomous_sourcing_learning_lines'::pg_catalog.regclass
     and attribute_row.attnum > 0 and not attribute_row.attisdropped),
   'id,role_id,learnings_version_id,ordinal,stable_key,display_text,origin_kind,'
-  || 'edited_from_line_id,created_by_member_id',
-  'a line holds its text, its origin and its lineage');
+  || 'edited_from_line_id,created_by_member_id,role_persona_id',
+  'a line holds its text, its origin, its lineage and the persona it is about');
 select is((select pg_catalog.string_agg(attribute_row.attname::text, ',' order by attribute_row.attnum)
   from pg_catalog.pg_attribute as attribute_row
   where attribute_row.attrelid = 'app.autonomous_sourcing_learning_line_decisions'::pg_catalog.regclass
@@ -160,8 +160,9 @@ select is((select pg_catalog.string_agg(pg_catalog.pg_get_constraintdef(constrai
     and constraint_row.contype = 'f'),
   'FOREIGN KEY (edited_from_line_id, role_id) REFERENCES app.autonomous_sourcing_learning_lines(id, role_id) ON DELETE RESTRICT|'
   || 'FOREIGN KEY (created_by_member_id) REFERENCES app.members(id) ON DELETE RESTRICT|'
+  || 'FOREIGN KEY (role_persona_id, role_id) REFERENCES app.autonomous_sourcing_role_personas(id, role_id) ON DELETE RESTRICT|'
   || 'FOREIGN KEY (learnings_version_id, role_id) REFERENCES app.autonomous_sourcing_learning_versions(id, role_id) ON DELETE RESTRICT',
-  'a line sits in a version of its own Role and is edited from a line of that Role');
+  'a line sits in a version of its own Role, is edited from a line of that Role and is about a persona of that Role');
 select is((select pg_catalog.string_agg(pg_catalog.pg_get_constraintdef(constraint_row.oid),
     '|' order by constraint_row.conname)
   from pg_catalog.pg_constraint as constraint_row
