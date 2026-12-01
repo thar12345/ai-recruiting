@@ -110,7 +110,8 @@ export class FakeCalcomApi implements CalcomApiPort {
     if (failed !== null) return failed;
     const credential = this.codes.get(code);
     this.codes.delete(code);
-    if (credential === undefined) return { outcome: "unauthorized" };
+    if (credential === undefined)
+      return { outcome: "unauthorized", status: 401 };
     const refreshToken = `refresh-${credential}`;
     this.refreshTokens.set(refreshToken, credential);
     return {
@@ -126,7 +127,7 @@ export class FakeCalcomApi implements CalcomApiPort {
     if (failed !== null) return failed;
     const credential = this.refreshTokens.get(refreshToken);
     if (credential === undefined || !this.accounts.has(credential))
-      return { outcome: "unauthorized" };
+      return { outcome: "unauthorized", status: 401 };
     return {
       outcome: "ok",
       value: { accessToken: credential, refreshToken, expiresAt: null },
@@ -140,7 +141,7 @@ export class FakeCalcomApi implements CalcomApiPort {
     if (failed !== null) return failed;
     const account = this.account(accessToken);
     return account === null
-      ? { outcome: "unauthorized" }
+      ? { outcome: "unauthorized", status: 401 }
       : { outcome: "ok", value: account.profile };
   }
 
@@ -150,7 +151,7 @@ export class FakeCalcomApi implements CalcomApiPort {
     const failed = this.failure<readonly CalcomWebhook[]>("listWebhooks");
     if (failed !== null) return failed;
     const account = this.account(accessToken);
-    if (account === null) return { outcome: "unauthorized" };
+    if (account === null) return { outcome: "unauthorized", status: 401 };
     return {
       outcome: "ok",
       value: [...account.webhooks.values()].map(({ id, subscriberUrl }) => ({
@@ -167,7 +168,7 @@ export class FakeCalcomApi implements CalcomApiPort {
     const failed = this.failure<Readonly<{ id: string }>>("createWebhook");
     if (failed !== null) return failed;
     const account = this.account(accessToken);
-    if (account === null) return { outcome: "unauthorized" };
+    if (account === null) return { outcome: "unauthorized", status: 401 };
     const id = String(this.nextWebhookId++);
     account.webhooks.set(id, { id, ...webhook });
     return { outcome: "ok", value: { id } };
@@ -180,7 +181,7 @@ export class FakeCalcomApi implements CalcomApiPort {
     const failed = this.failure<CalcomBookingPage>("listBookings");
     if (failed !== null) return failed;
     const account = this.account(accessToken);
-    if (account === null) return { outcome: "unauthorized" };
+    if (account === null) return { outcome: "unauthorized", status: 401 };
     const since = Date.parse(query.updatedSince);
     const updated = (booking: CalcomBookingProjection) =>
       booking.providerUpdatedAt === null
@@ -209,7 +210,7 @@ export class FakeCalcomApi implements CalcomApiPort {
     const failed = this.failure<null>("deleteWebhook");
     if (failed !== null) return failed;
     const account = this.account(accessToken);
-    if (account === null) return { outcome: "unauthorized" };
+    if (account === null) return { outcome: "unauthorized", status: 401 };
     account.webhooks.delete(webhookId);
     return { outcome: "ok", value: null };
   }
