@@ -20,6 +20,8 @@ import {
   marketNewsEvidenceKeys,
   marketNewsFailOutcomes,
   marketNewsFailResultCodes,
+  marketNewsFunctionDetails,
+  marketNewsFunctionKeys,
   marketNewsLeaderRoleOf,
   marketNewsLeaderRoles,
   marketNewsLookupBeginOutcomes,
@@ -42,7 +44,11 @@ import {
 /**
  * PRO-656. The market news vocabulary is written in the domain package and as literals in the
  * market news research migration. Nothing generates one from the other, so this test reads the
- * migration and fails when a literal differs from the domain value.
+ * migration and fails when a literal differs from the domain value. PRO-756 replaced the helpers
+ * that hold the details, the leader roles, the dedupe key and the payload check and widened the
+ * candidate kinds in a later migration, so those are read from the newest migration that defines
+ * them; the doors it patched in place keep their bodies here, and the patches are checked in
+ * their own test.
  */
 
 const migrationsUrl = new URL("../../supabase/migrations/", import.meta.url);
@@ -54,6 +60,63 @@ async function newsMigration(): Promise<string> {
     .at(-1);
   assert.ok(name, "the market news research migration exists");
   return readFile(new URL(name, migrationsUrl), "utf8");
+}
+
+async function migrations(): Promise<
+  readonly { readonly name: string; readonly sql: string }[]
+> {
+  const names = (await readdir(migrationsUrl))
+    .filter((entry) => entry.endsWith(".sql"))
+    .sort();
+  return Promise.all(
+    names.map(async (name) => ({
+      name,
+      sql: await readFile(new URL(name, migrationsUrl), "utf8"),
+    })),
+  );
+}
+
+/** The body of the newest definition of one function, which is the one in force. */
+async function latestFunctionBody(name: string): Promise<string> {
+  const pattern = new RegExp(
+    `create (?:or replace )?function private\\.${name}\\(`,
+    "u",
+  );
+  const defining = (await migrations()).filter(({ sql }) => pattern.test(sql));
+  assert.ok(defining.length > 0, `${name} is created`);
+  const sql = defining.at(-1)!.sql;
+  const start = sql.search(pattern);
+  const end = sql.indexOf("$function$;", sql.indexOf("$function$", start) + 1);
+  assert.notEqual(end, -1, `${name} ends`);
+  return sql.slice(start, end);
+}
+
+/** The text between the parenthesis that opens at `open` and its match. */
+function balanced(text: string, open: number): string {
+  assert.equal(text[open], "(");
+  let depth = 0;
+  let inQuote = false;
+  for (let index = open; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === "'") inQuote = !inQuote;
+    if (inQuote) continue;
+    if (character === "(") depth += 1;
+    if (character === ")") {
+      depth -= 1;
+      if (depth === 0) return text.slice(open + 1, index);
+    }
+  }
+  assert.fail("an unbalanced parenthesis");
+}
+
+/** The expression of a named check constraint in the newest migration that states it. */
+async function latestCheck(name: string): Promise<string> {
+  const pattern = new RegExp(`constraint ${name} check \\(`, "u");
+  const stating = (await migrations()).filter(({ sql }) => pattern.test(sql));
+  assert.ok(stating.length > 0, `${name} is stated`);
+  const sql = stating.at(-1)!.sql;
+  const match = pattern.exec(sql)!;
+  return balanced(sql, match.index + match[0].length - 1);
 }
 
 /** The body of one function the migration creates, up to its closing `$function$`. */
@@ -241,7 +304,9 @@ test("every door answers exactly the domain's outcomes and comments the same lis
     assert.deepEqual(closedOutcomes(sql, name), [...outcomes], name);
   }
   assert.deepEqual(
-    unique(returnedWords(functionBody(sql, "insert_market_news_signal"))),
+    unique(
+      returnedWords(await latestFunctionBody("insert_market_news_signal")),
+    ),
     sorted(marketNewsSignalInsertOutcomes),
   );
 });
@@ -285,8 +350,7 @@ test("a task's drop counts are exactly the domain's reasons, and the day's run r
 });
 
 test("the strength and the leader role the SQL maps a detail to are the domain's, pair for pair", async () => {
-  const sql = await newsMigration();
-  const strength = functionBody(sql, "market_news_detail_strength");
+  const strength = await latestFunctionBody("market_news_detail_strength");
   const stored = Array.from(
     strength.matchAll(/when '([a-z_]+):([a-z_]+)' then '([a-z]+)'/gu),
     (m) => `${m[1]}:${m[2]}=${m[3]}`,
@@ -298,7 +362,7 @@ test("the strength and the leader role the SQL maps a detail to are the domain's
   );
   assert.deepEqual(stored, expected);
 
-  const role = functionBody(sql, "market_news_leader_role");
+  const role = await latestFunctionBody("market_news_leader_role");
   const roles = Array.from(
     role.matchAll(/when '([a-z_]+)' then '([a-z_]+)'/gu),
     (m) => [m[1]!, m[2]!] as const,
@@ -313,22 +377,26 @@ test("the strength and the leader role the SQL maps a detail to are the domain's
       }),
   );
   assert.deepEqual(
-    sorted(roles.map(([, named]) => named)),
+    unique(roles.map(([, named]) => named)),
     sorted(marketNewsLeaderRoles),
   );
 });
 
 test("the dedupe key and the evidence a stored news signal carries are the domain's", async () => {
   const sql = await newsMigration();
-  const key = functionBody(sql, "market_news_dedupe_key");
+  const key = await latestFunctionBody("market_news_dedupe_key");
   assert.ok(
     key.includes(
-      "'news:' || p_kind || ':' || pg_catalog.to_char(p_occurred_on, 'YYYY-MM-DD')",
-    ),
+      "'news:' || p_kind || ':' || coalesce(p_function_key || ':', '')",
+    ) && key.includes("pg_catalog.to_char(p_occurred_on, 'YYYY-MM-DD')"),
   );
   assert.equal(
-    marketNewsDedupeKey("layoffs", "2026-11-13"),
+    marketNewsDedupeKey("layoffs", "2026-11-13", null),
     "news:layoffs:2026-11-13",
+  );
+  assert.equal(
+    marketNewsDedupeKey("leadership_arrival", "2026-11-13", "sales"),
+    "news:leadership_arrival:sales:2026-11-13",
   );
   const record = functionBody(sql, "record_market_news_research");
   const settle = functionBody(sql, "settle_market_news_company_lookup");
@@ -402,8 +470,7 @@ test("the job run of a news task is one job type and one subject everywhere", as
 });
 
 test("the publisher pattern the payload check applies is the one grounding applies to a source's host", async () => {
-  const sql = await newsMigration();
-  const check = functionBody(sql, "market_news_payload_item_is_valid");
+  const check = await latestFunctionBody("market_news_payload_item_is_valid");
   const patterns = Array.from(
     check.matchAll(/\(p_item ->> 'publisher'\) !~ '([^']+)'/gu),
     (match) => match[1]!,
@@ -427,4 +494,130 @@ test("the publisher pattern the payload check applies is the one grounding appli
   ]) {
     assert.ok(!marketNewsPublisherPattern.test(host), host);
   }
+});
+
+test("only the details the domain lists name a function, and the function is one the domain lists", async () => {
+  const body = await latestFunctionBody("market_news_detail_takes_function");
+  const list = /p_detail in \(([^)]*)\)/u.exec(body)?.[1];
+  assert.ok(list, "the helper lists its details");
+  assert.deepEqual(
+    Array.from(list.matchAll(/'([a-z_]+)'/gu), (match) => match[1]!),
+    [...marketNewsFunctionDetails],
+  );
+  for (const detail of marketNewsFunctionDetails) {
+    assert.ok(
+      marketNewsSignalKinds.some((kind) =>
+        Object.hasOwn(marketNewsDetailStrengths[kind], detail),
+      ),
+      `${detail} is a detail of a news kind`,
+    );
+  }
+  const check = await latestFunctionBody("market_news_payload_item_is_valid");
+  assert.ok(
+    check.includes(
+      "private.market_news_detail_takes_function(p_item ->> 'detail')",
+    ) &&
+      check.includes("(p_item ->> 'functionKey') = 'other'") &&
+      check.includes(
+        "private.talent_role_function_is_known(p_item ->> 'functionKey')",
+      ),
+    "and the payload check asks for a known function that is not other",
+  );
+  assert.ok(!marketNewsFunctionKeys.includes("other" as never));
+});
+
+test("a candidate is one of the news kinds the domain lists, and only a high strength event", async () => {
+  const check = await latestCheck("market_news_company_candidates_event_check");
+  const kinds = /kind in \(([^)]*)\)/u.exec(check)?.[1];
+  assert.ok(kinds, "the check lists its kinds");
+  assert.deepEqual(
+    Array.from(kinds.matchAll(/'([a-z_]+)'/gu), (match) => match[1]!),
+    [...marketNewsSignalKinds],
+  );
+  assert.ok(check.includes("strength = 'high'"));
+  for (const kind of marketNewsSignalKinds) {
+    for (const [detail, strength] of Object.entries(
+      marketNewsDetailStrengths[kind],
+    )) {
+      if (strength === "high") {
+        assert.ok(
+          !(marketNewsFunctionDetails as readonly string[]).includes(detail),
+          `${detail} arms a candidate and so takes no function`,
+        );
+      }
+    }
+  }
+});
+
+test("the doors the news migration patched in place gain exactly the function, the rules in force and the two buckets", async () => {
+  const sql = await readFile(
+    new URL(
+      (await readdir(migrationsUrl))
+        .filter((entry) =>
+          entry.endsWith("_talent_intelligence_news_signal_kinds.sql"),
+        )
+        .at(-1)!,
+      migrationsUrl,
+    ),
+    "utf8",
+  );
+  const patches = Array.from(
+    sql.matchAll(
+      /array\[\s*'(private\.[a-z_]+)\([^']*',\s*\$old\$([\s\S]*?)\$old\$,\s*\$new\$([\s\S]*?)\$new\$\s*\]/gu,
+    ),
+    (match) => ({ added: match[3]!, door: match[1]!, removed: match[2]! }),
+  );
+  assert.deepEqual(
+    patches.map((patch) => [patch.door, patch.added.trim()]),
+    [
+      [
+        "private.record_market_news_research",
+        "entry.event_json ->> 'kind',\n      entry.event_json ->> 'functionKey',\n      entry.event_json ->> 'strength',",
+      ],
+      [
+        "private.settle_market_news_company_lookup",
+        "tracked.market_company_id, candidate_record.kind, null::text, candidate_record.strength,",
+      ],
+      [
+        "private.begin_market_news_research",
+        "'rules', private.market_signal_rules_in_force(policy_record),",
+      ],
+      [
+        "private.read_market_signal_inputs",
+        "policy_record := private.current_autonomous_sourcing_policy();\n  policy_record.market_signal_rules_json := private.market_signal_rules_in_force(policy_record);",
+      ],
+      [
+        "private.apply_market_company_signals",
+        "policy_record := private.current_autonomous_sourcing_policy();\n  policy_record.market_signal_rules_json := private.market_signal_rules_in_force(policy_record);\n  if p_policy_version_id <> policy_record.id",
+      ],
+      [
+        "private.load_autonomous_sourcing_review_metrics",
+        "strategy_change,leadership_arrival,tender_offer,none,untracked$signals$",
+      ],
+    ],
+  );
+  const original = await newsMigration();
+  assert.ok(
+    functionBody(original, "record_market_news_research").includes(
+      patches[0]!.removed,
+    ) &&
+      functionBody(original, "settle_market_news_company_lookup").includes(
+        patches[1]!.removed,
+      ) &&
+      functionBody(original, "begin_market_news_research").includes(
+        patches[2]!.removed,
+      ),
+    "and the text the news doors replace is the text of their original bodies",
+  );
+  const record = functionBody(original, "record_market_news_research");
+  assert.deepEqual(
+    Array.from(
+      record
+        .slice(record.search(/'schemaVersion', 1,\s+'taskId'/u))
+        .matchAll(/^\s*'([A-Za-z]+)'(?:,|$)/gmu),
+      (match) => match[1]!,
+    ).slice(0, marketNewsEvidenceKeys.length),
+    [...marketNewsEvidenceKeys],
+    "while the evidence the record door builds stays the closed six keys",
+  );
 });

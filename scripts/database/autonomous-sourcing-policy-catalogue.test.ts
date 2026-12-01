@@ -6,8 +6,8 @@ import {
   autonomousSourcingPolicyPairRules,
   autonomousSourcingPolicyProblemCodes,
   autonomousSourcingPolicySettings,
-  defaultMarketSignalRules,
-  parseMarketSignalRules,
+  defaultMarketSignalRulesDocument,
+  parseMarketSignalRulesDocument,
 } from "@provena/domain";
 import {
   autonomousSourcingPolicyReasonMaximum,
@@ -51,6 +51,8 @@ const changesMigration = () =>
   migrationNamed("_autonomous_sourcing_policy_changes.sql");
 const remainingLimitsMigration = () =>
   migrationNamed("_autonomous_sourcing_policy_remaining_limits.sql");
+const personaModeMigration = () =>
+  migrationNamed("_autonomous_sourcing_persona_mode.sql");
 
 /** The body of one function the migration creates, up to its closing `$function$`. */
 function functionBody(sql: string, name: string): string {
@@ -144,10 +146,11 @@ async function policyTable(): Promise<{
       /alter table app\.autonomous_sourcing_policy_versions\n([\s\S]*?);\n/gu,
     )) {
       const text = statement[1]!;
+      // A date column has no default: null is how the setting reads while it is unset.
       for (const match of text.matchAll(
-        /add column ([a-z_]+) (?:bigint|smallint|integer|jsonb) not null default\s+('(?:[^']|'')*'::jsonb|\d+)/gu,
+        /add column ([a-z_]+) (?:(?:bigint|smallint|integer|jsonb|boolean) not null default\s+('(?:[^']|'')*'::jsonb|\d+|true|false)|date(?=,|$))/gmu,
       )) {
-        columns.push({ defaultText: match[2]!, name: match[1]! });
+        columns.push({ defaultText: match[2] ?? "null", name: match[1]! });
       }
       for (const match of text.matchAll(/add constraint [a-z_]+ check \(/gu)) {
         checks.push(balanced(text, match.index + match[0].length - 1));
@@ -198,25 +201,40 @@ test("every policy column has a catalogue entry, and the catalogue has no other 
     names,
     autonomousSourcingPolicySettings.map((setting) => setting.key),
   );
-  assert.equal(names.length, 37);
+  assert.equal(names.length, 55);
   assert.equal(
     columns.length,
     metadataColumns.length + autonomousSourcingPolicySettings.length,
   );
+  // Each migration that adds a column counts the table before and after, so its own number stays the
+  // one it wrote while the table grows.
   assert.ok(
-    (await changesMigration()).includes(
-      `if column_total <> ${columns.length - 1} then`,
-    ),
+    (await changesMigration()).includes("if column_total <> 42 then"),
     "the first migration's self-check counts the columns it bounds",
   );
   const remaining = await remainingLimitsMigration();
   assert.ok(
-    remaining.includes(`if column_total <> ${columns.length - 1} then`),
+    remaining.includes("if column_total <> 42 then"),
     "the second migration counts the same columns before it adds one",
   );
   assert.ok(
-    remaining.includes(`not attribute_row.attisdropped) <> ${columns.length}`),
+    remaining.includes("not attribute_row.attisdropped) <> 43"),
     "and the columns after it",
+  );
+  const persona = await personaModeMigration();
+  assert.ok(
+    persona.includes("if column_total <> 43 then"),
+    "the persona mode migration counts the columns it finds",
+  );
+  assert.ok(
+    persona.includes(
+      `attribute_row.attnum > 0 and not attribute_row.attisdropped) <> ${columns.length}`,
+    ),
+    "and the columns it leaves",
+  );
+  assert.ok(
+    persona.includes("autonomous_sourcing_policy_limits()) <> 55"),
+    "and the 55 limits",
   );
 });
 
@@ -230,6 +248,11 @@ test("every default is the column's own default, and the seeded version's", asyn
     );
     if (setting.kind === "integer") {
       assert.equal(Number(column.defaultText), setting.default, setting.key);
+    } else if (setting.kind === "switch") {
+      assert.equal(column.defaultText, String(setting.default), setting.key);
+    } else if (setting.kind === "date") {
+      assert.equal(column.defaultText, "null", setting.key);
+      assert.equal(setting.default, null, setting.key);
     } else {
       const rules: unknown = JSON.parse(
         column
@@ -237,9 +260,9 @@ test("every default is the column's own default, and the seeded version's", asyn
           .replace(/'::jsonb$/u, "")
           .replaceAll("''", "'"),
       );
-      assert.deepEqual(rules, defaultMarketSignalRules);
-      assert.deepEqual(setting.default, defaultMarketSignalRules);
-      assert.notEqual(parseMarketSignalRules(rules), null);
+      assert.deepEqual(rules, defaultMarketSignalRulesDocument);
+      assert.deepEqual(setting.default, defaultMarketSignalRulesDocument);
+      assert.notEqual(parseMarketSignalRulesDocument(rules), null);
     }
   }
 });
@@ -248,7 +271,7 @@ test("the limits in force are the catalogue's, in the same order", async () => {
   const body = await latestFunctionBody("autonomous_sourcing_policy_limits");
   const rows = Array.from(
     body.matchAll(
-      /\((\d+), '([a-z_]+)', '(integer|rules)', (\d+|null), (\d+|null)\)/gu,
+      /\((\d+), '([a-z_]+)', '(integer|rules|switch|date)', (\d+|null), (\d+|null)\)/gu,
     ),
     (match) => ({
       key: match[2]!,

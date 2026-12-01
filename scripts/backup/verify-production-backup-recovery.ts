@@ -62,6 +62,10 @@ import {
   verifyAutonomousSourcingPolicyRecoveryFixture,
   type AutonomousSourcingPolicyRecoveryExpectation,
 } from "./autonomous-sourcing-policy-recovery-fixture.js";
+import {
+  verifyTalentIntelligencePolicyRecoveryFixture,
+  type TalentIntelligencePolicyRecoveryExpectation,
+} from "./talent-intelligence-policy-recovery-fixture.js";
 
 const failureMessage = "Production backup recovery verification failed.";
 const databaseNamePattern = /^provena_recovery_[0-9a-f]{32}$/u;
@@ -75,6 +79,7 @@ export interface ProductionBackupRecoveryFixtureExpectation {
   readonly enrichment?: EnrichmentRecoveryExpectation;
   readonly linkedin?: LinkedInRecoveryExpectation;
   readonly policy?: AutonomousSourcingPolicyRecoveryExpectation;
+  readonly talentIntelligence?: TalentIntelligencePolicyRecoveryExpectation;
 }
 
 interface CompletionVersion {
@@ -761,6 +766,11 @@ export async function restoreProductionBackupLocally(
         await verifyAutonomousSourcingPolicyRecoveryFixture(
           verification,
           fixtureExpectation.policy,
+        );
+      if (fixtureExpectation?.talentIntelligence !== undefined)
+        await verifyTalentIntelligencePolicyRecoveryFixture(
+          verification,
+          fixtureExpectation.talentIntelligence,
         );
       await clearRecoveryAuthUserPlaceholders(verification, boundAuthUserIds);
       await verifyProductionBackupSchema(verification, manifest);

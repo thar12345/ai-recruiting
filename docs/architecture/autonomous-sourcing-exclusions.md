@@ -92,6 +92,10 @@ not cover "Acme".
 of each target, the client's own first. `private.autonomous_sourcing_target_is_excluded`
 answers for one target. Both are helpers with no runtime grant.
 
+The role target ranking reads the Role's exclusions through
+`private.autonomous_sourcing_exclusion_matches` and never writes them, as described in
+[role-target-recommendations.md](role-target-recommendations.md).
+
 ## Enforcement
 
 | Point                                                | What it does with a covered company                            |

@@ -238,25 +238,47 @@ describe("AutonomousSourcingMetricsScreen", () => {
     expect(screen.getByText(metrics.tables.company.note)).toBeVisible();
   });
 
-  it("lists the twelve signal rows under the existing kind names, and says why they do not add up", () => {
+  it("lists the sixteen signal rows under the kind names, with no row for a team signal, and says why they do not add up", () => {
     showRole();
 
+    const marketSignals = englishMessages.Product.MarketSignals;
     const rows = bodyRows(`Approval by market signal, ${metrics.groups.all}`);
     expect(
       rows.map((row) => within(row).getAllByRole("cell")[0]?.textContent),
     ).toEqual([
-      ...Object.values(englishMessages.Product.MarketSignals.kinds),
+      ...Object.entries(marketSignals.kinds)
+        .filter(([kind]) => kind !== "function_shrinking")
+        .map(([kind, name]) =>
+          kind === "tender_offer"
+            ? `${name}${marketSignals.coverage.tender_offer}`
+            : name,
+        ),
       metrics.signals.none,
       metrics.signals.untracked,
     ]);
     expect(within(rows[0]!).getByText("6 of 10 approved (60%)")).toBeVisible();
     expect(
-      within(rows[11]!).getByText(
+      within(rows[15]!).getByText(
         "Too few decisions to show a rate: 6 decided, 10 needed.",
       ),
     ).toBeVisible();
-    expect(within(rows[11]!).getByText("6 of 10 decided")).toBeVisible();
+    expect(within(rows[15]!).getByText("6 of 10 decided")).toBeVisible();
     expect(screen.getByText(metrics.tables.signal.note)).toBeVisible();
+  });
+
+  it("says a tender offer appears only when it is reported publicly, on its row alone", () => {
+    showRole();
+
+    const rows = bodyRows(`Approval by market signal, ${metrics.groups.all}`);
+    const sentence =
+      englishMessages.Product.MarketSignals.coverage.tender_offer;
+    const withSentence = rows.filter((row) =>
+      within(row).queryByText(sentence),
+    );
+    expect(withSentence).toHaveLength(1);
+    expect(
+      within(withSentence[0]!).getAllByRole("cell")[0]?.textContent,
+    ).toContain(englishMessages.Product.MarketSignals.kinds.tender_offer);
   });
 
   it("states how to read the figures, and the Role-only and settings notes only where they apply", () => {

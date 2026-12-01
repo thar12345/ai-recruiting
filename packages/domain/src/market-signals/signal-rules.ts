@@ -1,5 +1,5 @@
 /**
- * The three signals a rule over stored figures derives, and one company's whole evaluation.
+ * The six signals a rule over stored figures derives, and one company's whole evaluation.
  *
  * Every function here is pure: the day is an argument, and nothing reads a clock, a database or
  * the network. All arithmetic is in integers. A change is `floor((a - b) * 10000 / b)` in basis
@@ -11,6 +11,13 @@
  * without a scale factor taken from the days both observed the company, and never at all when
  * that factor is missing or implausible: clamping it would turn a real calibration gap into a
  * fake shrink.
+ *
+ * Three of the rules read what the monthly company enrichment stored and not the two headcount
+ * providers: a recent funding round, a team that is shrinking while the company is not, and open
+ * jobs that have fallen against their recent average. Each answers `unknown` when its series was
+ * last stored more than the policy's fresh days before the evaluation. The team rule is the only
+ * one that is about a team: it runs once for each of the twelve functions, and the signal it
+ * writes names the function and does not count in the company's score.
  */
 
 import {
@@ -18,6 +25,7 @@ import {
   wholeMonthsBetweenDays,
   type CalendarDay,
 } from "../partial-date-months.ts";
+import type { TalentFunctionKey } from "../talent-intelligence/role-function.ts";
 import type { MarketHeadcountProvider } from "./headcount-backfill.ts";
 import {
   marketOpennessScore,
@@ -34,7 +42,9 @@ import {
   isMarketSignalLive,
   marketSignalDataRuleKinds,
   marketSignalDerivationSchemaVersion,
+  marketSignalFunctionKeys,
   type MarketSignalDataRuleKind,
+  type MarketSignalFunctionKey,
   type MarketSignalKind,
   type MarketSignalOrigin,
   type MarketSignalRules,
@@ -69,7 +79,49 @@ export type MarketSignalRecord = Readonly<{
   lastConfirmedOn: string | null;
   isLive: boolean;
   dedupeKey: string;
+  /** The team the signal is about, or null for a company-wide signal. */
+  functionKey: MarketSignalFunctionKey | null;
 }>;
+
+/**
+ * What the monthly company enrichment stored, as the rules read it. A `...StoredOn` day is the day
+ * the series' newest successful fetch settled, null when no fetch stored that series. Rounds and
+ * points are the newest observation of each key, within the window the read door applies.
+ */
+export type MarketCompanyEnrichmentFacts = Readonly<{
+  fundingStoredOn: string | null;
+  functionHeadcountStoredOn: string | null;
+  openJobsStoredOn: string | null;
+  fundingRounds: readonly Readonly<{
+    announcedOn: string;
+    roundType: string;
+    amountUsd: number | null;
+  }>[];
+  functionHeadcount: readonly Readonly<{
+    functionKey: TalentFunctionKey;
+    providerLabel: string;
+    /** The first day of the month. */
+    periodMonth: string;
+    observedOn: string;
+    headcount: number;
+  }>[];
+  openJobs: readonly Readonly<{
+    /** The first day of the month. */
+    periodMonth: string;
+    observedOn: string;
+    openJobs: number;
+  }>[];
+}>;
+
+export const emptyMarketCompanyEnrichmentFacts: MarketCompanyEnrichmentFacts =
+  Object.freeze({
+    fundingRounds: Object.freeze([]),
+    fundingStoredOn: null,
+    functionHeadcount: Object.freeze([]),
+    functionHeadcountStoredOn: null,
+    openJobs: Object.freeze([]),
+    openJobsStoredOn: null,
+  });
 
 export type MarketCompanySignalInput = Readonly<{
   trackingStatus: "tracked" | "dormant";
@@ -77,6 +129,7 @@ export type MarketCompanySignalInput = Readonly<{
   listedOn: string | null;
   points: readonly MarketHeadcountPoint[];
   funding: MarketFundingFact | null;
+  enrichment: MarketCompanyEnrichmentFacts;
   signals: readonly MarketSignalRecord[];
 }>;
 
@@ -92,7 +145,11 @@ export type MarketSignalUnknownReason =
   | "no_scale"
   | "base_too_small"
   | "no_snapshot"
-  | "no_round";
+  | "no_round"
+  | "no_enrichment"
+  | "enrichment_stale"
+  | "team_not_reported"
+  | "no_history";
 
 export type MarketSignalFalseReason =
   | "decline_below_threshold"
@@ -101,7 +158,13 @@ export type MarketSignalFalseReason =
   | "acquired"
   | "round_token"
   | "round_too_recent"
-  | "round_too_old";
+  | "round_too_old"
+  | "no_stored_round"
+  | "team_too_small"
+  | "company_shrinking"
+  | "average_below_minimum"
+  | "drop_below_threshold"
+  | "hiring_freeze_live";
 
 export type MarketSignalRuleEvaluation =
   | Readonly<{
@@ -118,6 +181,8 @@ export type MarketSignalRuleEvaluation =
 export type MarketSignalRuleOutcome =
   | Readonly<{
       kind: MarketSignalDataRuleKind;
+      /** The team a `function_shrinking` outcome is for, null for a company-wide rule. */
+      functionKey: MarketSignalFunctionKey | null;
       state: "true";
       strength: MarketSignalStrength;
       occurredOn: string;
@@ -127,6 +192,7 @@ export type MarketSignalRuleOutcome =
     }>
   | Readonly<{
       kind: MarketSignalDataRuleKind;
+      functionKey: MarketSignalFunctionKey | null;
       state: "false" | "unknown" | "stale";
       strength: null;
       occurredOn: null;
@@ -134,6 +200,30 @@ export type MarketSignalRuleOutcome =
       evidence: null;
       live: false;
     }>;
+
+/** One place a data rule's outcome goes: a company-wide kind, or `function_shrinking` for one team. */
+export type MarketSignalRuleSlot = Readonly<{
+  kind: MarketSignalDataRuleKind;
+  functionKey: MarketSignalFunctionKey | null;
+}>;
+
+/**
+ * The fixed slots of a derivation, in order: the five company-wide rules in data-kind order, then
+ * `function_shrinking` for each of the twelve functions. A fixed set lets the apply door prove a
+ * derivation is complete without knowing which teams exist.
+ */
+export const marketSignalRuleSlots: readonly MarketSignalRuleSlot[] =
+  Object.freeze([
+    ...marketSignalDataRuleKinds
+      .filter((kind) => kind !== "function_shrinking")
+      .map((kind) => Object.freeze({ functionKey: null, kind })),
+    ...marketSignalFunctionKeys.map((functionKey) =>
+      Object.freeze({
+        functionKey,
+        kind: "function_shrinking" as const,
+      }),
+    ),
+  ]);
 
 /** The document the apply door takes: the rules' states, the score and the signals that count. */
 export type MarketCompanySignalDerivation = Readonly<{
@@ -576,6 +666,281 @@ function evaluateVestingCohort(
   };
 }
 
+/**
+ * Whether a series stored on `storedOn` may be judged on `asOf`. A series no fetch stored is
+ * `no_enrichment`, and one stored more than the policy's fresh days ago is `enrichment_stale`. The
+ * signal a stale series raised ends as `data_stale` after the grace days.
+ */
+function enrichmentUnknown(
+  storedOn: string | null,
+  rules: MarketSignalRules,
+  asOf: string,
+): MarketSignalRuleEvaluation | null {
+  if (storedOn === null) return { reason: "no_enrichment", state: "unknown" };
+  const age = daysBetweenTexts(storedOn, asOf);
+  if (age === null || age > rules.enrichment.freshDays) {
+    return { reason: "enrichment_stale", state: "unknown" };
+  }
+  return null;
+}
+
+/** The first day of the month `months` before the month of a `YYYY-MM-DD` day, or null. */
+function monthStartBefore(day: string, months: number): string | null {
+  const parsed = parseCalendarDay(day);
+  if (parsed === null) return null;
+  const index = parsed.year * 12 + (parsed.month - 1) - months;
+  const year = Math.floor(index / 12);
+  return formatCalendarDay({ day: 1, month: index - year * 12 + 1, year });
+}
+
+/**
+ * Recent raise: the newest stored funding round that was announced no later than the day is less
+ * than the policy's months old. Any round type counts, because the vocabulary of Crustdata's round
+ * types is not proven. A company with stored rounds that are all older is false, not unknown.
+ */
+function evaluateRecentRaise(
+  input: MarketCompanySignalInput,
+  rules: MarketSignalRules,
+  asOf: string,
+  today: CalendarDay,
+): MarketSignalRuleEvaluation {
+  const facts = input.enrichment;
+  const unknown = enrichmentUnknown(facts.fundingStoredOn, rules, asOf);
+  if (unknown !== null) return unknown;
+  let newest: MarketCompanyEnrichmentFacts["fundingRounds"][number] | null =
+    null;
+  for (const round of facts.fundingRounds) {
+    if (parseCalendarDay(round.announcedOn) === null) continue;
+    if (round.announcedOn > asOf) continue;
+    if (
+      newest === null ||
+      round.announcedOn > newest.announcedOn ||
+      (round.announcedOn === newest.announcedOn &&
+        round.roundType < newest.roundType)
+    ) {
+      newest = round;
+    }
+  }
+  if (newest === null) return { reason: "no_stored_round", state: "false" };
+  const announced = parseCalendarDay(newest.announcedOn)!;
+  const months = wholeMonthsBetweenDays(announced, today);
+  if (months >= rules.recentRaise.months) {
+    return { reason: "round_too_old", state: "false" };
+  }
+  return {
+    evidence: {
+      amountUsd: newest.amountUsd,
+      roundMonths: months,
+      roundOn: newest.announcedOn,
+      roundType: newest.roundType,
+    },
+    occurredOn: newest.announcedOn,
+    state: "true",
+    strength: rules.recentRaise.strength,
+  };
+}
+
+/**
+ * Function shrinking: one team has at least the policy's share fewer people than it had the policy's
+ * months before the newest stored month, it was not tiny then, and it shrank by at least the policy's
+ * gap more than the company did over the same months. The company figure is the sum of every team
+ * label of the same series, `other` included, so no scale between providers is needed and no
+ * company total has to be stored. A team's labels are summed over those with a point in both
+ * months; a team with no point in the newest month is `unknown`, not shrunk.
+ */
+function evaluateFunctionShrinking(
+  functionKey: MarketSignalFunctionKey,
+  input: MarketCompanySignalInput,
+  rules: MarketSignalRules,
+  asOf: string,
+): MarketSignalRuleEvaluation {
+  const facts = input.enrichment;
+  const unknown = enrichmentUnknown(
+    facts.functionHeadcountStoredOn,
+    rules,
+    asOf,
+  );
+  if (unknown !== null) return unknown;
+  const points = facts.functionHeadcount;
+  let newestMonth: string | null = null;
+  for (const point of points) {
+    if (newestMonth === null || point.periodMonth > newestMonth) {
+      newestMonth = point.periodMonth;
+    }
+  }
+  if (newestMonth === null)
+    return { reason: "no_current_point", state: "unknown" };
+  const month = newestMonth;
+  let newestObservedOn = "";
+  for (const point of points) {
+    if (point.periodMonth === month && point.observedOn > newestObservedOn) {
+      newestObservedOn = point.observedOn;
+    }
+  }
+  const age = daysBetweenTexts(newestObservedOn, asOf);
+  if (age === null || age > rules.enrichment.freshDays) {
+    return { reason: "no_current_point", state: "unknown" };
+  }
+  const settings = rules.functionShrinking;
+  const anchorMonth = monthStartBefore(month, settings.months);
+  if (anchorMonth === null) return { reason: "no_anchor", state: "unknown" };
+
+  const countAt = (label: string, atMonth: string, key: TalentFunctionKey) =>
+    points.find(
+      (point) =>
+        point.periodMonth === atMonth &&
+        point.providerLabel === label &&
+        point.functionKey === key,
+    )?.headcount;
+  const labels = new Map<string, TalentFunctionKey>();
+  for (const point of points) {
+    labels.set(
+      `${point.functionKey}:${point.providerLabel}`,
+      point.functionKey,
+    );
+  }
+
+  if (
+    !points.some(
+      (point) =>
+        point.functionKey === functionKey && point.periodMonth === month,
+    )
+  ) {
+    return { reason: "team_not_reported", state: "unknown" };
+  }
+  let teamBase = 0;
+  let teamNow = 0;
+  let teamLabels = 0;
+  let companyBase = 0;
+  let companyNow = 0;
+  for (const [identity, key] of labels) {
+    const label = identity.slice(key.length + 1);
+    const base = countAt(label, anchorMonth, key);
+    const now = countAt(label, month, key);
+    if (base === undefined || now === undefined) continue;
+    companyBase += base;
+    companyNow += now;
+    if (key === functionKey) {
+      teamBase += base;
+      teamNow += now;
+      teamLabels += 1;
+    }
+  }
+  if (teamLabels === 0 || companyBase === 0) {
+    return { reason: "no_anchor", state: "unknown" };
+  }
+  if (teamBase < settings.minimumTeamHeadcount) {
+    return { reason: "team_too_small", state: "false" };
+  }
+  const declineBp = floorDivide((teamBase - teamNow) * 10_000, teamBase);
+  if (declineBp < settings.minimumDeclinePercent * 100) {
+    return { reason: "decline_below_threshold", state: "false" };
+  }
+  const companyDeclineBp = floorDivide(
+    (companyBase - companyNow) * 10_000,
+    companyBase,
+  );
+  if (declineBp - companyDeclineBp < settings.minimumGapPercent * 100) {
+    return { reason: "company_shrinking", state: "false" };
+  }
+  return {
+    evidence: {
+      anchorMonth,
+      companyBase,
+      companyDeclineBp,
+      companyNow,
+      declineBp,
+      periodMonth: month,
+      teamBase,
+      teamNow,
+    },
+    occurredOn: null,
+    state: "true",
+    strength:
+      declineBp >= settings.highDeclinePercent * 100 ? "high" : "medium",
+  };
+}
+
+/**
+ * Hiring slowdown: the open jobs of the newest stored month are at least the policy's share below
+ * the average of the months before it, and that average was not tiny. A company-wide news
+ * `hiring_freeze` that is live makes the rule false, so the same slowdown is not counted twice and
+ * an open slowdown ends the day a freeze is recorded.
+ */
+function evaluateHiringSlowdown(
+  input: MarketCompanySignalInput,
+  rules: MarketSignalRules,
+  asOf: string,
+): MarketSignalRuleEvaluation {
+  if (
+    input.signals.some(
+      (signal) =>
+        signal.kind === "hiring_freeze" &&
+        signal.functionKey === null &&
+        isMarketSignalLive(signal, rules, asOf),
+    )
+  ) {
+    return { reason: "hiring_freeze_live", state: "false" };
+  }
+  const facts = input.enrichment;
+  const unknown = enrichmentUnknown(facts.openJobsStoredOn, rules, asOf);
+  if (unknown !== null) return unknown;
+  const points = facts.openJobs;
+  let newestMonth: string | null = null;
+  for (const point of points) {
+    if (newestMonth === null || point.periodMonth > newestMonth) {
+      newestMonth = point.periodMonth;
+    }
+  }
+  if (newestMonth === null)
+    return { reason: "no_current_point", state: "unknown" };
+  const month = newestMonth;
+  let newestObservedOn = "";
+  for (const point of points) {
+    if (point.periodMonth === month && point.observedOn > newestObservedOn) {
+      newestObservedOn = point.observedOn;
+    }
+  }
+  const age = daysBetweenTexts(newestObservedOn, asOf);
+  if (age === null || age > rules.enrichment.freshDays) {
+    return { reason: "no_current_point", state: "unknown" };
+  }
+  const settings = rules.hiringSlowdown;
+  const byMonth = new Map(
+    points.map((point) => [point.periodMonth, point.openJobs]),
+  );
+  const now = byMonth.get(month)!;
+  let sum = 0;
+  for (let back = 1; back <= settings.averageMonths; back += 1) {
+    const before = monthStartBefore(month, back);
+    const count = before === null ? undefined : byMonth.get(before);
+    if (count === undefined) return { reason: "no_history", state: "unknown" };
+    sum += count;
+  }
+  if (sum < settings.minimumAverageOpenJobs * settings.averageMonths) {
+    return { reason: "average_below_minimum", state: "false" };
+  }
+  const dropBp = floorDivide(
+    (sum - settings.averageMonths * now) * 10_000,
+    sum,
+  );
+  if (dropBp < settings.minimumDropPercent * 100) {
+    return { reason: "drop_below_threshold", state: "false" };
+  }
+  return {
+    evidence: {
+      averageMonths: settings.averageMonths,
+      averageOpenJobs: floorDivide(sum, settings.averageMonths),
+      dropBp,
+      openJobs: now,
+      periodMonth: month,
+    },
+    occurredOn: null,
+    state: "true",
+    strength: settings.strength,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // One company's evaluation
 // ---------------------------------------------------------------------------
@@ -583,10 +948,12 @@ function evaluateVestingCohort(
 function openDataSignal(
   signals: readonly MarketSignalRecord[],
   kind: MarketSignalDataRuleKind,
+  functionKey: MarketSignalFunctionKey | null,
 ): MarketSignalRecord | undefined {
   return signals.find(
     (signal) =>
       signal.kind === kind &&
+      signal.functionKey === functionKey &&
       signal.origin === "data_rule" &&
       signal.endedOn === null,
   );
@@ -594,12 +961,19 @@ function openDataSignal(
 
 function evaluateRule(
   kind: MarketSignalDataRuleKind,
+  functionKey: MarketSignalFunctionKey | null,
   input: MarketCompanySignalInput,
   rules: MarketSignalRules,
   asOf: string,
   today: CalendarDay,
 ): MarketSignalRuleEvaluation {
   switch (kind) {
+    case "recent_raise":
+      return evaluateRecentRaise(input, rules, asOf, today);
+    case "function_shrinking":
+      return evaluateFunctionShrinking(functionKey!, input, rules, asOf);
+    case "hiring_slowdown":
+      return evaluateHiringSlowdown(input, rules, asOf);
     case "headcount_shrinking":
       return evaluateHeadcountShrinking(input, rules, asOf, today);
     case "stalled_funding":
@@ -611,17 +985,25 @@ function evaluateRule(
 
 /**
  * What one data rule finds on a day, with the reason when it is not true. The stored signals
- * only matter to stalled funding, which is false for a company that has been acquired.
+ * only matter to stalled funding, which is false for a company that has been acquired, and to
+ * hiring slowdown, which is false while a company-wide hiring freeze is live. `function_shrinking`
+ * is evaluated for one team and takes its function; no other kind takes one.
  */
 export function evaluateMarketSignalRule(
   kind: MarketSignalDataRuleKind,
   input: MarketCompanySignalInput,
   rules: MarketSignalRules,
   asOf: string,
+  functionKey: MarketSignalFunctionKey | null = null,
 ): MarketSignalRuleEvaluation {
   const today = parseCalendarDay(asOf);
   if (today === null) throw new Error("The evaluation day is malformed.");
-  return evaluateRule(kind, input, rules, asOf, today);
+  if ((kind === "function_shrinking") !== (functionKey !== null)) {
+    throw new Error(
+      "Function shrinking is evaluated for one function, and no other rule takes one.",
+    );
+  }
+  return evaluateRule(kind, functionKey, input, rules, asOf, today);
 }
 
 /** Whether an open signal has gone unconfirmed for longer than the grace days. */
@@ -669,16 +1051,27 @@ export function deriveMarketCompanySignals(
   const reopenedIds = new Set<string>();
   const newSignals: MarketScoredSignal[] = [];
 
-  for (const kind of marketSignalDataRuleKinds) {
-    const open = openDataSignal(input.signals, kind);
-    const evaluation = evaluateRule(kind, input, rules, asOf, today);
+  for (const { kind, functionKey } of marketSignalRuleSlots) {
+    const open = openDataSignal(input.signals, kind, functionKey);
+    const evaluation = evaluateRule(
+      kind,
+      functionKey,
+      input,
+      rules,
+      asOf,
+      today,
+    );
 
     if (evaluation.state === "true") {
       const occurredOn = evaluation.occurredOn ?? open?.occurredOn ?? asOf;
-      const dedupeKey = `${kind}:${occurredOn}`;
+      const dedupeKey =
+        functionKey === null
+          ? `${kind}:${occurredOn}`
+          : `${kind}:${functionKey}:${occurredOn}`;
       outcomes.push({
         dedupeKey,
         evidence: evaluation.evidence,
+        functionKey,
         kind,
         live: true,
         occurredOn,
@@ -692,10 +1085,13 @@ export function deriveMarketCompanySignals(
       if (open !== undefined) droppedIds.add(open.id);
       const earlier = input.signals.find(
         (signal) =>
-          signal.origin === "data_rule" && signal.dedupeKey === dedupeKey,
+          signal.origin === "data_rule" &&
+          signal.functionKey === functionKey &&
+          signal.dedupeKey === dedupeKey,
       );
       if (earlier === undefined) {
         newSignals.push({
+          functionKey,
           kind,
           occurredOn,
           strength: evaluation.strength,
@@ -709,7 +1105,7 @@ export function deriveMarketCompanySignals(
 
     let state: "false" | "unknown" | "stale" = "false";
     if (evaluation.state === "unknown") {
-      unknownReasons[kind] = evaluation.reason;
+      if (functionKey === null) unknownReasons[kind] = evaluation.reason;
       state =
         open !== undefined && isUnconfirmedTooLong(open, rules, asOf)
           ? "stale"
@@ -719,6 +1115,7 @@ export function deriveMarketCompanySignals(
     outcomes.push({
       dedupeKey: null,
       evidence: null,
+      functionKey,
       kind,
       live: false,
       occurredOn: null,
@@ -737,6 +1134,7 @@ export function deriveMarketCompanySignals(
     if (!counts) continue;
     liveSignalIds.push(signal.id);
     live.push({
+      functionKey: signal.functionKey,
       kind: signal.kind,
       occurredOn: signal.occurredOn,
       strength: restatedStrength.get(signal.id) ?? signal.strength,

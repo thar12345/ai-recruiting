@@ -411,6 +411,27 @@ export async function prepareStagingMaintenance(
     )
       throw failure();
   };
+  /**
+   * Vercel accepts only a deployment that has served production traffic as a
+   * rollback target. A production build recorded before it was promoted is
+   * STAGED and must be promoted instead (the 2026-11-30 production window hit
+   * 422 here). Any other substate is refused, so the write is chosen from
+   * metadata and never by retrying a refused routing request.
+   */
+  const routingPath = (
+    bootstrap: Record<string, unknown>,
+    runtime: (typeof runtimes)[number],
+  ) => {
+    const project = encodeURIComponent(runtime.projectId);
+    const target = encodeURIComponent(runtime.bootstrap);
+    if (bootstrap.readySubstate === "PROMOTED")
+      // https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id
+      return `/v1/projects/${project}/rollback/${target}`;
+    if (bootstrap.readySubstate === "STAGED")
+      // Points the production domains at an existing production build; never rebuilds.
+      return `/v10/projects/${project}/promote/${target}`;
+    throw failure();
+  };
   const probe = async (
     runtime: (typeof runtimes)[number],
     origin: string,
@@ -463,6 +484,8 @@ export async function prepareStagingMaintenance(
         !/^[a-zA-Z0-9-]+[.]vercel[.]app$/.test(bootstrap.url)
       )
         throw failure();
+      stage = "bootstrap_substate";
+      routingPath(bootstrap, runtime);
       stage = "bootstrap_health";
       await probe(runtime, bootstrap.url, "/api/health", 200, { status: "ok" });
       stage = "bootstrap_readiness";
@@ -544,23 +567,22 @@ export async function prepareStagingMaintenance(
       if (current.id !== before[index]) throw failure();
       checkIdentity(current, runtime, String(current.id));
       if (current.id !== runtime.bootstrap) {
+        // Re-read the bootstrap so the write matches its substate right now.
+        stage = "bootstrap_identity";
+        const bootstrap = await deployment(runtime.bootstrap);
+        checkIdentity(bootstrap, runtime, runtime.bootstrap);
+        stage = "bootstrap_substate";
+        const pathname = routingPath(bootstrap, runtime);
         stage = "request";
-        // Official previous-production deployment API; changes routing, never rebuilds.
-        // https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id
-        const response = await ports.fetchApi(
-          vercel(
-            `/v1/projects/${encodeURIComponent(runtime.projectId)}/rollback/${encodeURIComponent(runtime.bootstrap)}`,
-          ),
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${env.VERCEL_TOKEN}`,
-              "Content-Type": "application/json",
-            },
-            signal: AbortSignal.timeout(30_000),
-            redirect: "error",
+        const response = await ports.fetchApi(vercel(pathname), {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.VERCEL_TOKEN}`,
+            "Content-Type": "application/json",
           },
-        );
+          signal: AbortSignal.timeout(30_000),
+          redirect: "error",
+        });
         if (!response.ok) {
           // Never retry an ambiguous routing mutation blindly; name the status.
           stage = `http_${response.status}`;

@@ -1,5 +1,6 @@
 import {
   marketNewsDetailStrengths,
+  marketNewsFunctionKeys,
   marketNewsResearchDetails,
   marketNewsResearchKinds,
 } from "@provena/domain";
@@ -15,6 +16,7 @@ import {
 const event = {
   company: { domain: "northwind-robotics.example", name: "Northwind Robotics" },
   detail: "scale_notable",
+  function: null,
   kind: "layoffs",
   occurredOn: "2026-11-10",
   sourceUrl: "https://news.example/stories/northwind-layoffs",
@@ -61,6 +63,7 @@ describe("market news research output", () => {
     for (const key of [
       "company",
       "detail",
+      "function",
       "kind",
       "occurredOn",
       "sourceUrl",
@@ -81,6 +84,8 @@ describe("market news research output", () => {
     expect(parses({ events: {} })).toBe(false);
     expect(parses({ events: [null] })).toBe(false);
     expect(parses({ events: [{ ...event, kind: 1 }] })).toBe(false);
+    expect(parses({ events: [{ ...event, function: 1 }] })).toBe(false);
+    expect(parses({ events: [{ ...event, function: ["sales"] }] })).toBe(false);
     expect(parses({ events: [{ ...event, occurredOn: 20261110 }] })).toBe(
       false,
     );
@@ -88,6 +93,12 @@ describe("market news research output", () => {
     expect(
       parses({ events: [{ ...event, company: { domain: 1, name: "x" } }] }),
     ).toBe(false);
+  });
+
+  it("accepts a function as null or a string, and leaves the closed list to the schema and the grounding", () => {
+    expect(parses({ events: [{ ...event, function: "sales" }] })).toBe(true);
+    expect(parses({ events: [{ ...event, function: null }] })).toBe(true);
+    expect(parses({ events: [{ ...event, function: "plumbing" }] })).toBe(true);
   });
 
   it("accepts a string the code will drop, so one bad event does not waste the answer", () => {
@@ -188,6 +199,24 @@ describe("marketNewsResearchJsonSchema", () => {
     }
   });
 
+  it("asks for a function from the role list without other, or null", () => {
+    expect(eventProperties.function.anyOf).toEqual([
+      { enum: [...marketNewsFunctionKeys], type: "string" },
+      { type: "null" },
+    ]);
+    expect(eventProperties.function.anyOf[0]?.enum).not.toContain("other");
+    expect(
+      marketNewsResearchJsonSchema.properties.events.items.required,
+    ).toEqual([
+      "kind",
+      "company",
+      "occurredOn",
+      "sourceUrl",
+      "detail",
+      "function",
+    ]);
+  });
+
   it("asks for a day by its shape and lets the day be null", () => {
     expect(eventProperties.occurredOn.anyOf).toEqual([
       { pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", type: "string" },
@@ -208,6 +237,7 @@ describe("marketNewsResearchJsonSchema", () => {
     expect(Object.keys(eventProperties).sort()).toEqual([
       "company",
       "detail",
+      "function",
       "kind",
       "occurredOn",
       "sourceUrl",

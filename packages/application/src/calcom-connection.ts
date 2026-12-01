@@ -334,6 +334,7 @@ async function usableAccessToken(
 
 async function replaceWebhook(
   deps: CalcomConnectionWorkDependencies,
+  claim: CalcomConnectionWorkClaim,
   accessToken: string,
   subscriberUrl: string,
   credentialConsumed: boolean,
@@ -341,22 +342,27 @@ async function replaceWebhook(
   | Readonly<{ ok: true; id: string; secret: string }>
   | Readonly<{ ok: false; settlement: CalcomConnectionSettlement }>
 > {
-  // An interrupted earlier attempt may have created a webhook already; every
-  // webhook at Provena's URL for this connection is replaced, never doubled.
-  const existing = await deps.api.listWebhooks(accessToken);
-  if (existing.outcome !== "ok")
-    return {
-      ok: false,
-      settlement: fromApi(existing, credentialConsumed, "webhook_list"),
-    };
-  for (const webhook of existing.value) {
-    if (webhook.subscriberUrl !== subscriberUrl) continue;
-    const deleted = await deps.api.deleteWebhook(accessToken, webhook.id);
-    if (deleted.outcome !== "ok")
+  // An interrupted earlier API-key attempt may have created a webhook already;
+  // every webhook at Provena's URL for this connection is replaced, never
+  // doubled. OAuth setup skips the list: the Provena OAuth client is not
+  // registered for WEBHOOK_READ, and a spent code is never retried, so no
+  // earlier attempt with this grant can have left a webhook behind.
+  if (claim.authKind === "api_key") {
+    const existing = await deps.api.listWebhooks(accessToken);
+    if (existing.outcome !== "ok")
       return {
         ok: false,
-        settlement: fromApi(deleted, credentialConsumed, "webhook_delete"),
+        settlement: fromApi(existing, credentialConsumed, "webhook_list"),
       };
+    for (const webhook of existing.value) {
+      if (webhook.subscriberUrl !== subscriberUrl) continue;
+      const deleted = await deps.api.deleteWebhook(accessToken, webhook.id);
+      if (deleted.outcome !== "ok")
+        return {
+          ok: false,
+          settlement: fromApi(deleted, credentialConsumed, "webhook_delete"),
+        };
+    }
   }
   const secret = deps.newWebhookSecret();
   const created = await deps.api.createWebhook(accessToken, {
@@ -410,6 +416,7 @@ async function setup(
       : failure(profile.errorCode, profile.retryable, false, consumed);
   const webhook = await replaceWebhook(
     deps,
+    claim,
     tokens.accessToken,
     deps.webhookUrl(claim.publicId),
     consumed,
@@ -446,6 +453,15 @@ async function teardown(
     return access.settlement.outcome === "failed" && access.settlement.revoked
       ? { outcome: "torn_down" }
       : access.settlement;
+  // An OAuth grant cannot list webhooks (no WEBHOOK_READ), so it removes the
+  // one webhook setup recorded; WEBHOOK_WRITE covers the delete.
+  if (claim.authKind === "oauth") {
+    if (claim.webhookId === null) return { outcome: "torn_down" };
+    const deleted = await deps.api.deleteWebhook(access.token, claim.webhookId);
+    return deleted.outcome === "failed"
+      ? fromApi(deleted, false)
+      : { outcome: "torn_down" };
+  }
   const subscriberUrl = deps.webhookUrl(claim.publicId);
   const existing = await deps.api.listWebhooks(access.token);
   if (existing.outcome === "unauthorized") return { outcome: "torn_down" };

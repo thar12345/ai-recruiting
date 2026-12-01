@@ -5940,6 +5940,10 @@
       "pending": "Saving",
       "truncated": "More active Roles exist than this page lists.",
       "metricsLink": "Review metrics across Roles",
+      "rolePersonas": {
+        "line": "This Role runs on the new sourcing.",
+        "link": "Open {role} in the new sourcing"
+      },
       "readiness": {
         "role_brain_not_approved": "The Role Brain isn't approved and current yet, so this Role can't be switched on.",
         "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on.",
@@ -6009,7 +6013,7 @@
         "started": "The cycle was started. The company list fills in as it runs.",
         "blockers": {
           "not_enabled": "Autonomous sourcing is off for this Role. Switch it on from the Autonomous sourcing page to start a cycle.",
-          "paused": "Autonomous sourcing paused itself for this Role, so a cycle can't start.",
+          "paused": "Autonomous sourcing is paused for this Role, so a cycle can't start.",
           "role_inactive": "This Role isn't active, so a cycle can't start.",
           "role_brain_not_approved": "The Role Brain isn't approved and current yet, so a cycle can't start.",
           "company_brain_missing": "The client has no Company Brain yet, so a cycle can't start.",
@@ -6042,14 +6046,16 @@
           "seniority_band_missing": "The approved Role Brain has no seniority band, so the next cycle can't start. Set one in the Seniority section of the Role Brain and approve it."
         },
         "pause": {
-          "title": "Autonomous sourcing paused itself",
+          "title": "Autonomous sourcing is paused",
           "reasons": {
             "queue_full": "{count, number} results are waiting for a decision, more than the limit of {limit, number}. Decide some to bring the queue back under it, or resume to let one more cycle run first.",
             "low_approval": "The latest cycles had almost no approvals, so the engine stopped searching. Resume to try more cycles, or improve the Role Brain and the company list first.",
             "targets_exhausted": "Every company on the list has been searched, dropped or removed. Add or pin a company on the Companies page, or approve a Role Brain that names new ones. It resumes by itself.",
             "monthly_cap_reached": "This Role reached its monthly spending limit. It resumes by itself on {date} (UTC), when the new month starts.",
             "role_inactive": "This Role isn't active, so nothing runs. It resumes by itself when the Role is active again.",
-            "role_brain_not_approved": "The Role Brain isn't approved and current. It resumes by itself once the Role Brain is approved."
+            "role_brain_not_approved": "The Role Brain isn't approved and current. It resumes by itself once the Role Brain is approved.",
+            "member_paused": "A Member paused sourcing for this Role. No new cycle starts until it is resumed. The review queue stays open.",
+            "weekly_target_met": "This Role reached its weekly approval target. The next cycle can start from {date} ({timeZone}). The review queue stays open."
           },
           "resume": "Resume",
           "resuming": "Resuming",
@@ -6756,7 +6762,8 @@
             "triggers": {
               "switch_on": "Started by the switch",
               "threshold": "Started by your decisions",
-              "manual": "Started by a Member"
+              "manual": "Started by a Member",
+              "auto_start": "Started automatically"
             },
             "statuses": {
               "queued": "Queued",
@@ -6826,6 +6833,7 @@
       "settings": {
         "title": "Current settings",
         "description": "These values are read-only. An operator changes them, with a reason, and a cycle that has already started keeps the settings it started with.",
+        "week": "Approval weeks run Monday to Sunday, {timeZone} time.",
         "defaultVersion": "Default settings",
         "version": "Version {version, number, integer} · {date, date, shortDate} (UTC)",
         "reason": "Reason: {reason}",
@@ -6854,6 +6862,10 @@
           "signal_fades": {
             "title": "Signal fades",
             "description": "How long each kind of market signal counts after its event, and how much a live signal adds to a company's score. The thresholds of the three data rules are not listed here."
+          },
+          "role_personas": {
+            "title": "Role personas",
+            "description": "The numbers of the new sourcing, where a persona is a kind of person across several companies. They apply only to Roles that have moved to it."
           }
         },
         "items": {
@@ -6893,6 +6905,24 @@
           "market_targets_max": "Most market-only companies a list may hold",
           "market_fit_min_headcount": "Fewest people a market company needs to be added",
           "market_fit_headcount_max_age_days": "Oldest headcount snapshot a market company may be added with",
+          "personas_per_role_max": "Most personas a Role keeps",
+          "persona_source_companies_max": "Most companies one persona is drawn from",
+          "persona_company_pool": "Companies in the pool a Role's personas are drawn from",
+          "searches_per_cycle_max": "Most searches per cycle",
+          "profiles_per_search": "Profiles kept per search",
+          "market_searches_per_persona": "Market searches per persona in a cycle",
+          "market_spend_share_max_percent": "Most of a cycle's spend that market searches may use",
+          "search_min_new_percent": "Share of a search's profiles that must be new",
+          "search_cooldown_days": "Days before the same search may run again",
+          "judged_per_cycle_max": "Most profiles judged per cycle",
+          "persona_retire_min_decisions": "Decisions needed before a persona can be retired",
+          "persona_retire_max_approval_percent": "Approval share below which a persona is retired",
+          "unverifiable_must_have_percent": "Share of judgements that can't tell, which marks a must-have as unverifiable",
+          "unverifiable_must_have_min_judged": "Profiles judged before a must-have can be marked unverifiable",
+          "review_undo_hours": "Time a review decision can be undone",
+          "learning_outcome_weight_percent": "Weight of a decision's outcome in learning",
+          "autostart_roles_created_from": "Roles created from this date start on their own",
+          "move_read_enabled": "Willingness step before a Role moves to Role personas",
           "fade_layoffs": "Layoffs",
           "fade_stalled_funding": "Stalled funding",
           "fade_headcount_shrinking": "Shrinking headcount",
@@ -6912,10 +6942,15 @@
           "count": "{value, number, integer}",
           "percent": "{value, number, percent}",
           "days": "{value, plural, one {# day} other {# days}}",
+          "hours": "{value, plural, one {# hour} other {# hours}}",
           "credits": "{value, plural, one {# credit} other {# credits}}",
           "fadeMonths": "Fades after {value, plural, one {# month} other {# months}}",
           "noFade": "Does not fade; counts while its data rule holds",
-          "weight": "{value, plural, one {# point} other {# points}}"
+          "weight": "{value, plural, one {# point} other {# points}}",
+          "on": "On",
+          "off": "Off",
+          "date": "{value}",
+          "unset": "Not set, so no Role starts on its own"
         },
         "appliesAt": {
           "at_once": "Takes effect at once",
@@ -7182,7 +7217,29 @@
         "acquired": "Acquired",
         "rto_mandate": "Return-to-office mandate",
         "vesting_cohort": "Vesting cohort",
-        "strategy_change": "Strategy change"
+        "strategy_change": "Strategy change",
+        "leadership_arrival": "Leadership arrival",
+        "tender_offer": "Tender offer",
+        "recent_raise": "Recent funding round",
+        "function_shrinking": "Team is shrinking",
+        "hiring_slowdown": "Hiring has slowed"
+      },
+      "functions": {
+        "sales": "Sales",
+        "engineering": "Engineering",
+        "product": "Product",
+        "marketing": "Marketing",
+        "customer_success": "Customer success",
+        "operations": "Operations",
+        "finance": "Finance",
+        "people": "People",
+        "design": "Design",
+        "legal": "Legal",
+        "research": "Research",
+        "consulting": "Consulting"
+      },
+      "coverage": {
+        "tender_offer": "Tender offers appear here only when they are reported publicly, so small or internal ones are often missed."
       },
       "strengths": {
         "high": "High strength",
@@ -7191,12 +7248,17 @@
       },
       "origins": {
         "funding_history": "Worked out from the company's funding and headcount history",
-        "headcount_history": "Worked out from the company's headcount history"
+        "headcount_history": "Worked out from the company's headcount history",
+        "funding_rounds": "Worked out from the company's funding rounds",
+        "team_headcount_history": "Worked out from this team's headcount history",
+        "open_jobs_history": "Worked out from the company's open jobs over recent months"
       },
       "item": {
         "happened": "Happened {date}",
         "since": "True since {date}",
-        "source": "Source:"
+        "source": "Source:",
+        "team": "Team: {team}",
+        "teamOnly": "Counts for roles on this team only. It does not change the company's openness score."
       },
       "source": {
         "linkLabel": "Read on {publisher} (opens in a new tab)"
@@ -7216,6 +7278,7 @@
         "gained": "Gained",
         "lost": "Lost",
         "signal": "{kind}, {strength}",
+        "teamSignal": "{kind} ({team}), {strength}",
         "why": "{reason}, {date}",
         "reasons": {
           "rule_true": "The company's data now shows it",
@@ -7289,6 +7352,57 @@
         "unavailableCard": "Market signals couldn't be loaded.",
         "unavailableTitle": "Market signals couldn't be loaded",
         "unavailableDescription": "The companies are listed in full. Try again in a moment to see the signals beside them."
+      },
+      "teamOpenness": {
+        "title": "Openness for a team",
+        "description": "How open this company is for a role on one team: its company-wide signals and that team's own.",
+        "teamLabel": "Team",
+        "choose": "Choose a team to see the company's score for a role on it.",
+        "score": "{score, number} for a role in {team}",
+        "companyScore": "Company score {score, number}",
+        "stale": "Not worked out since {date}, so there is no score.",
+        "unscored": "Not scored yet, so there is no score.",
+        "dormant": "This company is dormant and has no live signals, so there is no score for a team.",
+        "noReasons": "No live signal counts for this team.",
+        "unavailable": "Openness for this team could not be loaded.",
+        "scopeCompany": "Whole company",
+        "scopeTeam": "This team",
+        "fadesOn": "Counts until {date}",
+        "whileTrue": "Counts while it stays true",
+        "weight": "Adds {weight, number} to the score",
+        "reasonsLabel": "Why"
+      },
+      "reasons": {
+        "headcount_fell": "Headcount fell from {from, number} to {to, number} in {months, plural, one {# month} other {# months}}",
+        "headcount_fell_percent": "Headcount fell {percent, number}% in {months, plural, one {# month} other {# months}}",
+        "funding_stalled": "No new funding round for {months, plural, one {# month} other {# months}}, after headcount grew {percent, number}%",
+        "cohort_vesting": "Headcount grew {percent, number}% between {fromMonths, number} and {toMonths, number} months ago, so many people are reaching the end of their vesting",
+        "raised_amount": "Raised {amountUsd, number, ::currency/USD compact-short} {months, plural, =0 {this month} one {# month ago} other {# months ago}}",
+        "raised": "Raised a funding round {months, plural, =0 {this month} one {# month ago} other {# months ago}}",
+        "team_fell": "{team} headcount fell from {from, number} to {to, number} in {months, plural, one {# month} other {# months}}",
+        "open_jobs_fell": "Open jobs fell to {to, number} from an average of {average, number} over the previous {months, plural, one {# month} other {# months}}",
+        "news_scale_major": "Reported major layoffs",
+        "news_scale_notable": "Reported notable layoffs",
+        "news_scale_small": "Reported small layoffs",
+        "news_freeze_company_wide": "Paused hiring across the company",
+        "news_freeze_partial": "Paused hiring in part of the company",
+        "news_share_price_fall": "Its share price fell sharply",
+        "news_valuation_cut": "Raised money at a lower valuation",
+        "news_exit_ceo": "Its chief executive left",
+        "news_exit_founder": "A founder left",
+        "news_exit_function_head": "The head of a function left",
+        "news_deal_announced": "Agreed to be acquired",
+        "news_deal_completed": "Was acquired",
+        "news_mandate_full_office": "Told staff to work in the office full time",
+        "news_mandate_hybrid_increase": "Raised the days staff must spend in the office",
+        "news_mandate_relocation": "Asked staff to relocate",
+        "news_strategy_pivot": "Changed its strategy",
+        "news_strategy_restructuring": "Restructured",
+        "news_strategy_scandal": "Was the subject of a public controversy",
+        "news_arrival_ceo": "A new chief executive arrived",
+        "news_arrival_function_head": "A new head of {team} arrived",
+        "news_tender_announced": "Announced a tender offer for staff shares",
+        "news_tender_completed": "Completed a tender offer for staff shares"
       }
     },
     "MailboxConnection": {
@@ -7379,6 +7493,123 @@
       "unavailableTitle": "This connection link is unavailable",
       "unavailableDescription": "It may have expired or been replaced. Ask your Provena contact for a new link.",
       "requestFailed": "We could not save that. Try again in a moment."
+    },
+    "ClientConnect": {
+      "title": "Connect Provena to Claude",
+      "brand": "Provena",
+      "eyebrow": "Private link",
+      "greeting": "Hello {name},",
+      "invitedBy": "{member} at Provena invited you to connect Provena to Claude for {company}.",
+      "nothingConnects": "Opening this page connects nothing.",
+      "asksTitle": "What Provena will ask for",
+      "asks": {
+        "overview": "Your company overview",
+        "openRoles": "Your open roles and hiring plans",
+        "team": "How your team is structured",
+        "interviewProcess": "How you interview candidates"
+      },
+      "connectorTitle": "Connector address",
+      "connectorLabel": "Provena connector address",
+      "addToClaude": "Add to Claude",
+      "copied": "Address copied. Follow the steps below to add it in Claude.",
+      "copyManual": "Your browser blocked copying. The address is selected: press Ctrl+C or Cmd+C to copy it.",
+      "stepsTitle": "Add it in Claude",
+      "steps": {
+        "open": "In Claude, open Customize, then Connectors.",
+        "add": "Choose Add, then Add custom connector.",
+        "paste": "Enter Provena as the name and paste the address above.",
+        "signIn": "Choose Continue and sign in when Claude asks.",
+        "finish": "Choose Add."
+      },
+      "teamNote": "On a Team or Enterprise plan, an owner adds it under Organization settings, then Connectors.",
+      "syncTitle": "Sync context with Provena",
+      "syncDescription": "After you add the connector, send this to Claude whenever you want it to pass Provena what it asked for. It works only when you send it.",
+      "syncPromptLabel": "Sync prompt",
+      "syncPrompt": "Sync context with Provena. 1. Call provena_start_sync and pass the kinds of source you can reach in this chat. 2. For each open ask, look only in the sources I allowed Provena to ask about, using the apps I have connected here, for material that answers it. Do not look anywhere else and do not send anything no ask covers, unless I tell you to. 3. Send each item with provena_submit_context exactly as written, word for word. Never summarise, shorten or rewrite it. Give its kind, source group, where it came from (for example the channel, folder or file), its title, and its link and date when you have them. Include the ask id, and the Role reference for a role ask. 4. Split anything longer than 100,000 characters into consecutive parts of at most 100,000 characters and send each part with the same item key, its part number and the number of parts. 5. Use a new idempotency key for every new call and the same key when you retry one. 6. When a request is done, call provena_finish_request with found, nothing_found, source_unavailable or declined for each of its asks. 7. Then tell me briefly what you sent and what you could not reach.",
+      "copySyncPrompt": "Copy prompt",
+      "syncPromptCopied": "Prompt copied.",
+      "syncPromptCopyManual": "Your browser blocked copying. The prompt is selected: press Ctrl+C or Cmd+C to copy it.",
+      "noEmail": "Provena never emails you. This link came from {member}.",
+      "expires": "This link expires {date}.",
+      "noLogin": "You do not need a Provena account.",
+      "unavailableTitle": "This link is unavailable",
+      "unavailableDescription": "It may have expired or been replaced. Ask the person who sent it for a new link.",
+      "consent": {
+        "documentTitle": "Allow Provena to connect",
+        "brand": "Provena",
+        "eyebrow": "Sign-in request",
+        "titleHost": "{host} is asking to connect to Provena",
+        "titleDevice": "An app on this device is asking to connect to Provena",
+        "identifiedBy": "Identified by {host}",
+        "returnsToHost": "After you choose, your browser goes back to {host}.",
+        "returnsToDevice": "After you choose, your browser goes back to the app on this device.",
+        "invitedBy": "{member} at Provena invited you to connect for {company}.",
+        "receiveTitle": "What Provena receives",
+        "receive": "The text your assistant sends in answer to Provena's requests, and only about the sources you choose below.",
+        "useTitle": "What Provena does with it",
+        "use": {
+          "briefs": "Builds hiring briefs for your company from it.",
+          "retention": "Keeps the text your assistant sends in full, then redacts it 90 days after your company's last role closes, or when you ask us to delete it. Titles, where the text came from and quoted excerpts stay. Encrypted backups made before then keep a copy until they are deleted.",
+          "noContact": "Never contacts anyone because of it."
+        },
+        "disconnectTitle": "How to disconnect",
+        "disconnect": "Remove Provena from your assistant's connectors at any time, or ask {member} at Provena. Disconnecting stops new requests but keeps what your assistant already sent until it is redacted; ask {member} to delete it sooner.",
+        "aboutYouTitle": "About you",
+        "emailLabel": "Email",
+        "emailHelp": "From your invitation. It cannot be changed here.",
+        "nameLabel": "Your name",
+        "titleLabel": "Your job title",
+        "companyTitle": "Your company",
+        "companyExistingLabel": "Company",
+        "companyNameLabel": "Company name",
+        "companyDomainLabel": "Company website domain (optional)",
+        "companyDomainHelp": "For example acme.com. Leave it blank if you are not sure.",
+        "sourcesLegend": "What Provena may ask your assistant about",
+        "sourcesHelp": "Choose at least one. Nothing is chosen for you.",
+        "sources": {
+          "slack": {
+            "label": "Slack",
+            "note": "Messages about hiring, your team and your open roles."
+          },
+          "google_drive": {
+            "label": "Google Drive",
+            "note": "Documents and slides about your company, roles and hiring plans."
+          },
+          "gmail": {
+            "label": "Gmail",
+            "note": "Email threads about hiring and your open roles."
+          },
+          "notion": {
+            "label": "Notion",
+            "note": "Pages about your company, team and hiring process."
+          },
+          "meeting_notes": {
+            "label": "Meeting notes",
+            "note": "Notes and transcripts from hiring and planning meetings."
+          },
+          "other_documents": {
+            "label": "Other documents and wikis",
+            "note": "Handbooks, wikis and other documents about your company and roles."
+          }
+        },
+        "phishingWarning": "Only continue if you started connecting Provena from your own assistant in the last few minutes.",
+        "allow": "Allow",
+        "allowing": "Connecting…",
+        "deny": "Deny",
+        "denying": "Going back…",
+        "errors": {
+          "invalid": "Check your name, job title and company details, then try again.",
+          "no_source": "Choose at least one source to continue.",
+          "unavailable": "This sign-in is no longer available. Go back to your assistant and start again.",
+          "invite_required": "Open your invite link in this browser, then reload this page."
+        },
+        "unavailableTitle": "This sign-in is unavailable",
+        "unavailableDescription": "It may have expired or already been used. Go back to your assistant and start again.",
+        "inviteRequiredTitle": "Open your invite link first",
+        "inviteRequiredDescription": "Open the invite link you were sent in this browser, then reload this page. If you no longer have it, ask the person who invited you for a new one.",
+        "needsReviewTitle": "We could not connect this yet",
+        "needsReviewDescription": "Provena could not finish connecting this here, and nothing was connected. The person who invited you will follow up with you."
+      }
     }
   },
   "DesignSystem": {

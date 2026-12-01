@@ -78,6 +78,7 @@ describe("deployment environment boundaries", () => {
     "CRUSTDATA_API_KEY",
     "EXA_API_KEY",
     "MARKET_REFRESH_ENABLED",
+    "TALENT_INTELLIGENCE_ENABLED",
     "CONTACT_ENRICHMENT_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {
@@ -93,6 +94,19 @@ describe("deployment environment boundaries", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["MARKET_REFRESH_ENABLED"]),
     ).toThrow("MARKET_REFRESH_ENABLED");
+  });
+
+  it("allows the talent intelligence gate on the workflows boundary only", () => {
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "TALENT_INTELLIGENCE_ENABLED",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "TALENT_INTELLIGENCE_ENABLED",
+      ]),
+    ).toThrow("TALENT_INTELLIGENCE_ENABLED");
   });
 
   it("allows the shared Sending release decision on both runtime boundaries", () => {
@@ -124,6 +138,19 @@ describe("deployment environment boundaries", () => {
     expect(() =>
       assertWorkflowsDeploymentBoundary("staging", [
         "TRIAGE_REPLY_SEND_ENABLED",
+      ]),
+    ).not.toThrow();
+  });
+
+  it("allows the shared Role personas decision on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", [
+        "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
       ]),
     ).not.toThrow();
   });
@@ -214,6 +241,27 @@ describe("deployment environment boundaries", () => {
       assertWorkflowsDeploymentBoundary("production", ["WORKFLOWS_ORIGIN"]),
     ).not.toThrow();
   });
+
+  it("allows the connector origin on both hosted runtimes", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["MCP_PUBLIC_ORIGIN"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", ["MCP_PUBLIC_ORIGIN"]),
+    ).not.toThrow();
+  });
+
+  it.each(["MCP_CONNECT_ENABLED", "MCP_OAUTH_REDIRECT_ALLOWLIST"])(
+    "allows %s on the workflows boundary only",
+    (name) => {
+      expect(() =>
+        assertWorkflowsDeploymentBoundary("production", [name]),
+      ).not.toThrow();
+      expect(() => assertWebDeploymentBoundary("production", [name])).toThrow(
+        name,
+      );
+    },
+  );
 
   it("allows the shared internal service token on both hosted sides", () => {
     expect(() =>

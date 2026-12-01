@@ -125,12 +125,15 @@ current command checks, rewrite saved values or enqueue duplicate work.
 The helper restores each trigger's original mode after success or failure and
 requires the trigger definitions and modes to match the original inventory.
 
-The two triggers that keep autonomous sourcing settings versions whole are
-constraint triggers, so they stay enabled during that load. The after-insert trigger
-on `app.autonomous_sourcing_policy_changes` writes the migration-recreated policy
+The two triggers that keep autonomous sourcing settings versions whole, and the
+two that keep talent intelligence policy versions whole, are constraint triggers, so
+they stay enabled during that load. The after-insert trigger on
+`app.autonomous_sourcing_policy_changes` writes the migration-recreated policy
 version rows from the exported change rows, and the guard on
 `app.autonomous_sourcing_policy_versions` still refuses an operator version without
-its change row.
+its change row. The talent intelligence pair does the same for
+`app.talent_intelligence_policy_changes` and `app.talent_intelligence_policy_versions`,
+and its guard refuses a Member version without its change row.
 
 Staging maintenance custody (`scripts/backup/staging-maintenance-*.ts`): snapshot
 inside a quiesced transaction including Auth and Storage inventory, operator
@@ -241,13 +244,22 @@ every release.
   `packages/observability/src/url-scrub.ts` replaces UUID, numeric, long opaque
   and `%`, `@` or `=` containing path segments, such as an Instantly account
   addressed by its encoded email, with `[id]`. Email connection, email admin,
-  LinkedIn connection and mailbox OAuth status capability segments are also
-  explicitly templated, regardless of token length or character pattern. These
+  LinkedIn connection, client connect (MCP), the MCP authorize handle
+  (`/connect/mcp/authorize/<handle>`) and mailbox OAuth status capability
+  segments are also explicitly templated, regardless of token length or
+  character pattern. These
   route rules apply before the shape heuristics. The trace processor shares them.
 - Release: `withSentryConfig` in both `next.config.ts` files sets
   `release.name` to `APP_VERSION`, which the deploy workflows set to the release
   commit SHA at build time. The browser bundle and the server SDK report that
   release.
+- MCP endpoint: `apps/workflows/src/app/mcp/handler.ts` writes one
+  `mcp_request_completed` line per request with `correlation_id`, `status`,
+  `outcome`, `era`, `tool`, `tool_outcome`, `tool_call_count`,
+  `record_failure_count`, `sdk_error` and `duration_ms`. Every value is a closed
+  code or a count, so no argument, token or header reaches logs, Sentry or
+  traces. The call log in `app.client_connection_calls` is the durable record.
+  See [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 - Inngest middleware `apps/workflows/src/inngest/observability-middleware.ts`
   logs run lifecycle and captures final failures in Sentry.
 - Probes: see [system-overview.md](system-overview.md). The release workflows
@@ -303,8 +315,8 @@ unknown `NEXT_PUBLIC_*` names are rejected.
   `docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md`, and the alarm descriptions in
   `infrastructure/aws/production-backup-foundation.json` link to the first. Neither
   file exists.
-- `apps/workflows/src/instrumentation.ts` does not register the trace redaction
-  processor that web registers, so workflows spans are not query-redacted.
+- Nothing deletes rows of `app.client_connection_calls`. The intended retention
+  is 90 days.
 - The repository configures no Vercel log drain or alerting beyond the AWS backup
   alarms.
 - The retention schedule for backups is documented in `infrastructure/aws/README.md`

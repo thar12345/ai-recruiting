@@ -52,6 +52,13 @@ const inferredManyRelationCorrections = Object.freeze([
     "people_people_current_profile_snapshot_id_idToperson_profile_snapshots",
     "people",
   ],
+  // person_id is the facts row's primary key, so the composite (snapshot, person) foreign key looks
+  // one-to-one to Prisma. A snapshot can still be named by one person's facts only until the next run
+  // replaces them, and the checked Client keeps the many-side shape.
+  ["person_profile_snapshots", "person_career_facts", "person_career_facts"],
+  // A person has at most one open refresh request, a single-column partial unique key on person_id that
+  // makes Prisma infer a one-to-one inverse, while the person keeps every settled refresh. Keep the many side.
+  ["people", "person_profile_refreshes", "person_profile_refreshes"],
   ["sourcing_run_results", "review_actions", "review_actions"],
   // The result+strategy uniqueness implies at most one evaluation, but Prisma
   // cannot validate the inferred optional inverse without an exact five-column
@@ -60,6 +67,37 @@ const inferredManyRelationCorrections = Object.freeze([
     "sourcing_run_results",
     "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results",
     "candidate_evaluations",
+  ],
+  [
+    "context_brain_versions",
+    "context_brains_context_brains_current_version_id_idTocontext_brain_versions",
+    "context_brains",
+  ],
+  // An item is extracted again after a failure, so it has many attempts; the partial unique keys on
+  // item_id (one live and one extracted attempt) make Prisma infer a 1:1 inverse it cannot validate.
+  ["context_items", "context_item_extractions", "context_item_extractions"],
+  // A Brain has many builds and so does a version it read or made, but the partial unique keys on
+  // brain_id (one queued and one composing build) make Prisma infer a 1:1 inverse from each foreign
+  // key that starts with brain_id.
+  [
+    "context_brain_versions",
+    "context_brain_builds_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions",
+    "context_brain_builds",
+  ],
+  [
+    "context_brain_versions",
+    "context_brain_builds_context_brain_builds_version_id_brain_idTocontext_brain_versions",
+    "context_brain_builds",
+  ],
+  [
+    "context_brains",
+    "context_brain_builds_context_brain_builds_brain_id_company_id_scopeTocontext_brains",
+    "context_brain_builds",
+  ],
+  [
+    "context_brains",
+    "context_brain_builds_context_brain_builds_brain_id_role_idTocontext_brains",
+    "context_brain_builds",
   ],
   [
     "role_brain_versions",

@@ -6,13 +6,15 @@ import type {
   MarketSignalReadQuery,
   MarketSignalReadResult,
 } from "@provena/application";
-import type {
-  MarketFundingFact,
-  MarketHeadcountPoint,
-  MarketSignalChangeKind,
-  MarketSignalChangeReason,
-  MarketSignalRecord,
-  MarketSignalRules,
+import {
+  emptyMarketCompanyEnrichmentFacts,
+  type MarketCompanyEnrichmentFacts,
+  type MarketFundingFact,
+  type MarketHeadcountPoint,
+  type MarketSignalChangeKind,
+  type MarketSignalChangeReason,
+  type MarketSignalRecord,
+  type MarketSignalRules,
 } from "@provena/domain";
 
 /**
@@ -40,6 +42,7 @@ type FakeCompany = {
   listedOn: string | null;
   points: MarketHeadcountPoint[];
   funding: MarketFundingFact | null;
+  enrichment: MarketCompanyEnrichmentFacts;
   signals: MutableSignal[];
   score: number | null;
   scoredOn: string | null;
@@ -52,6 +55,7 @@ export type FakeMarketSignalCompanySeed = Readonly<{
   listedOn?: string | null;
   points?: readonly MarketHeadcountPoint[];
   funding?: MarketFundingFact | null;
+  enrichment?: MarketCompanyEnrichmentFacts;
   signals?: readonly MarketSignalRecord[];
   score?: number | null;
   scoredOn?: string | null;
@@ -73,6 +77,7 @@ export class FakeMarketSignalStore implements MarketSignalPort {
 
   addCompany(seed: FakeMarketSignalCompanySeed): void {
     this.companies.set(seed.id, {
+      enrichment: seed.enrichment ?? emptyMarketCompanyEnrichmentFacts,
       funding: seed.funding ?? null,
       id: seed.id,
       listedOn: seed.listedOn ?? null,
@@ -88,11 +93,14 @@ export class FakeMarketSignalStore implements MarketSignalPort {
   /** What a refresh job recording an answer does to the inputs of a company. */
   touch(
     id: string,
-    change: Partial<Pick<FakeCompany, "points" | "funding">> = {},
+    change: Partial<
+      Pick<FakeCompany, "points" | "funding" | "enrichment">
+    > = {},
   ) {
     const company = this.require(id);
     if (change.points !== undefined) company.points = [...change.points];
     if (change.funding !== undefined) company.funding = change.funding;
+    if (change.enrichment !== undefined) company.enrichment = change.enrichment;
     company.version += 1;
   }
 
@@ -139,6 +147,7 @@ export class FakeMarketSignalStore implements MarketSignalPort {
 
   private inputsOf(company: FakeCompany): MarketSignalCompanyInputs {
     return {
+      enrichment: company.enrichment,
       funding: company.funding,
       inputFingerprint: this.fingerprint(company),
       listedOn: company.listedOn,
@@ -228,6 +237,7 @@ export class FakeMarketSignalStore implements MarketSignalPort {
       const open = company.signals.find(
         (signal) =>
           signal.kind === rule.kind &&
+          signal.functionKey === rule.functionKey &&
           signal.origin === "data_rule" &&
           signal.endedOn === null,
       );
@@ -255,6 +265,7 @@ export class FakeMarketSignalStore implements MarketSignalPort {
           company.signals.push({
             dedupeKey: rule.dedupeKey,
             endedOn: null,
+            functionKey: rule.functionKey,
             id,
             isLive: false,
             kind: rule.kind,

@@ -14,7 +14,11 @@ vi.mock("../src/generated/prisma/client.ts", () => ({
 }));
 
 import type { ApplyMarketCompanySignalsCommand } from "@provena/application";
-import { defaultMarketSignalRules } from "@provena/domain";
+import {
+  defaultMarketSignalRules,
+  marketSignalRuleSlots,
+  type MarketSignalRuleOutcome,
+} from "@provena/domain";
 
 import { createDatabase, RuntimeDatabaseError } from "../src/client.ts";
 import {
@@ -44,6 +48,35 @@ const sql = (execute: ReturnType<typeof vi.fn<MarketSignalQueryExecutor>>) => {
 
 const rulesJson = JSON.parse(JSON.stringify(defaultMarketSignalRules));
 
+const enrichmentJson = {
+  fundingRounds: [
+    { amountUsd: 20_000_000, announcedOn: "2026-06-01", roundType: "series_b" },
+    { amountUsd: null, announcedOn: "2026-06-01", roundType: "debt" },
+  ],
+  fundingStoredOn: "2026-11-01",
+  functionHeadcount: [
+    {
+      functionKey: "sales",
+      headcount: 40,
+      observedOn: "2026-04-30",
+      periodMonth: "2026-04-01",
+      providerLabel: "Sales",
+    },
+    {
+      functionKey: "other",
+      headcount: 8,
+      observedOn: "2026-04-30",
+      periodMonth: "2026-04-01",
+      providerLabel: "Miscellaneous",
+    },
+  ],
+  functionHeadcountStoredOn: "2026-11-01",
+  openJobs: [
+    { observedOn: "2026-10-31", openJobs: 12, periodMonth: "2026-10-01" },
+  ],
+  openJobsStoredOn: null,
+};
+
 function readRow(change: Record<string, unknown> = {}) {
   return {
     asOf: "2026-11-23",
@@ -53,6 +86,7 @@ function readRow(change: Record<string, unknown> = {}) {
       lastRoundToken: "series_b",
       snapshotOn: "2026-11-22",
     },
+    enrichmentJson,
     hasMore: false,
     inputFingerprint: fingerprint,
     listedOn: null,
@@ -69,6 +103,7 @@ function readRow(change: Record<string, unknown> = {}) {
       {
         dedupeKey: "headcount_shrinking:2026-11-01",
         endedOn: null,
+        functionKey: null,
         id: ids.signal,
         isLive: true,
         kind: "headcount_shrinking",
@@ -80,6 +115,7 @@ function readRow(change: Record<string, unknown> = {}) {
       {
         dedupeKey: "news:1",
         endedOn: null,
+        functionKey: null,
         id: ids.other,
         isLive: false,
         kind: "layoffs",
@@ -96,6 +132,7 @@ function readRow(change: Record<string, unknown> = {}) {
 
 const bareRow = (outcome: string, change: Record<string, unknown> = {}) => ({
   asOf: outcome === "invalid_request" ? null : "2026-11-23",
+  enrichmentJson: null,
   fundingJson: null,
   hasMore: false,
   inputFingerprint: null,
@@ -140,6 +177,7 @@ describe("reading the inputs", () => {
     if (result.outcome !== "read") throw new Error("not read");
     expect(result.companies).toHaveLength(2);
     expect(result.companies[0]).toEqual({
+      enrichment: enrichmentJson,
       funding: {
         fundingTotalUsd: 9_000_000,
         lastRoundOn: "2024-01-15",
@@ -160,6 +198,7 @@ describe("reading the inputs", () => {
     expect(text).toContain("from private.read_market_signal_inputs(");
     expect(text).toContain('read.as_of::pg_catalog.text as "asOf"');
     expect(text).toContain('read.listed_on::pg_catalog.text as "listedOn"');
+    expect(text).toContain('read.enrichment_json as "enrichmentJson"');
     expect(values).toEqual([null, ids.after, 25]);
   });
 
@@ -177,6 +216,91 @@ describe("reading the inputs", () => {
       outcome: "read",
     });
     expect(sql(execute).values).toEqual([ids.company, null, null]);
+  });
+
+  it("reads a company that stored nothing", async () => {
+    const empty = {
+      fundingRounds: [],
+      fundingStoredOn: null,
+      functionHeadcount: [],
+      functionHeadcountStoredOn: null,
+      openJobs: [],
+      openJobsStoredOn: null,
+    };
+    const result = await repository([
+      readRow({ enrichmentJson: empty }),
+    ]).port.readMarketSignalInputs(page);
+    expect(result).toMatchObject({ companies: [{ enrichment: empty }] });
+  });
+
+  it("counts a team label in code points, as the database does", async () => {
+    const label = "\u{1F600}".repeat(100);
+    const result = await repository([
+      readRow({
+        enrichmentJson: {
+          ...enrichmentJson,
+          functionHeadcount: [
+            { ...enrichmentJson.functionHeadcount[0]!, providerLabel: label },
+          ],
+        },
+      }),
+    ]).port.readMarketSignalInputs({
+      afterId: null,
+      limit: 25,
+      marketCompanyId: null,
+    });
+    expect(result).toMatchObject({
+      companies: [
+        { enrichment: { functionHeadcount: [{ providerLabel: label }] } },
+      ],
+    });
+    await expect(
+      repository([
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            functionHeadcount: [
+              {
+                ...enrichmentJson.functionHeadcount[0]!,
+                providerLabel: `${label}x`,
+              },
+            ],
+          },
+        }),
+      ]).port.readMarketSignalInputs({
+        afterId: null,
+        limit: 25,
+        marketCompanyId: null,
+      }),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("reads the function of a team signal and of a function-head arrival", async () => {
+    const team = {
+      ...readRow().signalsJson[0]!,
+      dedupeKey: "function_shrinking:sales:2026-11-01",
+      functionKey: "sales",
+      kind: "function_shrinking",
+    };
+    const arrival = {
+      ...readRow().signalsJson[1]!,
+      dedupeKey: "news:leadership_arrival:sales:2026-11-01",
+      functionKey: "sales",
+      kind: "leadership_arrival",
+    };
+    const result = await repository([
+      readRow({ signalsJson: [team, arrival] }),
+    ]).port.readMarketSignalInputs(page);
+    expect(result).toMatchObject({
+      companies: [
+        {
+          signals: [
+            { functionKey: "sales", kind: "function_shrinking" },
+            { functionKey: "sales", kind: "leadership_arrival" },
+          ],
+        },
+      ],
+    });
   });
 
   it("reads a company with no funding", async () => {
@@ -285,6 +409,191 @@ describe("reading the inputs", () => {
       ],
       [readRow({ signalsJson: null })],
       [readRow({ signalsJson: [{ id: ids.signal }] })],
+      [readRow({ enrichmentJson: null })],
+      [readRow({ enrichmentJson: [] })],
+      [readRow({ enrichmentJson: { ...enrichmentJson, extra: 1 } })],
+      [
+        readRow({
+          enrichmentJson: { ...enrichmentJson, fundingStoredOn: "soon" },
+        }),
+      ],
+      [readRow({ enrichmentJson: { ...enrichmentJson, fundingRounds: null } })],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            fundingRounds: [{ ...enrichmentJson.fundingRounds[0]!, extra: 1 }],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            fundingRounds: [
+              { ...enrichmentJson.fundingRounds[0]!, roundType: "Series B" },
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            fundingRounds: [
+              { ...enrichmentJson.fundingRounds[0]!, amountUsd: -1 },
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            fundingRounds: [
+              enrichmentJson.fundingRounds[0],
+              enrichmentJson.fundingRounds[0],
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            fundingRounds: Array.from({ length: 101 }, (_, index) => ({
+              amountUsd: 1,
+              announcedOn: "2026-06-01",
+              roundType: `round_${index}`,
+            })),
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            functionHeadcount: [
+              {
+                ...enrichmentJson.functionHeadcount[0]!,
+                functionKey: "plumbing",
+              },
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            functionHeadcount: [
+              {
+                ...enrichmentJson.functionHeadcount[0]!,
+                periodMonth: "2026-04-15",
+              },
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            functionHeadcount: [
+              { ...enrichmentJson.functionHeadcount[0]!, headcount: -1 },
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            functionHeadcount: [
+              {
+                ...enrichmentJson.functionHeadcount[0]!,
+                providerLabel: " Sales",
+              },
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            functionHeadcount: [
+              enrichmentJson.functionHeadcount[0],
+              enrichmentJson.functionHeadcount[0],
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            openJobs: [{ openJobs: 1, periodMonth: "2026-10-01" }],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            openJobs: [
+              { ...enrichmentJson.openJobs[0]!, periodMonth: "2026-10-02" },
+            ],
+          },
+        }),
+      ],
+      [
+        readRow({
+          enrichmentJson: {
+            ...enrichmentJson,
+            openJobs: [enrichmentJson.openJobs[0], enrichmentJson.openJobs[0]],
+          },
+        }),
+      ],
+      [
+        readRow({
+          signalsJson: [
+            { ...readRow().signalsJson[0], functionKey: "plumbing" },
+          ],
+        }),
+      ],
+      [
+        readRow({
+          signalsJson: [{ ...readRow().signalsJson[0], functionKey: "sales" }],
+        }),
+      ],
+      [
+        readRow({
+          signalsJson: [
+            {
+              ...readRow().signalsJson[0],
+              dedupeKey: "function_shrinking:2026-11-01",
+              kind: "function_shrinking",
+            },
+          ],
+        }),
+      ],
+      [
+        readRow({
+          signalsJson: [{ ...readRow().signalsJson[0], functionKey: "other" }],
+        }),
+      ],
+      [
+        readRow({
+          signalsJson: [
+            Object.fromEntries(
+              Object.entries(readRow().signalsJson[0]!).filter(
+                ([key]) => key !== "functionKey",
+              ),
+            ),
+          ],
+        }),
+      ],
       [
         readRow({
           signalsJson: [{ ...readRow().signalsJson[0], kind: "layoffs" }],
@@ -365,21 +674,24 @@ describe("reading the inputs", () => {
   });
 });
 
+const idleRules: readonly MarketSignalRuleOutcome[] = marketSignalRuleSlots.map(
+  (slot) => ({
+    dedupeKey: null,
+    evidence: null,
+    functionKey: slot.functionKey,
+    kind: slot.kind,
+    live: false,
+    occurredOn: null,
+    state: "unknown",
+    strength: null,
+  }),
+);
+
 describe("applying an evaluation", () => {
   const derivation = {
     liveSignalIds: [ids.signal.toUpperCase()],
-    rules: [
-      {
-        dedupeKey: null,
-        evidence: null,
-        kind: "stalled_funding",
-        live: false,
-        occurredOn: null,
-        state: "unknown",
-        strength: null,
-      },
-    ],
-    schemaVersion: 1,
+    rules: idleRules,
+    schemaVersion: 2,
     score: 20,
   } as const;
   const command: ApplyMarketCompanySignalsCommand = {
@@ -422,9 +734,26 @@ describe("applying an evaluation", () => {
     expect(JSON.parse(values[6] as string)).toEqual({
       liveSignalIds: [ids.signal],
       rules: derivation.rules,
-      schemaVersion: 1,
+      schemaVersion: 2,
       score: 20,
     });
+    expect(JSON.parse(values[6] as string).rules).toHaveLength(17);
+  });
+
+  it("sends a dormant company's empty derivation", async () => {
+    const { execute, port } = repository([
+      row("applied", { lostCount: 1, opennessScore: 0 }),
+    ]);
+    await port.applyMarketCompanySignals({
+      ...command,
+      derivation: {
+        liveSignalIds: [],
+        rules: [],
+        schemaVersion: 2,
+        score: 0,
+      },
+    });
+    expect(JSON.parse(sql(execute).values[6] as string).rules).toEqual([]);
   });
 
   it("reads every refusal with nothing counted", async () => {
@@ -478,18 +807,16 @@ describe("applying an evaluation", () => {
       { derivation: { ...derivation, score: 10_001 } },
       { derivation: { ...derivation, score: 1.5 } },
       { derivation: { ...derivation, liveSignalIds: ["nope"] } },
-      { derivation: { ...derivation, schemaVersion: 2 as unknown as 1 } },
+      { derivation: { ...derivation, schemaVersion: 1 as unknown as 2 } },
+      { derivation: { ...derivation, schemaVersion: 3 as unknown as 2 } },
       {
         derivation: {
           ...derivation,
-          rules: [
-            ...derivation.rules,
-            ...derivation.rules,
-            ...derivation.rules,
-            ...derivation.rules,
-          ],
+          rules: [...derivation.rules, ...derivation.rules],
         },
       },
+      { derivation: { ...derivation, rules: derivation.rules.slice(0, 16) } },
+      { derivation: { ...derivation, rules: derivation.rules.slice(0, 3) } },
     ]) {
       await expect(
         refused.port.applyMarketCompanySignals({ ...command, ...change }),
@@ -523,7 +850,7 @@ describe("runtime guards", () => {
   const url = "postgresql://synthetic:synthetic@127.0.0.1:1/synthetic";
   const command: ApplyMarketCompanySignalsCommand = {
     asOf: "2026-11-23",
-    derivation: { liveSignalIds: [], rules: [], schemaVersion: 1, score: 0 },
+    derivation: { liveSignalIds: [], rules: [], schemaVersion: 2, score: 0 },
     inputFingerprint: fingerprint,
     marketCompanyId: ids.company,
     policyVersionId: ids.policy,

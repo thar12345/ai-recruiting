@@ -4,6 +4,17 @@
 begin;
 select plan(48);
 
+-- Migration 20261130133856 retires version 1 of the market news research prompt and activates version
+-- 2 (suite 397). The story below starts from the lifecycle before it, so version 2 is removed and version
+-- 1 is active again, inside this suite's own rolled-back transaction, as the earlier rewinds do.
+set local role provena_migrator;
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+delete from app.ai_prompt_versions where id = 'aa000000-0000-4000-8000-000000000002';
+update app.ai_prompt_versions set retired_at = null
+where id = 'aa000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+reset role;
+
 -- The migration's activation block, byte for byte (scripts/local/ai-prompts.test.ts
 -- compares it with the migration), so its refusals run against this database.
 create temporary table activation_block (sql text) on commit drop;
@@ -113,9 +124,9 @@ select is(
 
 select is(
   (select pg_catalog.count(*)::integer from app.ai_prompt_versions
-   where capability = 'autonomous_sourcing_learning'),
+   where capability = 'autonomous_sourcing_learning' and version_number = 1),
   1,
-  'and it is the capability''s only row');
+  'and it is the capability''s only version 1 row');
 
 select ok(
   (select prompt_row.schema_hash = 'f058fa1fc7eed0e4837347816ffccb9df21a1df0da6ab609d1d3a926fc7c28ed'

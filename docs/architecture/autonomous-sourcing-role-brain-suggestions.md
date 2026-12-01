@@ -153,7 +153,7 @@ are in `scripts/local/verify-autonomous-sourcing-learnings-concurrency.ts`.
 - A decision is cited at most once per kind and subject, by the evidence key and the helper's
   filter.
 - A subject has at most one open suggestion.
-- A suggestion of one Role never reads or cites another Role's decision, by the composite keys.
+- A suggestion of one Role never reads or cites another Role's decision, by the composite keys. The one deliberate cross-Role reader is the outcome stats of [talent-intelligence-outcomes.md](talent-intelligence-outcomes.md), which reads the outcome record only, under the client data-use rule, and returns counts.
 
 ## Known gaps
 

@@ -31,10 +31,12 @@ import {
   normalizePublicSourceUrl,
   pageWithoutTracking,
 } from "../public-source-url.ts";
+import type { TalentFunctionKey } from "../talent-intelligence/role-function.ts";
 import { calendarDayNumber, parseCalendarDay } from "./signal-days.ts";
 import {
   isMarketSignalLive,
   marketSignalDataRuleKinds,
+  marketSignalFunctionKeys,
   marketSignalKinds,
   type MarketSignalDataRuleKind,
   type MarketSignalKind,
@@ -42,7 +44,7 @@ import {
   type MarketSignalStrength,
 } from "./signal-kinds.ts";
 
-/** The seven kinds a news article can make a signal of. */
+/** The nine kinds a news article can make a signal of. */
 export type MarketNewsSignalKind = Exclude<
   MarketSignalKind,
   MarketSignalDataRuleKind
@@ -104,6 +106,14 @@ export const marketNewsDetailStrengths = Object.freeze({
     strategy_restructuring: "low",
     strategy_scandal: "medium",
   }),
+  leadership_arrival: Object.freeze({
+    arrival_ceo: "high",
+    arrival_function_head: "medium",
+  }),
+  tender_offer: Object.freeze({
+    tender_announced: "low",
+    tender_completed: "medium",
+  }),
 } as const satisfies Readonly<
   Record<MarketNewsSignalKind, Readonly<Record<string, MarketSignalStrength>>>
 >);
@@ -122,7 +132,9 @@ export const marketNewsResearchDetails: readonly string[] = Object.freeze([
   marketNewsNoDetail,
 ]);
 
-/** The role a leadership exit names, stored as `leaderRole` and never a person. */
+/**
+ * The role a leadership exit or arrival names, stored as `leaderRole` and never a person.
+ */
 export const marketNewsLeaderRoles = Object.freeze([
   "ceo",
   "founder",
@@ -135,7 +147,30 @@ const leaderRoleByDetail: Readonly<Record<string, MarketNewsLeaderRole>> =
     exit_ceo: "ceo",
     exit_founder: "founder",
     exit_function_head: "function_head",
+    arrival_ceo: "ceo",
+    arrival_function_head: "function_head",
   });
+
+/**
+ * The details that name the function a new leader heads. For each, the model's `function` must be
+ * one of `marketNewsFunctionKeys`; for every other detail it is ignored and the event is
+ * company-wide. No detail that arms a candidate (a high one) is in this list, so a candidate never
+ * carries a function.
+ */
+export const marketNewsFunctionDetails = Object.freeze([
+  "arrival_function_head",
+] as const);
+
+/**
+ * The functions an event may name: the closed role-function list without `other`, which only a
+ * Member may choose.
+ */
+export const marketNewsFunctionKeys: readonly TalentFunctionKey[] =
+  marketSignalFunctionKeys;
+
+function detailTakesFunction(detail: string): boolean {
+  return (marketNewsFunctionDetails as readonly string[]).includes(detail);
+}
 
 /**
  * The strength a pair of kind and detail maps to, or null when the pair is not in the table. Only
@@ -160,7 +195,8 @@ export function marketNewsStrength(
  * checks run.
  *
  * - `kind_unknown`: the kind is `other` or not a kind at all.
- * - `detail_mismatch`: the detail is not one of the kind's details.
+ * - `detail_mismatch`: the detail is not one of the kind's details, or it names the head of a
+ *   function and the event's function is not one of `marketNewsFunctionKeys`.
  * - `source_invalid`: the link is not a safe public address.
  * - `source_not_returned`: the link is not a page the search returned.
  * - `date_missing`, `date_invalid`, `date_future`, `date_too_old`: the event day.
@@ -217,6 +253,8 @@ export function emptyMarketNewsDropCounts(): Record<
 export type MarketNewsModelEvent = Readonly<{
   company: Readonly<{ domain: string | null; name: string }>;
   detail: string;
+  /** The function a new function head leads. Read only for a detail that takes one. */
+  function: string | null;
   kind: string;
   occurredOn: string | null;
   sourceUrl: string;
@@ -259,6 +297,8 @@ export type MarketNewsGroundingInput = Readonly<{
 /** An event a tracked company keeps as a signal. Nothing here is model text. */
 export type MarketNewsKeptEvent = Readonly<{
   detail: string;
+  /** The function of a function-head arrival, otherwise null. Never a person. */
+  functionKey: TalentFunctionKey | null;
   kind: MarketNewsSignalKind;
   leaderRole: MarketNewsLeaderRole | null;
   marketCompanyId: string;
@@ -331,7 +371,22 @@ function isUsableName(name: string): boolean {
 type EventShape =
   | Readonly<{ drop: "detail_mismatch" | "kind_unknown" }>
   | Readonly<{ kind: "company_listed"; strength: null }>
-  | Readonly<{ kind: MarketNewsSignalKind; strength: MarketSignalStrength }>;
+  | Readonly<{
+      functionKey: TalentFunctionKey | null;
+      kind: MarketNewsSignalKind;
+      strength: MarketSignalStrength;
+    }>;
+
+/**
+ * The function key a detail that takes one names, or null when the detail takes none. Undefined
+ * when the detail takes one and the model's function is not a usable one.
+ */
+function readFunction(
+  event: MarketNewsModelEvent,
+): TalentFunctionKey | null | undefined {
+  if (!detailTakesFunction(event.detail)) return null;
+  return marketNewsFunctionKeys.find((key) => key === event.function);
+}
 
 /** The event's kind and, for a kind that makes a signal, the strength its detail maps to. */
 function readShape(event: MarketNewsModelEvent): EventShape {
@@ -345,7 +400,11 @@ function readShape(event: MarketNewsModelEvent): EventShape {
       : { drop: "detail_mismatch" };
   }
   const strength = marketNewsStrength(kind, event.detail);
-  return strength === null ? { drop: "detail_mismatch" } : { kind, strength };
+  if (strength === null) return { drop: "detail_mismatch" };
+  const functionKey = readFunction(event);
+  return functionKey === undefined
+    ? { drop: "detail_mismatch" }
+    : { functionKey, kind, strength };
 }
 
 type ReturnedSources = Readonly<{
@@ -484,6 +543,7 @@ function identify(
 }
 
 type KeptKey = Readonly<{
+  functionKey: TalentFunctionKey | null;
   identities: ReadonlySet<string>;
   kind: MarketNewsSignalKind | "company_listed";
   occurredOn: string;
@@ -507,6 +567,7 @@ function identitiesOf(
 function isDuplicate(
   kept: readonly KeptKey[],
   kind: MarketNewsSignalKind | "company_listed",
+  functionKey: TalentFunctionKey | null,
   identities: ReadonlySet<string>,
   occurredOn: string,
   dedupeDays: number,
@@ -516,6 +577,7 @@ function isDuplicate(
   return kept.some((earlier) => {
     if (
       earlier.kind !== kind ||
+      earlier.functionKey !== functionKey ||
       ![...identities].some((identity) => earlier.identities.has(identity))
     ) {
       return false;
@@ -601,9 +663,11 @@ export function groundMarketNewsEvents(
       continue;
     }
     const identities = identitiesOf(identified);
+    const functionKey = "functionKey" in shape ? shape.functionKey : null;
     const repeated = isDuplicate(
       kept,
       shape.kind,
+      functionKey,
       identities,
       date.occurredOn,
       input.dedupeDays,
@@ -655,6 +719,7 @@ export function groundMarketNewsEvents(
         events.push(
           Object.freeze({
             detail: event.detail,
+            functionKey,
             kind: shape.kind,
             leaderRole: leaderRoleByDetail[event.detail] ?? null,
             marketCompanyId: identified.marketCompanyId,
@@ -666,7 +731,12 @@ export function groundMarketNewsEvents(
         );
       }
     }
-    kept.push({ identities, kind: shape.kind, occurredOn: date.occurredOn });
+    kept.push({
+      functionKey,
+      identities,
+      kind: shape.kind,
+      occurredOn: date.occurredOn,
+    });
   }
 
   return Object.freeze({
@@ -679,18 +749,22 @@ export function groundMarketNewsEvents(
 }
 
 /**
- * The key one stored news signal carries, so the same kind on the same day is one row. A data-rule
- * signal's key has no `news:` prefix, so the two cannot meet.
+ * The key one stored news signal carries, so the same kind on the same day is one row, and for a
+ * signal with a function, the same kind and function. A data-rule signal's key has no `news:`
+ * prefix, so the two cannot meet.
  */
 export function marketNewsDedupeKey(
   kind: MarketNewsSignalKind,
   occurredOn: string,
+  functionKey: TalentFunctionKey | null,
 ): string {
-  return `news:${kind}:${occurredOn}`;
+  return functionKey === null
+    ? `news:${kind}:${occurredOn}`
+    : `news:${kind}:${functionKey}:${occurredOn}`;
 }
 
 /**
- * The role an exit detail names, or null for every other detail. A stored signal and a candidate
+ * The role an exit or arrival detail names, or null for every other detail. A stored signal and a candidate
  * carry the role the detail implies and never a person.
  */
 export function marketNewsLeaderRoleOf(

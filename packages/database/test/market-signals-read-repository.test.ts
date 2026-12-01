@@ -46,6 +46,7 @@ const sqlOf = (execute: ReturnType<typeof repository>["execute"]) =>
   (execute.mock.calls[0]?.[0] as readonly string[]).join("");
 
 const newsSignal = (n: number, overrides: Record<string, unknown> = {}) => ({
+  functionKey: null,
   kind: "layoffs",
   occurredOn: "2026-11-13",
   origin: "news_research",
@@ -56,6 +57,7 @@ const newsSignal = (n: number, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 const dataSignal = (n: number, overrides: Record<string, unknown> = {}) => ({
+  functionKey: null,
   kind: "vesting_cohort",
   occurredOn: "2026-10-01",
   origin: "data_rule",
@@ -65,6 +67,13 @@ const dataSignal = (n: number, overrides: Record<string, unknown> = {}) => ({
   strength: "low",
   ...overrides,
 });
+const teamSignal = (n: number, overrides: Record<string, unknown> = {}) =>
+  dataSignal(n, {
+    functionKey: "sales",
+    kind: "function_shrinking",
+    strength: "medium",
+    ...overrides,
+  });
 const current = { opennessScore: 30, scoredOn: today, state: "current" };
 const stale = { opennessScore: null, scoredOn: "2026-11-20", state: "stale" };
 const unscored = { opennessScore: null, scoredOn: null, state: "unscored" };
@@ -143,6 +152,38 @@ describe("the market signals overview read", () => {
       "from private.load_market_signals_overview(",
     );
     expect(execute.mock.calls[0]?.slice(1)).toEqual([ids.member, ids.auth]);
+  });
+
+  it("reads the function of a team signal and of a function-head arrival", async () => {
+    const arrival = newsSignal(4, {
+      functionKey: "engineering",
+      kind: "leadership_arrival",
+      strength: "medium",
+    });
+    const { port } = repository([
+      {
+        ...overviewRow,
+        companiesJson: [
+          overviewCompany(1, {
+            liveSignalCount: 3,
+            signals: [newsSignal(1), arrival, teamSignal(2)],
+          }),
+          overviewCompany(2, { score: stale }),
+        ],
+      },
+    ]);
+    const result = await port.loadMarketSignalsOverview(actor);
+    if (result.outcome !== "loaded") throw new Error("not loaded");
+    expect(
+      result.overview.companies[0]?.signals.map((signal) => [
+        signal.kind,
+        signal.functionKey,
+      ]),
+    ).toEqual([
+      ["layoffs", null],
+      ["leadership_arrival", "engineering"],
+      ["function_shrinking", "sales"],
+    ]);
   });
 
   it("reads an overview with nothing in it", async () => {
@@ -529,6 +570,60 @@ describe("the market signals overview read", () => {
             signals: [
               newsSignal(1, { occurredOn: "2026-11-01" }),
               newsSignal(2, { occurredOn: "2026-11-05" }),
+            ],
+          }),
+          overviewCompany(2, { score: stale }),
+        ],
+      },
+    ],
+    [
+      "a function on a kind that is company-wide",
+      {
+        ...overviewRow,
+        companiesJson: [
+          overviewCompany(1, {
+            signals: [newsSignal(1, { functionKey: "sales" })],
+          }),
+          overviewCompany(2, { score: stale }),
+        ],
+      },
+    ],
+    [
+      "a team signal with no function",
+      {
+        ...overviewRow,
+        companiesJson: [
+          overviewCompany(1, {
+            signals: [teamSignal(1, { functionKey: null })],
+          }),
+          overviewCompany(2, { score: stale }),
+        ],
+      },
+    ],
+    [
+      "a function that is not one of the twelve",
+      {
+        ...overviewRow,
+        companiesJson: [
+          overviewCompany(1, {
+            signals: [teamSignal(1, { functionKey: "other" })],
+          }),
+          overviewCompany(2, { score: stale }),
+        ],
+      },
+    ],
+    [
+      "a signal with no function key at all",
+      {
+        ...overviewRow,
+        companiesJson: [
+          overviewCompany(1, {
+            signals: [
+              Object.fromEntries(
+                Object.entries(newsSignal(1)).filter(
+                  ([key]) => key !== "functionKey",
+                ),
+              ),
             ],
           }),
           overviewCompany(2, { score: stale }),

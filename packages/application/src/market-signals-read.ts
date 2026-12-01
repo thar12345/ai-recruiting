@@ -14,6 +14,7 @@
 import type {
   MarketSignalChangeKind,
   MarketSignalChangeReason,
+  MarketSignalFunctionKey,
   MarketSignalKind,
   MarketSignalOrigin,
   MarketSignalStrength,
@@ -37,10 +38,14 @@ export type MarketScoreView = Readonly<{
   scoredOn: MarketSignalDay | null;
 }>;
 
-/** One live signal as a screen draws it. A news signal has a page and a publisher; a data rule neither. */
+/**
+ * One live signal as a screen draws it. A news signal has a page and a publisher; a data rule neither. A
+ * signal that names a function is about that team and does not count in the company's score.
+ */
 export type MarketSignalView = Readonly<{
   signalId: string;
   kind: MarketSignalKind;
+  functionKey: MarketSignalFunctionKey | null;
   strength: MarketSignalStrength;
   origin: MarketSignalOrigin;
   occurredOn: MarketSignalDay;

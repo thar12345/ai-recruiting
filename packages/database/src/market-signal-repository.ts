@@ -7,17 +7,31 @@ import type {
   MarketSignalReadResult,
 } from "@provena/application";
 import {
+  marketCompanyEnrichmentAmountMaximum,
+  marketCompanyEnrichmentCountMaximum,
+  marketCompanyEnrichmentLabelLengthMaximum,
+  marketCompanyEnrichmentLabelMaximum,
+  marketCompanyEnrichmentMonthMaximum,
+  marketCompanyEnrichmentRoundMaximum,
   marketSignalApplyOutcomes,
   marketSignalDataRuleKinds,
+  marketSignalDerivationSchemaVersion,
+  marketSignalFunctionKeys,
+  marketSignalFunctionKinds,
+  marketSignalFunctionRequiredKinds,
   marketSignalKinds,
   marketSignalOrigins,
   marketSignalReadOutcomes,
   marketSignalRoundTokenPattern,
+  marketSignalRuleSlots,
   marketSignalRuleVersionPattern,
   marketSignalStrengths,
   parseMarketSignalRules,
+  talentFunctionKeys,
+  type MarketCompanyEnrichmentFacts,
   type MarketFundingFact,
   type MarketHeadcountPoint,
+  type MarketSignalFunctionKey,
   type MarketSignalKind,
   type MarketSignalRecord,
   type MarketSignalRules,
@@ -72,6 +86,7 @@ const readKeys = [
   "pointsJson",
   "fundingJson",
   "signalsJson",
+  "enrichmentJson",
   "hasMore",
   "remainingCount",
 ] as const;
@@ -88,9 +103,27 @@ const fundingKeys = [
   "lastRoundOn",
   "fundingTotalUsd",
 ] as const;
+const enrichmentKeys = [
+  "fundingStoredOn",
+  "functionHeadcountStoredOn",
+  "openJobsStoredOn",
+  "fundingRounds",
+  "functionHeadcount",
+  "openJobs",
+] as const;
+const roundKeys = ["announcedOn", "roundType", "amountUsd"] as const;
+const teamPointKeys = [
+  "functionKey",
+  "providerLabel",
+  "periodMonth",
+  "observedOn",
+  "headcount",
+] as const;
+const openJobsKeys = ["periodMonth", "observedOn", "openJobs"] as const;
 const signalKeys = [
   "id",
   "kind",
+  "functionKey",
   "origin",
   "strength",
   "occurredOn",
@@ -146,6 +179,115 @@ function readFunding(value: unknown): MarketFundingFact | null {
 }
 
 const dataRuleKinds: readonly string[] = marketSignalDataRuleKinds;
+const functionKinds: readonly string[] = marketSignalFunctionKinds;
+const functionRequiredKinds: readonly string[] =
+  marketSignalFunctionRequiredKinds;
+const roundTypePattern = /^[a-z0-9_]{1,80}$/u;
+const monthStartPattern = /^\d{4}-\d{2}-01$/u;
+const maximumTeamPoints =
+  marketCompanyEnrichmentMonthMaximum * marketCompanyEnrichmentLabelMaximum;
+
+function readMonthStart(value: unknown): string {
+  const day = readDay(value);
+  if (!monthStartPattern.test(day)) fail();
+  return day;
+}
+
+function readList(
+  value: unknown,
+  maximum: number,
+): readonly Readonly<Record<string, unknown>>[] {
+  if (!Array.isArray(value) || value.length > maximum) fail();
+  return value.map((item) => {
+    if (!isRecord(item)) fail();
+    return item;
+  });
+}
+
+function requireDistinct(keys: readonly string[]): void {
+  if (new Set(keys).size !== keys.length) fail();
+}
+
+/**
+ * The enrichment document the read door builds, or null on a row that is not a read. Every list is
+ * bounded by what one enrichment may store, and a key twice is refused, because the database returns
+ * the newest observation of each key once.
+ */
+function readEnrichment(value: unknown): MarketCompanyEnrichmentFacts | null {
+  if (value === null) return null;
+  if (!isRecord(value) || !hasKeys(value, enrichmentKeys)) fail();
+  const rounds = readList(
+    value.fundingRounds,
+    marketCompanyEnrichmentRoundMaximum,
+  ).map((round) => {
+    if (!hasKeys(round, roundKeys)) fail();
+    const roundType = readString(round.roundType);
+    if (!roundTypePattern.test(roundType)) fail();
+    return Object.freeze({
+      amountUsd: readNullableInteger(
+        round.amountUsd,
+        0,
+        marketCompanyEnrichmentAmountMaximum,
+      ),
+      announcedOn: readDay(round.announcedOn),
+      roundType,
+    });
+  });
+  requireDistinct(
+    rounds.map((round) => `${round.announcedOn}:${round.roundType}`),
+  );
+  const teams = readList(value.functionHeadcount, maximumTeamPoints).map(
+    (point) => {
+      if (!hasKeys(point, teamPointKeys)) fail();
+      const providerLabel = readString(point.providerLabel);
+      if (
+        providerLabel !== providerLabel.trim() ||
+        [...providerLabel].length < 1 ||
+        [...providerLabel].length > marketCompanyEnrichmentLabelLengthMaximum
+      ) {
+        fail();
+      }
+      return Object.freeze({
+        functionKey: readMember(point.functionKey, talentFunctionKeys),
+        headcount: readInteger(
+          point.headcount,
+          0,
+          marketCompanyEnrichmentCountMaximum,
+        ),
+        observedOn: readDay(point.observedOn),
+        periodMonth: readMonthStart(point.periodMonth),
+        providerLabel,
+      });
+    },
+  );
+  requireDistinct(
+    teams.map((point) => `${point.periodMonth}:${point.providerLabel}`),
+  );
+  const jobs = readList(
+    value.openJobs,
+    marketCompanyEnrichmentMonthMaximum,
+  ).map((point) => {
+    if (!hasKeys(point, openJobsKeys)) fail();
+    return Object.freeze({
+      observedOn: readDay(point.observedOn),
+      openJobs: readInteger(
+        point.openJobs,
+        0,
+        marketCompanyEnrichmentCountMaximum,
+      ),
+      periodMonth: readMonthStart(point.periodMonth),
+    });
+  });
+  requireDistinct(jobs.map((point) => point.periodMonth));
+  return Object.freeze({
+    fundingRounds: Object.freeze(rounds),
+    fundingStoredOn: readNullableDay(value.fundingStoredOn),
+    functionHeadcount: Object.freeze(teams),
+    functionHeadcountStoredOn: readNullableDay(value.functionHeadcountStoredOn),
+    openJobs: Object.freeze(jobs),
+    openJobsStoredOn: readNullableDay(value.openJobsStoredOn),
+  });
+}
 
 function readSignals(value: unknown): readonly MarketSignalRecord[] {
   if (!Array.isArray(value)) fail();
@@ -158,8 +300,17 @@ function readSignals(value: unknown): readonly MarketSignalRecord[] {
       const endedOn = readNullableDay(signal.endedOn);
       const lastConfirmedOn = readNullableDay(signal.lastConfirmedOn);
       const isData = origin === "data_rule";
+      const functionKey =
+        signal.functionKey === null
+          ? null
+          : readMember<MarketSignalFunctionKey>(
+              signal.functionKey,
+              marketSignalFunctionKeys,
+            );
       if (
         isData !== dataRuleKinds.includes(kind) ||
+        (functionKey !== null && !functionKinds.includes(kind)) ||
+        (functionKey === null && functionRequiredKinds.includes(kind)) ||
         dedupeKey.length < 1 ||
         dedupeKey.length > 200 ||
         (isData ? lastConfirmedOn === null : lastConfirmedOn !== null) ||
@@ -170,6 +321,7 @@ function readSignals(value: unknown): readonly MarketSignalRecord[] {
       return Object.freeze({
         dedupeKey,
         endedOn,
+        functionKey,
         id: readUuid(signal.id),
         isLive: readBoolean(signal.isLive),
         kind,
@@ -189,7 +341,10 @@ function readCompany(
   if (trackingStatus !== "tracked" && trackingStatus !== "dormant") fail();
   const inputFingerprint = readString(row.inputFingerprint);
   if (!fingerprintPattern.test(inputFingerprint)) fail();
+  const enrichment = readEnrichment(row.enrichmentJson);
+  if (enrichment === null) fail();
   return Object.freeze({
+    enrichment,
     funding: readFunding(row.fundingJson),
     inputFingerprint,
     listedOn: readNullableDay(row.listedOn),
@@ -228,6 +383,7 @@ const companyColumns = [
   "pointsJson",
   "fundingJson",
   "signalsJson",
+  "enrichmentJson",
 ] as const;
 
 function readInputs(value: unknown, single: boolean): MarketSignalReadResult {
@@ -367,11 +523,12 @@ function applyOperands(command: ApplyMarketCompanySignalsCommand) {
     !fingerprintPattern.test(command.inputFingerprint) ||
     !dayPattern.test(command.asOf) ||
     !marketSignalRuleVersionPattern.test(command.ruleVersion) ||
-    derivation.schemaVersion !== 1 ||
+    derivation.schemaVersion !== marketSignalDerivationSchemaVersion ||
     !Number.isSafeInteger(derivation.score) ||
     derivation.score < 0 ||
     derivation.score > maximumScore ||
-    derivation.rules.length > marketSignalDataRuleKinds.length
+    (derivation.rules.length !== 0 &&
+      derivation.rules.length !== marketSignalRuleSlots.length)
   ) {
     throw new Error();
   }
@@ -438,6 +595,7 @@ export function createMarketSignalRepository(
             read.points_json as "pointsJson",
             read.funding_json as "fundingJson",
             read.signals_json as "signalsJson",
+            read.enrichment_json as "enrichmentJson",
             read.has_more as "hasMore",
             read.remaining_count as "remainingCount"
           from private.read_market_signal_inputs(

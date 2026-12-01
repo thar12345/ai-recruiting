@@ -4,11 +4,14 @@ import vectors from "../src/market-signals/market-signals.vectors.json" with { t
 import {
   defaultMarketSignalRules,
   deriveMarketCompanySignals,
+  emptyMarketCompanyEnrichmentFacts,
   isMarketSignalLive,
   marketOpennessScore,
   marketOpennessScoreCap,
+  marketOpennessScoreForFunction,
   marketSignalWeight,
   type MarketScoredSignal,
+  type MarketSignalFunctionKey,
   type MarketSignalKind,
   type MarketSignalStrength,
 } from "../src/index.js";
@@ -19,8 +22,10 @@ function scored(signal: {
   kind: string;
   strength: string;
   occurredOn: string;
+  functionKey?: string | null;
 }): MarketScoredSignal {
   return {
+    functionKey: signal.functionKey ?? null,
     kind: signal.kind as MarketSignalKind,
     occurredOn: signal.occurredOn,
     strength: signal.strength as MarketSignalStrength,
@@ -54,12 +59,15 @@ describe("openness score vectors", () => {
     ({ signals, expected }) => {
       const evaluation = deriveMarketCompanySignals(
         {
+          enrichment: emptyMarketCompanyEnrichmentFacts,
           funding: null,
           listedOn: null,
           points: [],
           signals: signals.map((signal, index) => ({
             dedupeKey: `news:${index}`,
             endedOn: null,
+            functionKey: (signal.functionKey ??
+              null) as MarketSignalFunctionKey | null,
             id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
             isLive: false,
             kind: signal.kind as MarketSignalKind,
@@ -87,7 +95,7 @@ describe("marketSignalWeight", () => {
     ] as const) {
       expect(
         marketSignalWeight(
-          { kind: "layoffs", occurredOn: asOf, strength },
+          { functionKey: null, kind: "layoffs", occurredOn: asOf, strength },
           defaultMarketSignalRules,
           asOf,
         ),
@@ -102,7 +110,12 @@ describe("marketSignalWeight", () => {
     };
     expect(
       marketSignalWeight(
-        { kind: "acquired", occurredOn: asOf, strength: "low" },
+        {
+          functionKey: null,
+          kind: "acquired",
+          occurredOn: asOf,
+          strength: "low",
+        },
         rules,
         asOf,
       ),
@@ -124,7 +137,7 @@ describe("marketSignalWeight", () => {
     (occurredOn, expected) => {
       expect(
         marketSignalWeight(
-          { kind: "acquired", occurredOn, strength: "high" },
+          { functionKey: null, kind: "acquired", occurredOn, strength: "high" },
           defaultMarketSignalRules,
           asOf,
         ),
@@ -135,7 +148,12 @@ describe("marketSignalWeight", () => {
   it("reads a malformed event day as the plain weight", () => {
     expect(
       marketSignalWeight(
-        { kind: "acquired", occurredOn: "nonsense", strength: "medium" },
+        {
+          functionKey: null,
+          kind: "acquired",
+          occurredOn: "nonsense",
+          strength: "medium",
+        },
         defaultMarketSignalRules,
         asOf,
       ),
@@ -154,7 +172,81 @@ describe("marketOpennessScore", () => {
     expect(marketOpennessScoreCap).toBe(10_000);
   });
 
+  it("does not count a team signal, however strong", () => {
+    const team = scored({
+      functionKey: "sales",
+      kind: "function_shrinking",
+      occurredOn: asOf,
+      strength: "high",
+    });
+    const company = scored({
+      kind: "layoffs",
+      occurredOn: asOf,
+      strength: "medium",
+    });
+    expect(marketOpennessScore([team], defaultMarketSignalRules, asOf)).toBe(0);
+    expect(
+      marketOpennessScore([team, company], defaultMarketSignalRules, asOf),
+    ).toBe(marketOpennessScore([company], defaultMarketSignalRules, asOf));
+  });
+
   it("is zero for no signal", () => {
     expect(marketOpennessScore([], defaultMarketSignalRules, asOf)).toBe(0);
+  });
+});
+
+describe("openness score for a team", () => {
+  const rules = defaultMarketSignalRules;
+  const company = scored({
+    kind: "layoffs",
+    occurredOn: asOf,
+    strength: "medium",
+  });
+  const sales = scored({
+    functionKey: "sales",
+    kind: "function_shrinking",
+    occurredOn: asOf,
+    strength: "high",
+  });
+  const engineering = scored({
+    functionKey: "engineering",
+    kind: "function_shrinking",
+    occurredOn: asOf,
+    strength: "low",
+  });
+
+  it("counts the signals that name the team and ignores the others", () => {
+    const all = [company, sales, engineering];
+    expect(marketOpennessScoreForFunction(all, rules, asOf, "sales")).toBe(
+      marketSignalWeight(company, rules, asOf) +
+        marketSignalWeight(sales, rules, asOf),
+    );
+    expect(
+      marketOpennessScoreForFunction(all, rules, asOf, "engineering"),
+    ).toBe(
+      marketSignalWeight(company, rules, asOf) +
+        marketSignalWeight(engineering, rules, asOf),
+    );
+    expect(marketOpennessScoreForFunction(all, rules, asOf, "legal")).toBe(
+      marketSignalWeight(company, rules, asOf),
+    );
+  });
+
+  it("counts company-wide signals only for no team and for other", () => {
+    const all = [company, sales];
+    const expected = marketOpennessScore(all, rules, asOf);
+    expect(marketOpennessScoreForFunction(all, rules, asOf, null)).toBe(
+      expected,
+    );
+    expect(marketOpennessScoreForFunction(all, rules, asOf, "other")).toBe(
+      expected,
+    );
+  });
+
+  it("caps like the company score", () => {
+    const many = Array.from({ length: 400 }, () => sales);
+    expect(marketOpennessScoreForFunction(many, rules, asOf, "sales")).toBe(
+      marketOpennessScoreCap,
+    );
   });
 });

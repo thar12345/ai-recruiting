@@ -22,6 +22,9 @@ import type {
 import {
   marketSignalChangeKinds,
   marketSignalDataRuleKinds,
+  marketSignalFunctionKeys,
+  marketSignalFunctionKinds,
+  marketSignalFunctionRequiredKinds,
   marketSignalGainReasons,
   marketSignalKinds,
   marketSignalLossReasons,
@@ -153,6 +156,7 @@ function readScore(value: unknown): MarketScoreView {
 const signalKeys = [
   "signalId",
   "kind",
+  "functionKey",
   "strength",
   "origin",
   "occurredOn",
@@ -169,6 +173,19 @@ function readSignal(value: unknown): MarketSignalView {
   );
   // The database ties the origin to the kind; a news signal has its page and publisher, a rule neither.
   if (isDataKind !== (origin === "data_rule")) fail();
+  // A function belongs to the kinds that may carry one, and a kind that always names a team has one.
+  const functionKey = readNullableMember(
+    record.functionKey,
+    marketSignalFunctionKeys,
+  );
+  if (
+    (functionKey !== null &&
+      !(marketSignalFunctionKinds as readonly string[]).includes(kind)) ||
+    (functionKey === null &&
+      (marketSignalFunctionRequiredKinds as readonly string[]).includes(kind))
+  ) {
+    fail();
+  }
   let sourceUrl: string | null = null;
   let publisher: string | null = null;
   if (origin === "news_research") {
@@ -179,6 +196,7 @@ function readSignal(value: unknown): MarketSignalView {
     fail();
   }
   return Object.freeze({
+    functionKey,
     kind,
     occurredOn: readDay(record.occurredOn),
     origin,
@@ -508,7 +526,14 @@ const marketKeys = [
   "signalsTruncated",
 ] as const;
 
-function readTargetMarket(value: unknown): TargetMarketView {
+/**
+ * The market side of one company, with at most `signalLimit` live signals listed. The review queue
+ * lists fewer than the Companies screen does, so its adapter passes its own limit.
+ */
+export function readTargetMarket(
+  value: unknown,
+  signalLimit: number = maximumListedSignals,
+): TargetMarketView {
   const record = readRecord(value, marketKeys);
   return Object.freeze({
     marketCompanyId: readUuid(record.marketCompanyId),
@@ -518,7 +543,7 @@ function readTargetMarket(value: unknown): TargetMarketView {
       record.liveSignalCount,
       record.signals,
       record.signalsTruncated,
-      maximumListedSignals,
+      signalLimit,
     ),
   });
 }

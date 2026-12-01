@@ -8,6 +8,7 @@ import {
   formatWorkflowRuntimeFailure,
   parseWorkflowRuntimeChildFailure,
   reportWorkflowRuntimeChildFailure,
+  workflowRuntimeChecks,
 } from "./workflow-runtime-diagnostics.ts";
 
 function syntheticRefusal(): DatabaseError {
@@ -158,6 +159,26 @@ test("a forged or unsafe cause is withheld whole", () => {
       ),
       { cause: "withheld", stage: "exercise", step: null },
     );
+});
+
+test("simulated-assistant is one of the closed check names, after the Brain build", () => {
+  const names: readonly string[] = workflowRuntimeChecks;
+  assert.ok(names.includes("simulated-assistant"));
+  assert.equal(
+    names.indexOf("simulated-assistant"),
+    names.indexOf("context-brain-build") + 1,
+  );
+  assert.equal(new Set(names).size, names.length);
+  assert.equal(
+    formatWorkflowRuntimeFailure({
+      cause: "Error",
+      check: "simulated-assistant",
+      reason: "exit_nonzero",
+      stage: "exercise",
+      step: "ask-results",
+    }),
+    "Workflow runtime check failed: check=simulated-assistant reason=exit_nonzero stage=exercise step=ask-results cause=Error.",
+  );
 });
 
 test("child exits map to closed reasons", () => {

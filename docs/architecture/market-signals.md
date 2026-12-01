@@ -1,8 +1,9 @@
 # Market signals
 
-The market is every company a switched-on Role lists, kept once however many Roles name it. A
-company is tracked the moment Exa confirms it on such a Role's list and becomes dormant only after
-the policy's number of quiet days. A daily ledger caps what the market refresh may spend. The
+The market is every company a switched-on Role lists, kept once however many Roles name it, and every company a
+Member tracks directly or a job asks for as a peer, as described in [market-company-tracking.md](market-company-tracking.md).
+A company is tracked the moment Exa confirms it on such a Role's list and becomes dormant only after
+the policy's number of quiet days, unless a Member tracks it. A daily ledger caps what the market refresh may spend. The
 switch, the target list and the policy row are in [autonomous-sourcing.md](autonomous-sourcing.md).
 
 The tracking runs from existing doors. The headcount backfill doors and the daily snapshot doors call the
@@ -12,9 +13,16 @@ has confirmed a request, and the daily refresh and news research functions, behi
 their repositories. The daily door calls the dormancy pass. The daily function also evaluates every company's
 signals and openness score, as described in [market-openness-score.md](market-openness-score.md). The daily news
 research function queues one task for each industry and top company and stores sourced news signals, as described in
-[market-news-research.md](market-news-research.md). No other
+[market-news-research.md](market-news-research.md). The monthly company enrichment function reads the tracked companies
+and the Roles' target list, pays from the talent intelligence cap and stores funding rounds, headcount by function and open
+jobs, as described in [market-company-enrichment.md](market-company-enrichment.md). The tracking request doors and the lookup function in
+[market-company-tracking.md](market-company-tracking.md) call `private.track_market_company` and nothing else here. No other
 TypeScript code, Inngest function or adapter calls the tracking or spend doors, and the only screens that read these
 tables do it through the web doors in [market-signal-screens.md](market-signal-screens.md).
+
+A refresh is a run: the 03:37 cron opens the day's scheduled run, and a Member can ask for a manual one. Each run is a row
+that records what it did and changed, and a manual run reuses the doors above under the same cap, as described in
+[market-refresh-runs.md](market-refresh-runs.md).
 
 ## Flow
 
@@ -30,23 +38,34 @@ tables do it through the web doors in [market-signal-screens.md](market-signal-s
    paid call, and settles the call with `private.settle_market_refresh_spend`.
 5. The daily snapshot door, `private.enqueue_market_data_refresh`, runs
    `private.settle_market_company_tracking` once for the UTC day, inside its own transaction.
+6. A manual refresh queues the day's snapshot jobs through `private.queue_market_refresh_snapshots` and asks for the day's news
+   through `private.queue_market_refresh_news`. Both lock the day's run row first of the rows they share with the daily doors.
+   They run no dormancy pass and never stamp the day's run row.
 
 ## Components
 
-| Layer             | File                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Domain vocabulary | `packages/domain/src/market-signals/tracking.ts`                                                                  |
-| Migration         | `supabase/migrations/20261122154202_market_company_tracking.sql`                                                  |
-| Database tests    | `supabase/tests/340_market_company_tracking.test.sql`                                                             |
-| Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`                                                      |
-| Fit rule          | `packages/domain/src/market-signals/fit.ts`                                                                       |
-| Group migration   | `supabase/migrations/20261123191615_autonomous_sourcing_market_group.sql`                                         |
-| Group tests       | `supabase/tests/349_autonomous_sourcing_market_group.test.sql`                                                    |
-| Group scripts     | `scripts/database/market-signals-fit-vectors.test.ts` and `scripts/database/market-signals-fit-catalogue.test.ts` |
-| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                             |
+| Layer             | File                                                                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain vocabulary | `packages/domain/src/market-signals/tracking.ts`                                                                                                |
+| Migration         | `supabase/migrations/20261122154202_market_company_tracking.sql`                                                                                |
+| Entry reasons     | `supabase/migrations/20261130133854_talent_intelligence_company_tracking.sql`, which replaces the check and `private.track_market_company`      |
+| Database tests    | `supabase/tests/340_market_company_tracking.test.sql`                                                                                           |
+| Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`                                                                                    |
+| Fit rule          | `packages/domain/src/market-signals/fit.ts`                                                                                                     |
+| Group migration   | `supabase/migrations/20261123191615_autonomous_sourcing_market_group.sql`                                                                       |
+| Group tests       | `supabase/tests/349_autonomous_sourcing_market_group.test.sql`                                                                                  |
+| Group scripts     | `scripts/database/market-signals-fit-vectors.test.ts` and `scripts/database/market-signals-fit-catalogue.test.ts`                               |
+| Refresh runs      | `supabase/migrations/20261130133855_talent_intelligence_market_refresh_runs.sql`, described in [market-refresh-runs.md](market-refresh-runs.md) |
+| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                           |
 
 The signals and the score are in [market-openness-score.md](market-openness-score.md). The domain file
-holds the closed lists only. The numbers are in the policy row. The catalogue test fails when a literal in the migration differs from a list in the domain file.
+holds the closed lists only. The numbers are in the policy rows: the stored rules document of the autonomous sourcing
+policy and the fourteen settings of the talent intelligence policy that are merged into the rules in force. A signal is one of fifteen
+kinds. A signal that names a function (a news arrival of a function head, and `function_shrinking`, which always does) holds it in
+`app.market_signals.function_key`, checked by `market_signals_function_check` against the role functions without `other`. Such a
+signal is about one team: it does not count in the company's score and does not arm the queue-first stamp, and a search does not record it.
+A company holds at most one open data rule signal of each kind and function. The catalogue test fails when a literal in a migration
+differs from a list in the domain file.
 
 ## Data
 
@@ -58,10 +77,16 @@ holds the closed lists only. The numbers are in the policy row. The catalogue te
 
 - `exa_company_id` is unique and at most 64 characters, as on a target company. The name and the
   website carry the target table's checks, and a website is at most 253 characters.
-- The entry reason is `role_target`, `peer` or `news_event`. It is set on insert and never changed.
-  Only `role_target` is written by any door.
+- The entry reason is `role_target`, `peer`, `news_event` or `member`. It is set on insert and never changed.
+  The target list doors write `role_target`, the news record door writes `news_event`, and the request doors in
+  [market-company-tracking.md](market-company-tracking.md) write `member` and `peer`.
+- `tracked_by_member_id` and `tracked_by_member_at`, null together, name the Member whose direct tracking keeps the
+  company tracked. The request doors set them and the stop door clears them.
 - The headcount backfill doors write `crust_company_id`, the industries, the backfill status, its reason
-  code, the match confidence and the settled time. The snapshot doors write the latest headcount, the latest
+  code, the match confidence and the settled time. The monthly company enrichment's identify door in
+  [market-company-enrichment.md](market-company-enrichment.md) also writes `crust_company_id`, the match
+  confidence and the industries, only for a company that holds no Crustdata id and only when no other company
+  holds the id. The snapshot doors write the latest headcount, the latest
   stage, the latest snapshot day and the miss count. Only `private.apply_market_company_signals` writes the
   openness score, its day and the policy and rule versions of the evaluation, together. The backfill status
   starts `pending`.
@@ -126,17 +151,21 @@ in TypeScript calls them, and no provider is called.
   mentioned group, queue-first companies, the group, the smoothed approval, inside the market group the fresh score,
   then the place in the group and the id. With no market data it is the approval order.
 - **Queue-first.** When `private.apply_market_company_signals` counts a `high` signal as gained, by a rule (`rule_true`) or
-  as news counted for the first time (`recorded`), it stamps the company's `queue_first_signal_at` and
-  `queue_first_signal_id` on the row it already holds. A longer fade and a strength change on a live signal do not. A
+  as news counted for the first time (`recorded`), and the signal names no function, it stamps the company's `queue_first_signal_at` and
+  `queue_first_signal_id` on the row it already holds. A longer fade, a strength change on a live signal and a signal that names a function do not. A
   target is queue-first while the stamp is later than the target's creation, the engine's last switch and the
   Role's latest dispatched search of it, the signal is live and the score fresh. The stamp is derived, never written
   to a target, so a dispatched search clears it and a later signal arms it again. A stamp writes no outbox row, job
   run or cycle, and no function reads it to start one.
 - **Search snapshot.** `private.mark_autonomous_sourcing_search_dispatched` copies the sorted kinds of the company's
-  live signals to `market_signal_kinds` on the search. The value is null when the company is not tracked or its score
-  is missing or stale, and an empty array when it is scored with nothing live. No persona, request or judge input
+  live company-wide signals to `market_signal_kinds` on the search. The value is null when the company is not tracked or its score
+  is missing or stale, and an empty array when it is scored with nothing company-wide live. A signal that names a function is left out. No persona, request or judge input
   reads it. The judge's begin doors name no market table, and the repository reader accepts exactly the keys of a
   row, so the judge never receives a signal or a score.
+- **Willingness read.** `private.read_autonomous_sourcing_move_signals` reads one employer's headcount points, funding
+  round, signals and openness score without a lock and returns figures and dates only. It reads the employer the
+  person's profile names, and answers `untracked` for a company with no market row. See
+  [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
 - **Gate.** `private.autonomous_sourcing_cycle_blocker` and `private.autonomous_sourcing_targets_exhausted` count a
   candidate as something to plan, so a Role whose only options are market companies is neither refused nor paused. A
   candidate exists only while the group has room, so with no room the Role is refused `no_target_companies` and the
@@ -178,10 +207,12 @@ day answers `already_settled`. A null day raises.
 2. In one ascending sweep of Exa ids, lock every market row, and insert a company a Role points at that
    has no row.
 3. In new statements, so they read what the sweep waited for: revive a dormant company that a Role
-   points at or that is live, clear the quiet day of a tracked one that is, make dormant a tracked
-   company with neither whose quiet day is at least `market_dormant_after_days` old, and set the quiet
-   day to the run day for a tracked company with neither and none.
-4. Write the four counts and `tracking_settled_at` on the run row.
+   points at, that a Member tracks or that is live, clear the quiet day of a tracked one that is, make dormant a
+   tracked company with none of those whose quiet day is at least `market_dormant_after_days` old, and set the
+   quiet day to the run day for a tracked company with none of those and none.
+4. Attach every Exa id, Crustdata id and domain a market row carries that its company does not hold, and record a
+   conflict the trigger skipped, in ascending Exa id order over rows the pass already holds.
+5. Write the four counts and `tracking_settled_at` on the run row.
 
 A company is live when its openness score is above zero, which the apply door guarantees means one of its
 signals is live as of the score's day. The pass runs before the day's evaluation, so it reads the previous
@@ -250,8 +281,8 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
 - A reservation is admitted only when cost plus held plus the price is at most the day's cap.
 - A run row's cap never changes after the row is created, so a later policy version changes neither
   the cap nor the prices of a day that has begun.
-- A company is dormant only after the policy's quiet days with no Role pointing at it and no live
-  signal, and any tracking brings it back.
+- A company is dormant only after the policy's quiet days with no Role pointing at it, no Member tracking it and no
+  live signal, and any tracking brings it back.
 - No private function names both a market table and `company_facts`. The market tables never read the
   evaluator cache in [sourcing-runs.md](sourcing-runs.md), a 30 day cache whose misses overwrite a row
   with nulls, and it never reads them.
@@ -267,8 +298,7 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
   Member removes it or the approval drop does.
 - A cycle never rotates a market target out. A target never searched keeps its place, and the maximum is the only
   bound on how many a Role holds.
-- Companies are admitted on the same industry only. There is no taxonomy for adjacent industries, and `peer` is a
-  reserved entry reason that no door writes.
+- Companies are admitted on the same industry only. There is no taxonomy for adjacent industries.
 - Pins, then the mentioned group, rank ahead of every market and queue-first company. A Role with as many plannable
   mentioned or pinned companies as `companies_per_cycle` plans no market company.
 - A company with no industries, which is every company until the headcount backfill has been confirmed, fits no Role.

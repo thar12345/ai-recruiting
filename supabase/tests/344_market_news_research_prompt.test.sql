@@ -11,6 +11,17 @@ where id = 'a9000000-0000-4000-8000-000000000001';
 alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
 reset role;
 
+-- Migration 20261130133856 retires version 1 of the market news research prompt and activates version
+-- 2 (suite 397). The story below starts from the lifecycle before it, so version 2 is removed and version
+-- 1 is active again, inside this suite's own rolled-back transaction, as the earlier rewinds do.
+set local role provena_migrator;
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+delete from app.ai_prompt_versions where id = 'aa000000-0000-4000-8000-000000000002';
+update app.ai_prompt_versions set retired_at = null
+where id = 'aa000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+reset role;
+
 -- The migration's seed block, byte for byte (scripts/local/ai-prompts.test.ts
 -- compares it with the migration), so its refusals run against this database.
 create temporary table seed_block (sql text) on commit drop;

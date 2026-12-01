@@ -7,7 +7,10 @@ like the others, labelled "AI rejected". An approval opens a normal Ready pool
 candidacy marked as autonomously sourced. A rejection opens none and is never
 shown for the Role again. Neither sends anything. The judge that fills the queue is in
 [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md) and the tables
-are in [autonomous-sourcing.md](autonomous-sourcing.md).
+are in [autonomous-sourcing.md](autonomous-sourcing.md). A Role in the persona mode is
+decided in one call and a decision can be taken back, see
+[autonomous-sourcing-one-click-review.md](autonomous-sourcing-one-click-review.md). The doors below
+are the Beta form of the per-company mode.
 
 ## Flow
 
@@ -65,11 +68,11 @@ is refused before any query.
 
 ## Data
 
-| Table                                      | What review adds                                                                                                                                                                      |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_results`          | `shown_at`, the first time a Member had the card in front of them, and the statuses `approved` and `rejected`. `reject_sample` marks a judge rejection drawn into the sample.         |
-| `app.autonomous_sourcing_review_decisions` | `judgement_id`, the judgement the Member saw, and `dwell_ms`, 0 to 3,600,000. An approval carries `candidacy_id` and a rejection does not. `reject_sample` is copied from the result. |
-| `app.candidacies`                          | `origin`, `sourcing` by default and `autonomous_sourcing` for a candidacy the approve door opened.                                                                                    |
+| Table                                      | What review adds                                                                                                                                                                                                                                               |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_results`          | `shown_at`, the first time a Member had the card in front of them, and the statuses `approved` and `rejected`. `reject_sample` marks a judge rejection drawn into the sample.                                                                                  |
+| `app.autonomous_sourcing_review_decisions` | `judgement_id`, the judgement the Member saw, and `dwell_ms`, 0 to 3,600,000. An approval carries `candidacy_id` and a rejection does not. `reject_sample` is copied from the result. The one-click doors add the undo kinds, `move_read_id` and `queue_sort`. |
+| `app.candidacies`                          | `origin`, `sourcing` by default and `autonomous_sourcing` for a candidacy the approve door opened.                                                                                                                                                             |
 
 Constraints that carry the design:
 
@@ -101,7 +104,8 @@ Constraints that carry the design:
 A result moves `queued` to `approved` or `rejected`. A drawn judge rejection moves
 `hidden` to `approved` or `rejected` the same way, and keeps `reject_sample`. A
 rejected result moves to `approved` by a new decision. An approved result never
-moves. A decision is never updated or deleted.
+moves. A decision is never updated or deleted. A decision of a persona Role can be superseded by an undo row,
+and the readers below count only an approval or a rejection at the head of a chain.
 
 ## The reject sample
 
@@ -147,7 +151,8 @@ function is added. The door is granted to `provena_worker` only.
 A profile snapshot is due when every autonomous result that references it is
 `hidden` and its newest judged judgement is 30 days old or older, to the instant,
 and nothing else holds it: no candidate evaluation, candidacy or person highlight,
-no calibration sample still retained, and no sourcing result that is not a filtered
+no calibration sample still retained, no open talent pool entry of the snapshot's person
+whose current snapshot it is, and no sourcing result that is not a filtered
 one 30 days old. The helper `private.autonomous_sourcing_expired_reject_snapshots`
 answers that, oldest judgement first. Results the Member decided are `approved` or
 `rejected`, and queued results are `queued`, so neither is ever due. A drawn
@@ -183,24 +188,31 @@ a blanked profile out of the Ready pool. The race is proven by
 `scripts/local/verify-autonomous-reject-redaction-concurrency.ts`, and the door by
 pgTAP file `supabase/tests/331_autonomous_reject_redaction.test.sql`.
 
+The hourly step calls `private.redact_expired_autonomous_reject_profiles_v3`, which runs the earlier doors and then
+blanks the score, band, factors, summary and facts of each willingness read whose result's snapshot is blanked, setting
+`redacted_at`. The read row stays. The read is for the Client Placement Lead's review alone, and the redaction clock is the
+snapshot's. See [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
+
 ## Doors and authority
 
-| Door                                                     | Caller           | Purpose                                                                                                                                                                             |
-| -------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `private.load_autonomous_sourcing_review_queue_v4`       | `provena_web`    | The third read with a `seniority` key on each card: the level and fit the judge stored and the band of the judgement's own Role Brain version, null together when it stored no fit. |
-| `private.load_autonomous_sourcing_review_queue_v3`       | `provena_web`    | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions.                                                                          |
-| `private.load_autonomous_sourcing_review_queue_v2`       | `provena_web`    | The third read as a deployed build reads it, with `company_too_strong` read as `wrong_company_type`.                                                                                |
-| `private.load_autonomous_sourcing_review_queue`          | `provena_web`    | The first read: the same without any drawn result, kept for a build that does not read the label.                                                                                   |
-| `private.load_autonomous_sourcing_target_market_signals` | `provena_web`    | The live signals and score of the companies whose searches found the cards' people, by target id.                                                                                   |
-| `private.load_autonomous_sourcing_result_profile`        | `provena_web`    | The saved profile of a queued, drawn or decided result.                                                                                                                             |
-| `private.record_autonomous_sourcing_result_shown`        | `provena_web`    | Sets `shown_at` once. Writes no audit row and no idempotency record.                                                                                                                |
-| `private.approve_autonomous_sourcing_result`             | `provena_web`    | Opens the candidacy and approves it in one transaction.                                                                                                                             |
-| `private.reject_autonomous_sourcing_result`              | `provena_web`    | Stores a rejection. Opens no candidacy.                                                                                                                                             |
-| `private.autonomous_sourcing_review_picks_valid`         | none             | The quick picks of each side. Called by the decision table's check and the doors.                                                                                                   |
-| `private.autonomous_sourcing_result_reviewable`          | none             | True for a `queued` result, or a `hidden` one that was drawn. Every review door asks it.                                                                                            |
-| `private.draw_autonomous_sourcing_reject_sample`         | none             | Draws one ended cycle's sample. Called by the two doors that end a cycle.                                                                                                           |
-| `private.redact_expired_autonomous_reject_profiles`      | `provena_worker` | Blanks the profile and quotes of an unreviewed judge rejection after 30 days.                                                                                                       |
-| `private.autonomous_sourcing_expired_reject_snapshots`   | none             | The snapshots due for that door. Read before and after it holds the rows.                                                                                                           |
+| Door                                                     | Caller           | Purpose                                                                                                                                                                                     |
+| -------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_review_queue_v4`       | `provena_web`    | The third read with a `seniority` key on each card: the level and fit the judge stored and the band of the judgement's own Role Brain version, null together when it stored no fit.         |
+| `private.load_autonomous_sourcing_review_queue_v3`       | `provena_web`    | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions.                                                                                  |
+| `private.load_autonomous_sourcing_review_queue_v2`       | `provena_web`    | The third read as a deployed build reads it, with `company_too_strong` read as `wrong_company_type`.                                                                                        |
+| `private.load_autonomous_sourcing_review_queue`          | `provena_web`    | The first read: the same without any drawn result, kept for a build that does not read the label.                                                                                           |
+| `private.load_autonomous_sourcing_target_market_signals` | `provena_web`    | The live signals and score of the companies whose searches found the cards' people, by target id.                                                                                           |
+| `private.load_autonomous_sourcing_result_profile`        | `provena_web`    | The saved profile of a queued, drawn or decided result.                                                                                                                                     |
+| `private.record_autonomous_sourcing_result_shown`        | `provena_web`    | Sets `shown_at` once. Writes no audit row and no idempotency record.                                                                                                                        |
+| `private.approve_autonomous_sourcing_result`             | `provena_web`    | Opens the candidacy and approves it in one transaction.                                                                                                                                     |
+| `private.reject_autonomous_sourcing_result`              | `provena_web`    | Stores a rejection. Opens no candidacy.                                                                                                                                                     |
+| `private.decide_autonomous_sourcing_result`              | `provena_web`    | The one-call decision of a persona Role, and its undo door. A card whose chain ends in an undo is refused by the two Beta doors above.                                                      |
+| `private.load_autonomous_sourcing_role_review_queue`     | `provena_web`    | The queue of a persona Role: a page of cards in three groups, the counts and the Member's recent decisions. See [autonomous-sourcing-review-queue.md](autonomous-sourcing-review-queue.md). |
+| `private.autonomous_sourcing_review_picks_valid`         | none             | The quick picks of each side. Called by the decision table's check and the doors.                                                                                                           |
+| `private.autonomous_sourcing_result_reviewable`          | none             | True for a `queued` result, or a `hidden` one that was drawn. Every review door asks it.                                                                                                    |
+| `private.draw_autonomous_sourcing_reject_sample`         | none             | Draws one ended cycle's sample. Called by the two doors that end a cycle.                                                                                                                   |
+| `private.redact_expired_autonomous_reject_profiles`      | `provena_worker` | Blanks the profile and quotes of an unreviewed judge rejection after 30 days.                                                                                                               |
+| `private.autonomous_sourcing_expired_reject_snapshots`   | none             | The snapshots due for that door. Read before and after it holds the rows.                                                                                                                   |
 
 Every door checks the active `(member, auth user)` pair first and refuses by
 outcome. No application login holds a privilege on any table.
@@ -210,6 +222,9 @@ outcome. No application login holds a privilege on any table.
 The market signals of the company whose search found a person show on its card under the found-by line, read apart
 from the queue by the target ids of the cards. A failed read says the signals could not be loaded and leaves the card
 whole. See [market-signal-screens.md](market-signal-screens.md).
+
+The queue of a Role in the persona mode is read by `private.load_autonomous_sourcing_role_review_queue`, see
+[autonomous-sourcing-review-queue.md](autonomous-sourcing-review-queue.md). A per-company Role keeps the reads below.
 
 The queue is read live and never snapshotted. It lists `queued` results, and
 `hidden` ones that were drawn into the reject sample, with a judged judgement and a
@@ -337,7 +352,8 @@ order, the drop and the persona's reject clusters all read these counts. See
   read `candidacies.current_profile_snapshot_id`, which the approve door sets.
 - The card shows the company's source group and no market signals.
 - Approval does not check whether the person was contacted for another Role. Publish
-  keeps its own exclusions.
+  keeps its own exclusions. The talent pool's matches do apply a cross-Role recent
+  contact rule (see [talent-pool.md](talent-pool.md)).
 - The approve door does not check `profile_redacted_at`, for a queued or a drawn
   result alike. The queue and the profile read leave a redacted profile out, and a
   crafted approval of one would succeed.
@@ -345,6 +361,6 @@ order, the drop and the persona's reject clusters all read these counts. See
 - The profile snapshot is blanked as the filtered snapshot door blanks it: the
   person's name, headline, title and company stay on the snapshot row and on the
   person.
-- An approval cannot be undone from this page.
+- An approval cannot be undone from this page. The undo door is `private.undo_autonomous_sourcing_review_decision`, which serves persona Roles.
 - Slack submission cards, the chat pack panel and the agent tools do not read
   `origin`, so they show no tag.

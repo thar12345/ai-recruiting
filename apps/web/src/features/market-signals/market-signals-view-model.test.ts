@@ -7,6 +7,8 @@ import {
   dataSignal,
   marketIds,
   newsSignal,
+  opennessCompanyOf,
+  opennessOf,
   overviewOf,
   staleScore,
   targetMarketOf,
@@ -18,6 +20,7 @@ import {
   toMarketSignalItemView,
   toMarketSignalsOverviewView,
   toMarketSignalSummaryView,
+  toMarketTeamOpennessView,
   toTargetMarketCells,
   utcDayOf,
   utcMomentOf,
@@ -33,6 +36,7 @@ const live = (overrides: Record<string, unknown> = {}) => ({
 describe("a signal as the screens draw it", () => {
   it("keeps the page and publisher of a news signal as its source", () => {
     expect(toMarketSignalItemView(newsSignal(1))).toEqual({
+      functionKey: null,
       kind: "layoffs",
       occurredOn: "2026-11-13",
       signalId: "00000000-0000-4000-8000-000000000101",
@@ -50,6 +54,49 @@ describe("a signal as the screens draw it", () => {
       basis: "funding_history",
       type: "data",
     });
+  });
+
+  it("names the history each data rule reads", () => {
+    const basis = (
+      kind: Parameters<typeof dataSignal>[1] extends infer T
+        ? T extends { kind?: infer K }
+          ? K
+          : never
+        : never,
+    ) => toMarketSignalItemView(dataSignal(2, { kind })).source;
+    expect(basis("recent_raise")).toEqual({
+      basis: "funding_rounds",
+      type: "data",
+    });
+    expect(basis("hiring_slowdown")).toEqual({
+      basis: "open_jobs_history",
+      type: "data",
+    });
+    expect(
+      toMarketSignalItemView(
+        dataSignal(2, { functionKey: "sales", kind: "function_shrinking" }),
+      ),
+    ).toMatchObject({
+      functionKey: "sales",
+      source: { basis: "team_headcount_history", type: "data" },
+    });
+  });
+
+  it("refuses a signal drawn as data whose kind is not a data rule", () => {
+    expect(() =>
+      toMarketSignalItemView(
+        dataSignal(2, { kind: "layoffs", origin: "data_rule" }),
+      ),
+    ).toThrow("must be a data rule");
+  });
+
+  it("keeps the function of a signal and nothing else about it", () => {
+    expect(toMarketSignalItemView(newsSignal(1)).functionKey).toBeNull();
+    expect(
+      toMarketSignalItemView(
+        newsSignal(1, { functionKey: "finance", kind: "leadership_arrival" }),
+      ).functionKey,
+    ).toBe("finance");
   });
 
   it("names the history a headcount rule reads", () => {
@@ -328,5 +375,76 @@ describe("the market of a Role's targets", () => {
     expect(toTargetMarketCells(read)(marketIds.target)).toEqual({
       status: "unavailable",
     });
+  });
+});
+
+describe("how open a company is for a team", () => {
+  it("keeps the score with its reasons in the order the domain gave", () => {
+    const view = toMarketTeamOpennessView(opennessOf("sales"));
+    if (view?.state !== "current") throw new Error("expected current");
+    expect(view).toMatchObject({
+      companyScore: 50,
+      score: 80,
+      scoredOn: "2026-11-23",
+    });
+    expect(view.reasons.map((reason) => reason.signalId)).toEqual([
+      "00000000-0000-4000-8000-000000000301",
+      "00000000-0000-4000-8000-000000000303",
+      "00000000-0000-4000-8000-000000000302",
+    ]);
+    expect(view.reasons.map((reason) => reason.scope)).toEqual([
+      "company",
+      "team",
+      "company",
+    ]);
+    expect(view.reasons[1]).toMatchObject({
+      fadesOn: null,
+      sentence: {
+        template: "team_fell",
+        values: { from: 84, months: 6, teamKey: "sales", to: 69 },
+      },
+      source: null,
+      weight: 30,
+    });
+    expect(view.reasons[0]).toMatchObject({
+      source: { publisher: "news.example.test" },
+    });
+  });
+
+  it("scores company-wide signals alone when the team has none", () => {
+    const view = toMarketTeamOpennessView(opennessOf("legal"));
+    expect(view).toMatchObject({ score: 50, state: "current" });
+  });
+
+  it("keeps only the state and the day of a stale company, and only the state of an unscored one", () => {
+    expect(
+      toMarketTeamOpennessView(
+        opennessOf("sales", {
+          marketCompanyId: "00000000-0000-4000-8000-000000000001",
+          scoredOn: "2026-11-20",
+          state: "stale",
+        }),
+      ),
+    ).toEqual({ scoredOn: "2026-11-20", state: "stale" });
+    expect(
+      toMarketTeamOpennessView(
+        opennessOf("sales", {
+          marketCompanyId: "00000000-0000-4000-8000-000000000001",
+          state: "unscored",
+        }),
+      ),
+    ).toEqual({ state: "unscored" });
+  });
+
+  it("has no view for a company that is not tracked, which a found page cannot be", () => {
+    expect(
+      toMarketTeamOpennessView(
+        opennessOf("sales", {
+          marketCompanyId: "00000000-0000-4000-8000-000000000001",
+          state: "untracked",
+        }),
+      ),
+    ).toBeNull();
+    expect(opennessCompanyOf().state).toBe("current");
   });
 });

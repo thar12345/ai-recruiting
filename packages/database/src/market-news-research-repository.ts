@@ -22,6 +22,7 @@ import {
   marketNewsEnqueueOutcomes,
   marketNewsFailOutcomes,
   marketNewsFailResultCodes,
+  marketNewsFunctionKeys,
   marketNewsLookupBeginOutcomes,
   marketNewsLookupOutcomes,
   marketNewsLookupSettleOutcomes,
@@ -510,6 +511,10 @@ function recordDocuments(command: RecordMarketNewsResearchCommand) {
     events: JSON.stringify(
       command.events.map((event) => ({
         detail: event.detail,
+        functionKey:
+          event.functionKey === null
+            ? null
+            : requireMember(event.functionKey, marketNewsFunctionKeys),
         kind: event.kind,
         leaderRole: event.leaderRole,
         marketCompanyId: requireUuid(event.marketCompanyId),

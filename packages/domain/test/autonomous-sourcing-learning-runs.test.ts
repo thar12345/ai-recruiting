@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   autonomousSourcingLearningAttemptsMaximum,
+  autonomousSourcingLearningCountKeys,
   autonomousSourcingLearningDueTrigger,
   autonomousSourcingLearningExampleKind,
   autonomousSourcingLearningExampleKinds,
   autonomousSourcingLearningFailureBackoffHours,
   autonomousSourcingLearningMinimumCitations,
+  autonomousSourcingLearningNameTokenMinimumLength,
+  autonomousSourcingLearningPromptVersions,
   autonomousSourcingLearningRunActiveStatuses,
   autonomousSourcingLearningRunErrorCodes,
   autonomousSourcingLearningRunStatuses,
@@ -78,6 +81,30 @@ describe("autonomous sourcing learning run vocabulary", () => {
       expect(value).toBeGreaterThanOrEqual(low);
       expect(value).toBeLessThanOrEqual(high);
     }
+  });
+});
+
+describe("the persona-aware completion's constants", () => {
+  it("lists the counts the completion door takes in code-point order", () => {
+    expect([...autonomousSourcingLearningCountKeys]).toEqual(
+      [...autonomousSourcingLearningCountKeys].sort((left, right) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      ),
+    );
+    expect(new Set(autonomousSourcingLearningCountKeys).size).toBe(
+      autonomousSourcingLearningCountKeys.length,
+    );
+    expect(autonomousSourcingLearningCountKeys).toContain(
+      "droppedPersonaMismatch",
+    );
+  });
+
+  it("reads prompt versions 1 and 2 only", () => {
+    expect([...autonomousSourcingLearningPromptVersions]).toEqual([1, 2]);
+  });
+
+  it("looks for names of two characters or more", () => {
+    expect(autonomousSourcingLearningNameTokenMinimumLength).toBe(2);
   });
 });
 

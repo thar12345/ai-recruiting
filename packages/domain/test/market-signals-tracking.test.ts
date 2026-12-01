@@ -18,6 +18,7 @@ describe("market company tracking vocabulary", () => {
       "role_target",
       "peer",
       "news_event",
+      "member",
     ]);
     expect([...marketCompanyTrackingStatuses]).toEqual(["tracked", "dormant"]);
   });

@@ -46,6 +46,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_briefs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_company_lookups",
       "disposition": "exported"
     },
@@ -55,6 +59,10 @@
     },
     {
       "name": "app.autonomous_sourcing_cycle_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_cycle_role_personas",
       "disposition": "exported"
     },
     {
@@ -118,6 +126,30 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_move_reads",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_run_uncovered_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_searches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_upkeep_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_upkeeps",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_persona_versions",
       "disposition": "exported"
     },
@@ -151,6 +183,30 @@
     },
     {
       "name": "app.autonomous_sourcing_role_brain_suggestions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_actions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_starts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_search_yields",
       "disposition": "exported"
     },
     {
@@ -246,6 +302,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.career_facts_walks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.chat_pilot_members",
       "disposition": "exported"
     },
@@ -255,6 +315,26 @@
     },
     {
       "name": "app.client_company_stages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connect_invitations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_call_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_calls",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_source_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connections",
       "disposition": "exported"
     },
     {
@@ -347,6 +427,98 @@
     },
     {
       "name": "app.contact_safety_subjects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_ask_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_build_inputs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_builds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_composition_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_item_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_sections",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brains",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_extraction_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_fact_quotes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extraction_windows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extractions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_imports",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_parts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_refusals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_segments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_redactions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_request_asks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_requests",
       "disposition": "exported"
     },
     {
@@ -642,11 +814,39 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_company_enrichment_fetches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_function_headcount_points",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_company_headcount_points",
       "disposition": "exported"
     },
     {
+      "name": "app.market_company_identifier_conflicts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_open_jobs_points",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_openness_changes",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_company_snapshots",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_funding_rounds",
       "disposition": "exported"
     },
     {
@@ -666,6 +866,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_refresh_request_jobs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_requests",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_refresh_runs",
       "disposition": "exported"
     },
@@ -679,6 +887,26 @@
     },
     {
       "name": "app.market_signals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_tracking_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_authorization_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_clients",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_tokens",
       "disposition": "exported"
     },
     {
@@ -730,6 +958,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.outcome_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outcome_projection_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.outreach_contact_history",
       "disposition": "exported"
     },
@@ -746,11 +982,31 @@
       "disposition": "exported"
     },
     {
+      "name": "app.person_career_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_employment_stints",
+      "disposition": "exported"
+    },
+    {
       "name": "app.person_highlights",
       "disposition": "exported"
     },
     {
       "name": "app.person_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_moves",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_profile_refresh_queue_cursor",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.person_profile_refreshes",
       "disposition": "exported"
     },
     {
@@ -858,7 +1114,39 @@
       "disposition": "exported"
     },
     {
+      "name": "app.role_talent_studies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_talent_study_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.role_talent_study_feeders",
+      "disposition": "exported"
+    },
+    {
       "name": "app.role_target_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_ranking_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.role_target_ranking_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendation_sets",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_title_families",
       "disposition": "exported"
     },
     {
@@ -1143,6 +1431,46 @@
     },
     {
       "name": "app.suppression_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_policy_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_policy_versions",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_intelligence_spend_days",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_spend_reservations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_pool_entries",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_pool_refresh_state",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_role_function_assignments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_role_kind_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_role_kinds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.tenure_baselines",
       "disposition": "exported"
     },
     {

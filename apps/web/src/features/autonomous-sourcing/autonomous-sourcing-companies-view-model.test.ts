@@ -1041,6 +1041,7 @@ describe("the market of each company", () => {
     score: { opennessScore: 30, scoredOn: "2026-11-23", state: "current" },
     signals: [
       {
+        functionKey: null,
         kind: "layoffs",
         occurredOn: "2026-11-13",
         origin: "news_research",
