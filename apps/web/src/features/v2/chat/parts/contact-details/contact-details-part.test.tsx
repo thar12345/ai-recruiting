@@ -9,7 +9,7 @@ import {
 } from "@/features/v2/sample-data/chat/contact-details";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { ContactDetailsPart } from "./contact-details-part";
 
 const copy = englishMessages.V2.Chat.parts.contactDetails;

@@ -1,0 +1,234 @@
+import "server-only";
+
+import type {
+  AutonomousSourcingRolePersonaWriterAgentFailureCode,
+  AutonomousSourcingRolePersonaWriterAgentOutcome,
+  AutonomousSourcingRolePersonaWriterAgentPort,
+  AutonomousSourcingRolePersonaWriterAgentRequest,
+  AutonomousSourcingRolePersonaWriterInput,
+} from "@provena/application";
+import type { ModelUsage } from "@provena/domain";
+import OpenAI from "openai";
+import type { Response } from "openai/resources/responses/responses";
+
+import {
+  classifyOpenAIResponseError,
+  classifyOpenAIThrownError,
+} from "../openai-provider-failure.ts";
+import { readResponsesUsage } from "../openai-usage.ts";
+
+/**
+ * The Role persona writer's provider adapter, built the way the learning agent's is: on a narrow
+ * sender a test can fake with no HTTP layer, with the contract constants -- `store: false`,
+ * `strict: true`, the sender's `maxRetries: 0` and the three-minute deadline -- as literal types.
+ *
+ * **No tools.** The brief, the offered companies, the lessons, the personas and the hints are
+ * already in PostgreSQL and were screened and given refs by the input builder in
+ * `@provena/application`; a tool call could only put text in front of the model that no stored
+ * row carries.
+ *
+ * The model, the template, the JSON schema and the reasoning effort come from the stored
+ * `ai_prompt_versions` row the begin door loaded, never from a constant here. Every value in the
+ * input is untrusted: reasons, lessons and hints come from providers, Members and earlier models,
+ * so the input, the repair turn's refusals and the refused answer included, travels as quoted
+ * JSON under one key, and the stored prompt says it is data.
+ */
+
+type RolePersonaWriterOpenAIRequest = Readonly<{
+  input: string;
+  instructions: string;
+  // Up to thirty personas of eight fields each, and the reasoning tokens this budget also pays for.
+  max_output_tokens: 24_000;
+  model: string;
+  reasoning: Readonly<{ effort: "high" | "low" | "medium" }>;
+  store: false;
+  stream: false;
+  text: Readonly<{
+    format: Readonly<{
+      name: "autonomous_sourcing_role_personas_v1";
+      schema: Record<string, unknown>;
+      strict: true;
+      type: "json_schema";
+    }>;
+  }>;
+}>;
+
+export type AutonomousSourcingRolePersonaWriterOpenAIResponseSender = Readonly<{
+  create: (
+    body: RolePersonaWriterOpenAIRequest,
+    options: Readonly<{
+      maxRetries: 0;
+      signal: AbortSignal;
+      timeout: 180_000;
+    }>,
+  ) => Promise<Response>;
+}>;
+
+// One attempt runs in its own step: three minutes sit inside the route's 300 seconds and the
+// claim's 660-second lease.
+const timeoutMilliseconds = 180_000 as const;
+const reasoningEfforts = ["low", "medium", "high"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The stored effort, or medium: the writer's answer is a decision, so `minimal` is not sent. */
+function reasoningEffortOf(
+  value: string | null,
+): RolePersonaWriterOpenAIRequest["reasoning"]["effort"] {
+  return (reasoningEfforts as readonly string[]).includes(value ?? "")
+    ? (value as RolePersonaWriterOpenAIRequest["reasoning"]["effort"])
+    : "medium";
+}
+
+type Measured = Readonly<{
+  inputTokenCount: number;
+  outputTokenCount: number;
+  usage: ModelUsage | null;
+}>;
+
+function failure(
+  errorCode: AutonomousSourcingRolePersonaWriterAgentFailureCode,
+  retryable: boolean,
+  measured?: Measured,
+): AutonomousSourcingRolePersonaWriterAgentOutcome {
+  return Object.freeze({
+    ...(measured ?? {}),
+    errorCode,
+    outcome: "failed",
+    retryable,
+  });
+}
+
+function measure(response: Response): Measured {
+  const usage = readResponsesUsage(response);
+  return Object.freeze({
+    inputTokenCount: usage?.inputTokens ?? 0,
+    outputTokenCount: usage?.outputTokens ?? 0,
+    usage,
+  });
+}
+
+/**
+ * True for a refusal, false for an answer, null for an output whose shape this
+ * code does not know: an unknown shape is never read as an answer.
+ */
+function hasRefusal(response: Response): boolean | null {
+  if (!Array.isArray(response.output)) return null;
+  for (const item of response.output) {
+    if (!isRecord(item) || typeof item.type !== "string") return null;
+    if (item.type !== "message") continue;
+    if (!Array.isArray(item.content)) return null;
+    for (const content of item.content) {
+      if (!isRecord(content) || typeof content.type !== "string") return null;
+      if (content.type === "refusal") return true;
+      if (content.type !== "output_text") return null;
+    }
+  }
+  return false;
+}
+
+/** The whole input, the repair turn included, under one key labelled untrusted. */
+function writerInput(input: AutonomousSourcingRolePersonaWriterInput): string {
+  return JSON.stringify({ untrustedRequest: input });
+}
+
+/** Build the OpenAI-independent port around a narrow Responses sender. */
+export function createOpenAIAutonomousSourcingRolePersonaWriterFromSender(
+  sender: AutonomousSourcingRolePersonaWriterOpenAIResponseSender,
+): AutonomousSourcingRolePersonaWriterAgentPort {
+  return Object.freeze({
+    async writeRolePersonas(
+      request: AutonomousSourcingRolePersonaWriterAgentRequest,
+    ): Promise<AutonomousSourcingRolePersonaWriterAgentOutcome> {
+      // A prompt row whose schema is not an object is a configuration fault:
+      // sending it would ask OpenAI to validate nothing.
+      if (!isRecord(request.jsonSchema)) {
+        return failure("configuration_unavailable", false);
+      }
+      let response: Response;
+      try {
+        response = await sender.create(
+          {
+            input: writerInput(request.input),
+            instructions: request.promptTemplate,
+            max_output_tokens: 24_000,
+            model: request.model,
+            reasoning: { effort: reasoningEffortOf(request.reasoningEffort) },
+            store: false,
+            stream: false,
+            text: {
+              format: {
+                name: "autonomous_sourcing_role_personas_v1",
+                schema: request.jsonSchema,
+                strict: true,
+                type: "json_schema",
+              },
+            },
+          },
+          {
+            maxRetries: 0,
+            signal: AbortSignal.timeout(timeoutMilliseconds),
+            timeout: timeoutMilliseconds,
+          },
+        );
+      } catch (error) {
+        const classified = classifyOpenAIThrownError(error);
+        return failure(classified.errorCode, classified.retryable);
+      }
+
+      // From here the provider answered, so the call was paid for whatever it said.
+      const measured = measure(response);
+      const refused = hasRefusal(response);
+      if (refused === null) {
+        return failure("role_personas_output_invalid", false, measured);
+      }
+      if (refused) {
+        return failure("provider_refused", false, measured);
+      }
+      if (response.error !== null && response.error !== undefined) {
+        const classified = classifyOpenAIResponseError(response.error);
+        return failure(classified.errorCode, classified.retryable, measured);
+      }
+      // A cut-off response decided nothing about the personas, and a second call
+      // would run into the same limits.
+      if (
+        response.status !== "completed" ||
+        (response.incomplete_details !== null &&
+          response.incomplete_details !== undefined)
+      ) {
+        return failure("provider_incomplete", false, measured);
+      }
+      let output: unknown;
+      try {
+        output = JSON.parse(response.output_text);
+      } catch {
+        return failure("role_personas_output_invalid", false, measured);
+      }
+      return Object.freeze({ ...measured, outcome: "succeeded", output });
+    },
+  });
+}
+
+export function createOpenAIAutonomousSourcingRolePersonaWriter(
+  apiKey: string,
+): AutonomousSourcingRolePersonaWriterAgentPort {
+  const client = new OpenAI({
+    apiKey,
+    maxRetries: 0,
+    timeout: timeoutMilliseconds,
+  });
+  return createOpenAIAutonomousSourcingRolePersonaWriterFromSender({
+    create: (body, options) => client.responses.create(body, options),
+  });
+}
+
+/**
+ * What the worker holds when the key is missing. It fails closed with the code that ends the run
+ * at no cost, rather than writing personas some other way.
+ */
+export const unavailableAutonomousSourcingRolePersonaWriter: AutonomousSourcingRolePersonaWriterAgentPort =
+  Object.freeze({
+    writeRolePersonas: async () => failure("configuration_unavailable", false),
+  });

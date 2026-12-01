@@ -28,6 +28,7 @@ const baseConfig = Object.freeze({
   sendingReleaseEnabled: false,
   triageClassifierEnabled: false,
   triageReplySendEnabled: false,
+  autonomousSourcingRolePersonasEnabled: false,
   slackClientApprovalEnabled: false,
   heyReachConnectionEnabled: false,
   heyReachManualReplyEnabled: false,

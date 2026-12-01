@@ -54,6 +54,39 @@ describe("autonomous sourcing policy change request", () => {
     }
   });
 
+  it("reads a switch as a boolean and a date as an ISO day or null, and names the setting otherwise", () => {
+    for (const changes of [
+      { move_read_enabled: false },
+      { autostart_roles_created_from: "2026-12-01" },
+      { autostart_roles_created_from: null },
+    ]) {
+      expect(parse({ changes })).toMatchObject({ ok: true });
+    }
+    for (const value of [0, 1, "true", null, [true]]) {
+      expect(parse({ changes: { move_read_enabled: value } })).toEqual({
+        ok: false,
+        problems: [{ setting: "move_read_enabled", code: "not_a_boolean" }],
+      });
+    }
+    for (const value of [
+      "2026-02-30",
+      "2026-1-01",
+      "tomorrow",
+      "2026-12-01T00:00:00Z",
+      20261201,
+      true,
+    ]) {
+      expect(
+        parse({ changes: { autostart_roles_created_from: value } }),
+      ).toEqual({
+        ok: false,
+        problems: [
+          { setting: "autostart_roles_created_from", code: "not_a_date" },
+        ],
+      });
+    }
+  });
+
   it("leaves the limits of a number to the database door", () => {
     expect(parse({ changes: { profiles_per_company: 100_000 } })).toMatchObject(
       { ok: true },

@@ -291,8 +291,9 @@ reloaded from PostgreSQL and never carried by a step.
   "Staff Accountant" reads as lead, and a title with no marker is kept at any level.
 - The clamp runs when a persona is written. A reused persona is not clamped again,
   and a cycle that pinned a Role Brain version with no band clamps nothing.
-- No Member can edit a persona. `origin` allows `human_edit`, and no door writes
-  one.
+- No Member can edit a persona in this mode. `origin` allows `human_edit`, and no door of this mode
+  writes one. A Role persona in the `role_personas` mode can be edited, see
+  [autonomous-sourcing-role-personas.md](autonomous-sourcing-role-personas.md).
 - A company removed while its persona attempt is in flight still finishes that
   attempt, at most the persona reserve of two attempts, and is never searched.
 - A search is planned from each ready persona by the search stage, see

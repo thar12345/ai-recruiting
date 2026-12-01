@@ -12,7 +12,11 @@
  */
 
 import { autonomousSourcingCycleRequestedEnvelopeSchema } from "@provena/contracts";
-import type { AutonomousSourcingTargetStatusReason as DomainAutonomousSourcingTargetStatusReason } from "@provena/domain";
+import type {
+  AutonomousSourcingCycleTrigger,
+  AutonomousSourcingPauseReason,
+  AutonomousSourcingTargetStatusReason as DomainAutonomousSourcingTargetStatusReason,
+} from "@provena/domain";
 
 import {
   confirmAutonomousSourcingTargetCompany,
@@ -89,14 +93,7 @@ export type AutonomousSourcingRoleSummary = Readonly<{
   companyId: string;
   companyName: string;
   enabled: boolean;
-  pauseReason:
-    | "queue_full"
-    | "targets_exhausted"
-    | "low_approval"
-    | "monthly_cap_reached"
-    | "role_inactive"
-    | "role_brain_not_approved"
-    | null;
+  pauseReason: AutonomousSourcingPauseReason | null;
   /** Null when a cycle can start. */
   startBlocker: AutonomousSourcingStartBlocker | null;
 }>;
@@ -105,7 +102,7 @@ export type AutonomousSourcingCycleSummary = Readonly<{
   cycleId: string;
   cycleNumber: number;
   status: AutonomousSourcingCycleStatus;
-  trigger: "switch_on" | "threshold" | "manual";
+  trigger: AutonomousSourcingCycleTrigger;
   stopReason: AutonomousSourcingStopReason | null;
   failureReason: string | null;
   costMicroUsd: number;
