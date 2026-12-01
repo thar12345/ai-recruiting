@@ -12,6 +12,7 @@ import {
   type McpClientMetadataFetcher,
   type McpOAuthContext,
   type McpOAuthCrypto,
+  type McpOAuthStoreScope,
   type McpOAuthStore,
 } from "../src/mcp-oauth.ts";
 
@@ -136,11 +137,36 @@ function setup() {
       },
     }),
   };
+  // Counts the stores open at each moment, so a test can prove none is open
+  // while the command waits on a client's metadata host.
+  const scope = { open: 0, opened: 0, openDuringFetch: [] as number[] };
+  const withStore: McpOAuthStoreScope = async (operation) => {
+    scope.open += 1;
+    scope.opened += 1;
+    try {
+      return await operation(store);
+    } finally {
+      scope.open -= 1;
+    }
+  };
+  const trackedFetcher: McpClientMetadataFetcher = {
+    fetch: (url) => {
+      scope.openDuringFetch.push(scope.open);
+      return fetcher.fetch(url);
+    },
+  };
   return {
     store,
     crypto,
     fetcher,
-    dependencies: { store, crypto, fetcher, now: () => now },
+    scope,
+    dependencies: {
+      store,
+      withStore,
+      crypto,
+      fetcher: trackedFetcher,
+      now: () => now,
+    },
   };
 }
 
@@ -589,6 +615,24 @@ describe("beginMcpAuthorization", () => {
       expect(result).toMatchObject({ outcome: "redirect", clientKind: "cimd" });
     });
 
+    it("holds no store open while it waits on the metadata host", async () => {
+      const { dependencies, scope, store } = setup();
+      await beginMcpAuthorization(dependencies, context, cimdQuery());
+      expect(scope.openDuringFetch).toStrictEqual([0]);
+      // Load, register and begin each open and close their own store.
+      expect(scope.opened).toBe(3);
+      expect(scope.open).toBe(0);
+      expect(store.registerMcpOAuthClient).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes the store before a failed fetch ends the request", async () => {
+      const { dependencies, scope, fetcher } = setup();
+      fetcher.fetch.mockResolvedValueOnce({ ok: false, reason: "timeout" });
+      await beginMcpAuthorization(dependencies, context, cimdQuery());
+      expect(scope.openDuringFetch).toStrictEqual([0]);
+      expect(scope.open).toBe(0);
+    });
+
     it("does not fetch while the stored document is under a day old", async () => {
       const { dependencies, store, fetcher } = setup();
       store.loadMcpOAuthClient.mockResolvedValue(
@@ -829,6 +873,49 @@ describe("exchangeMcpToken", () => {
     expect(store.exchangeMcpAuthorizationCode).not.toHaveBeenCalled();
   });
 
+  it.each(["redirect_uri", "resource"])(
+    "refuses an empty %s as invalid_request before the store",
+    async (name) => {
+      const { dependencies, store } = setup();
+      await expect(
+        exchangeMcpToken(
+          dependencies,
+          { ...authorizationCode, [name]: "" },
+          correlationId,
+        ),
+      ).resolves.toStrictEqual({
+        outcome: "error",
+        error: "invalid_request",
+        clientKind: "dynamic",
+      });
+      expect(store.exchangeMcpAuthorizationCode).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["redirect_uri", "resource"])(
+    "answers an over-long %s as invalid_grant before the store, and accepts one at the limit",
+    async (name) => {
+      const { dependencies, store } = setup();
+      await expect(
+        exchangeMcpToken(
+          dependencies,
+          {
+            ...authorizationCode,
+            [name]: `https://x.test/${"a".repeat(2048)}`,
+          },
+          correlationId,
+        ),
+      ).resolves.toMatchObject({ outcome: "error", error: "invalid_grant" });
+      expect(store.exchangeMcpAuthorizationCode).not.toHaveBeenCalled();
+      await exchangeMcpToken(
+        dependencies,
+        { ...authorizationCode, [name]: "h".repeat(2048) },
+        correlationId,
+      );
+      expect(store.exchangeMcpAuthorizationCode).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("refuses a missing or unknown grant type and a malformed client", async () => {
     const { dependencies, store } = setup();
     await expect(
@@ -911,6 +998,31 @@ describe("exchangeMcpToken", () => {
         correlationId,
       });
       expect(JSON.stringify(command)).not.toContain(refresh);
+    });
+
+    it("refuses an empty refresh resource as invalid_request and an over-long one as invalid_grant", async () => {
+      const { dependencies, store } = setup();
+      await expect(
+        exchangeMcpToken(
+          dependencies,
+          { ...refreshRequest, resource: "" },
+          correlationId,
+        ),
+      ).resolves.toMatchObject({ outcome: "error", error: "invalid_request" });
+      await expect(
+        exchangeMcpToken(
+          dependencies,
+          { ...refreshRequest, resource: "r".repeat(2049) },
+          correlationId,
+        ),
+      ).resolves.toMatchObject({ outcome: "error", error: "invalid_grant" });
+      expect(store.refreshMcpToken).not.toHaveBeenCalled();
+      await exchangeMcpToken(
+        dependencies,
+        { ...refreshRequest, resource: "r".repeat(2048) },
+        correlationId,
+      );
+      expect(store.refreshMcpToken).toHaveBeenCalledTimes(1);
     });
 
     it("passes an optional resource and a requested scope through", async () => {

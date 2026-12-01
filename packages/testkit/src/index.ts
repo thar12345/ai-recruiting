@@ -267,6 +267,19 @@ export {
   type MarketNewsResearchFakeAnswer,
   type MarketNewsResearchFakeScenario,
 } from "./market-signals-fakes.ts";
+export {
+  ScriptedAutonomousSourcingFitJudge,
+  ScriptedAutonomousSourcingMoveReader,
+  runAutonomousSourcingFitEvalCase,
+  runAutonomousSourcingMoveEvalCase,
+  type AutonomousSourcingFitEvalCase,
+  type AutonomousSourcingFitEvalObservation,
+  type AutonomousSourcingFitEvalReading,
+  type AutonomousSourcingJudgeEvalPrompt,
+  type AutonomousSourcingMoveEvalCase,
+  type AutonomousSourcingMoveEvalObservation,
+  type RecordedModelUsage,
+} from "./autonomous-sourcing-judge-evals.ts";
 export { FakeCalcomApi, fakeCalcomSecretCipher } from "./calcom-fakes.ts";
 export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
 export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";

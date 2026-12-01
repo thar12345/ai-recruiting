@@ -5,7 +5,7 @@ import { emailThreadSamples } from "@/features/v2/sample-data/chat/email-thread"
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { V2ChatPart } from "../chat-part";
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { EmailThreadPart } from "./email-thread-part";
 
 function renderThread(data: Parameters<typeof EmailThreadPart>[0]["data"]) {

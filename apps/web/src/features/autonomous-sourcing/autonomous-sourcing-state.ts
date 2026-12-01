@@ -1,4 +1,5 @@
 import type { AutonomousSourcingReadiness } from "@provena/application";
+import type { AutonomousSourcingPersonaMode } from "@provena/domain";
 
 /** What the page shows about one active Role. Serialisable, for client components. */
 export type AutonomousSourcingRowView = Readonly<{
@@ -6,6 +7,8 @@ export type AutonomousSourcingRowView = Readonly<{
   roleTitle: string;
   companyName: string;
   enabled: boolean;
+  /** A Role in `role_personas` shows a link to the new sourcing in place of the switch. */
+  personaMode: AutonomousSourcingPersonaMode;
   /** The Role's lock version as a decimal string; the switch posts it back. */
   lockVersion: string;
   readiness: AutonomousSourcingReadiness;
