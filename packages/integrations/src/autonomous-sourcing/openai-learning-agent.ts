@@ -6,6 +6,7 @@ import type {
   AutonomousSourcingLearningAgentPort,
   AutonomousSourcingLearningAgentRequest,
   AutonomousSourcingLearningInput,
+  AutonomousSourcingPersonaLearningInput,
 } from "@provena/application";
 import type { ModelUsage } from "@provena/domain";
 import OpenAI from "openai";
@@ -47,7 +48,8 @@ type LearningAgentOpenAIRequest = Readonly<{
   stream: false;
   text: Readonly<{
     format: Readonly<{
-      name: "autonomous_sourcing_learning_v1";
+      name:
+        "autonomous_sourcing_learning_v1" | "autonomous_sourcing_learning_v2";
       schema: Record<string, unknown>;
       strict: true;
       type: "json_schema";
@@ -129,8 +131,8 @@ function hasRefusal(response: Response): boolean | null {
   return false;
 }
 
-/** The whole input under one key, labelled untrusted. */
-function learningInput(input: AutonomousSourcingLearningInput): string {
+/** The first version's input under one key, labelled untrusted. */
+function learningInputV1(input: AutonomousSourcingLearningInput): string {
   return JSON.stringify({
     untrustedRequest: {
       currentLines: input.currentLines.map((line) => ({
@@ -170,6 +172,77 @@ function learningInput(input: AutonomousSourcingLearningInput): string {
   });
 }
 
+/**
+ * The persona-aware input under one key, labelled untrusted, as an explicit allowlist: a field added
+ * to the request type is not sent until it is named here. There is no profile, title, judge reason,
+ * willingness read or name to send, and the personas and the facts of each decision are quoted data.
+ */
+function learningInputV2(
+  input: AutonomousSourcingPersonaLearningInput,
+): string {
+  return JSON.stringify({
+    untrustedRequest: {
+      currentLines: input.currentLines.map((line) => ({
+        origin: line.origin,
+        ref: line.ref,
+        text: line.text,
+      })),
+      decisions: input.decisions.map((decision) => ({
+        inferredMustHaves: decision.inferredMustHaves,
+        judgeVerdict: decision.judgeVerdict,
+        kind: decision.kind,
+        note: decision.note,
+        outcome: decision.outcome,
+        persona: decision.persona,
+        personaLabel: decision.personaLabel,
+        quickPicks: decision.quickPicks,
+        ref: decision.ref,
+        source: decision.source,
+        targetCompany:
+          decision.targetCompany === null
+            ? null
+            : {
+                group: decision.targetCompany.group,
+                name: decision.targetCompany.name,
+              },
+      })),
+      dismissedLines: input.dismissedLines,
+      limits: { maxLines: input.limits.maxLines },
+      personas: input.personas.map((persona) => ({
+        active: persona.active,
+        label: persona.label,
+        ref: persona.ref,
+      })),
+      roleBrain: {
+        antiPatterns: input.roleBrain.antiPatterns,
+        locationRule: input.roleBrain.locationRule,
+        mustHaves: input.roleBrain.mustHaves,
+        niceToHaves: input.roleBrain.niceToHaves,
+        seniority: input.roleBrain.seniority,
+        targetBackgrounds: input.roleBrain.targetBackgrounds,
+      },
+    },
+  });
+}
+
+/** What the request's input version says to send, and the name of the structured output it asks for. */
+function learningRequestBody(
+  request: AutonomousSourcingLearningAgentRequest,
+): Readonly<{
+  formatName: LearningAgentOpenAIRequest["text"]["format"]["name"];
+  input: string;
+}> {
+  return request.inputVersion === 2
+    ? {
+        formatName: "autonomous_sourcing_learning_v2",
+        input: learningInputV2(request.input),
+      }
+    : {
+        formatName: "autonomous_sourcing_learning_v1",
+        input: learningInputV1(request.input),
+      };
+}
+
 /** Build the OpenAI-independent port around a narrow Responses sender. */
 export function createOpenAIAutonomousSourcingLearningAgentFromSender(
   sender: AutonomousSourcingLearningOpenAIResponseSender,
@@ -185,9 +258,10 @@ export function createOpenAIAutonomousSourcingLearningAgentFromSender(
       }
       let response: Response;
       try {
+        const body = learningRequestBody(request);
         response = await sender.create(
           {
-            input: learningInput(request.input),
+            input: body.input,
             instructions: request.promptTemplate,
             max_output_tokens: 16_000,
             model: request.model,
@@ -196,7 +270,7 @@ export function createOpenAIAutonomousSourcingLearningAgentFromSender(
             stream: false,
             text: {
               format: {
-                name: "autonomous_sourcing_learning_v1",
+                name: body.formatName,
                 schema: request.jsonSchema,
                 strict: true,
                 type: "json_schema",
