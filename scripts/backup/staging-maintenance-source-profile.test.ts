@@ -93,7 +93,7 @@ test("review source pins the hosted October 8 contract without changing older pr
     "chat_sourcing_exa",
     "client_mailbox_staging",
     "client_mailbox_production",
-    "linkedin_staging",
+    "linkedin",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
@@ -110,8 +110,8 @@ test("review source pins the hosted October 8 contract without changing older pr
     assert.throws(() => stagingMaintenanceSourceFromLedger(head!, floor!));
 });
 
-test("LinkedIn recovery is staging-only and pins both serving runtime windows", () => {
-  const profile = "linkedin_staging";
+test("LinkedIn recovery pins each environment's project and branch and both serving runtime windows", () => {
+  const profile = "linkedin";
   const staging = "awlmdhtbmdygijyshhyp";
   const production = "rnhlaavrhzcjalzhsomi";
   assert.equal(
@@ -132,6 +132,7 @@ test("LinkedIn recovery is staging-only and pins both serving runtime windows", 
     ),
     false,
   );
+  const sha = "a".repeat(40);
   assert.equal(
     maintenanceEnvironmentMatches(
       "production",
@@ -139,8 +140,34 @@ test("LinkedIn recovery is staging-only and pins both serving runtime windows", 
       profile,
       production,
     ),
-    false,
+    true,
   );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      profile,
+      production,
+      sha,
+    ),
+    true,
+  );
+  for (const [ref, project, source] of [
+    ["refs/heads/main", production, undefined],
+    ["refs/heads/production-release", staging, undefined],
+    [`refs/heads/release-candidate/${sha}`, production, "b".repeat(40)],
+    [`refs/heads/release-candidate/${sha}`, production, undefined],
+  ] as const)
+    assert.equal(
+      maintenanceEnvironmentMatches(
+        "production",
+        ref,
+        profile,
+        project,
+        source,
+      ),
+      false,
+    );
   assert.equal(
     maintenanceEnvironmentMatches(
       "staging",
