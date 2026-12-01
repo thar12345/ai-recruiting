@@ -6,7 +6,7 @@ import { talentCompanySamples } from "@/features/v2/sample-data/chat/talent-comp
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { V2ChatPart } from "../chat-part";
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import type { TalentCompanyData } from "./schema";
 import { TalentCompanyPart } from "./talent-company-part";
 

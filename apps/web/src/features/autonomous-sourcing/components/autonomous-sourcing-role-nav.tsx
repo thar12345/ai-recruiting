@@ -17,31 +17,38 @@ const pages = [
   "metrics",
 ] as const;
 
-/** The pages of one Role's autonomous sourcing: its review queue, its companies, their searches, its learnings, what it cost and how well its review works. */
+/**
+ * The pages of one Role's autonomous sourcing: its review queue, its companies, their searches, its
+ * learnings, what it cost and how well its review works. A Role in the Role personas mode runs its
+ * searches elsewhere, so its tabs leave Searches out; the page stays reachable by its address as history.
+ */
 export function AutonomousSourcingRoleNav({
   roleId,
-}: Readonly<{ roleId: string }>) {
+  withoutSearches = false,
+}: Readonly<{ roleId: string; withoutSearches?: boolean }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.nav");
   const pathname = usePathname();
 
-  const links = pages.map((page) => {
-    const href = `/beta/autonomous-sourcing/${roleId}/${page}`;
-    const isCurrent = pathname === href;
-    return (
-      <Link
-        aria-current={isCurrent ? "page" : undefined}
-        className={cn(
-          buttonVariants({ variant: "ghost" }),
-          "rounded-none border-x-0 border-t-0 border-b-2 border-transparent",
-          { "border-primary": isCurrent },
-        )}
-        href={href as Route}
-        key={page}
-      >
-        {t(page)}
-      </Link>
-    );
-  });
+  const links = pages
+    .filter((page) => !(withoutSearches && page === "searches"))
+    .map((page) => {
+      const href = `/beta/autonomous-sourcing/${roleId}/${page}`;
+      const isCurrent = pathname === href;
+      return (
+        <Link
+          aria-current={isCurrent ? "page" : undefined}
+          className={cn(
+            buttonVariants({ variant: "ghost" }),
+            "rounded-none border-x-0 border-t-0 border-b-2 border-transparent",
+            { "border-primary": isCurrent },
+          )}
+          href={href as Route}
+          key={page}
+        >
+          {t(page)}
+        </Link>
+      );
+    });
 
   return (
     <nav

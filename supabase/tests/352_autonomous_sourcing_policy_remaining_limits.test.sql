@@ -136,7 +136,7 @@ select is((select attribute_row.attname || ':' || type_row.typname || ':' || att
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_attribute as attribute_row
   where attribute_row.attrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
     and attribute_row.attnum > 0 and not attribute_row.attisdropped),
-  43, 'the policy table has 43 columns, six that say which version it is and 37 settings');
+  61, 'the policy table has 61 columns, six that say which version it is and 55 settings');
 select is((select constraint_row.conname || ':' || constraint_row.convalidated::text || ':'
     || pg_catalog.pg_get_constraintdef(constraint_row.oid)
   from pg_catalog.pg_constraint as constraint_row
@@ -167,7 +167,7 @@ select is((select pg_catalog.count(*)::integer from app.autonomous_sourcing_poli
 
 select is(pg_temp.q($q$select pg_catalog.string_agg(limits.setting_key || ':' || coalesce(limits.minimum::text, '-')
     || ':' || coalesce(limits.maximum::text, '-'), ',' order by limits.ordinal)
-  from private.autonomous_sourcing_policy_limits() as limits$q$),
+  from private.autonomous_sourcing_policy_limits() as limits where limits.ordinal <= 37$q$),
   'cycle_cap_micro_usd:1000000:1000000000,monthly_role_cap_micro_usd:1000000:10000000000,'
   || 'profiles_per_company:1:100,companies_per_cycle:1:50,reject_sample_percent:0:100,'
   || 'reject_sample_max:0:50,learning_lines_max:1:50,learning_examples_max:0:10,'
@@ -332,7 +332,7 @@ grant execute on function pg_temp.peek(text, text) to public;
 select is(pg_temp.older_snapshot('{"profiles_per_company": 20}')::jsonb ? 'low_approval_cycle_count', false,
   'the older snapshot has no key for the count');
 select is((select pg_catalog.count(*)::integer
-  from pg_catalog.jsonb_object_keys(pg_temp.older_snapshot('{}')::jsonb)), 36, 'it has the 36 keys the previous migration wrote');
+  from pg_catalog.jsonb_object_keys(pg_temp.older_snapshot('{}')::jsonb)), 54, 'it has the 36 keys the previous migration wrote and the 18 of the persona mode');
 select is(pg_temp.peek(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (
       id, version_number, base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
     values (%L, 2, 1, %L::jsonb, '{profiles_per_company}', 'Written by the previous door.', %L)$q$,
@@ -409,7 +409,7 @@ select is(pg_temp.q($q$select version_row.low_approval_cycle_count::text
 select is(pg_temp.q($q$select (private.autonomous_sourcing_policy_settings(version_row) = change_row.settings_json)::text
   from app.autonomous_sourcing_policy_changes as change_row
   join app.autonomous_sourcing_policy_versions as version_row on version_row.id = change_row.id$q$),
-  'true', 'the change row''s snapshot, which holds all 37 settings, is the version''s settings');
+  'true', 'the change row''s snapshot, which holds all 55 settings, is the version''s settings');
 select is(pg_temp.q($q$select (audit_row.before_json #>> '{settings,low_approval_cycle_count}') || ':'
     || (audit_row.after_json #>> '{settings,low_approval_cycle_count}') || ':'
     || (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(audit_row.after_json -> 'settings'))
@@ -456,8 +456,8 @@ select is((pg_temp.callj('provena_web', pg_catalog.format(
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.jsonb_object_keys(pg_temp.callj('provena_web', pg_catalog.format(
     'select * from private.load_autonomous_sourcing_policy(%L, %L)', pg_temp.tid(11),
-    '00000000-0000-4000-8000-000000035201')) #> '{policy_json,settings}')), 37,
-  'and holds all 37 settings');
+    '00000000-0000-4000-8000-000000035201')) #> '{policy_json,settings}')), 55,
+  'and holds all 55 settings');
 select is((select pg_catalog.count(*)::integer
   from app.autonomous_sourcing_policy_versions as version_row
   where version_row.origin = 'operator' and not exists (

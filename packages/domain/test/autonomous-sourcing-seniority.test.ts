@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import vectors from "../src/autonomous-sourcing/seniority.vectors.json" with { type: "json" };
 import {
   applySeniorityBandToPersonaDraft,
+  clampTitlesAndYearsToSeniorityBand,
   isValidRoleBrainSeniorityBand,
   readTitleSeniorityLevel,
   readTitleSeniorityRange,
@@ -132,4 +133,26 @@ describe("autonomous sourcing seniority band clamp", () => {
     expect(Object.isFrozen(clamped.titles)).toBe(true);
     expect(Object.isFrozen(clamped.experienceYears)).toBe(true);
   });
+});
+
+describe("autonomous sourcing shared band clamp", () => {
+  it.each(vectors.clamps.filter((entry) => entry.band !== null))(
+    "clamps titles and years as the draft clamp does: $name",
+    (entry) => {
+      const band = bandOf(entry.band);
+      if (band === null) throw new Error("Expected a band.");
+      const clamped = clampTitlesAndYearsToSeniorityBand(
+        {
+          experienceYears: entry.draft.experienceYears,
+          titles: entry.draft.titles,
+        },
+        band,
+      );
+      expect(clamped.titles).toEqual(entry.expected.titles);
+      expect(clamped.experienceYears).toEqual(entry.expected.experienceYears);
+      expect(Object.isFrozen(clamped)).toBe(true);
+      expect(Object.isFrozen(clamped.titles)).toBe(true);
+      expect(Object.isFrozen(clamped.experienceYears)).toBe(true);
+    },
+  );
 });

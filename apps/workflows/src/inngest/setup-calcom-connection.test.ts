@@ -187,7 +187,7 @@ describe("setup-calcom-connection-v1", () => {
     expect(run.result).toEqual({
       outcome: "failed",
       connectionId: ids.connection,
-      errorCode: "calcom_credential_rejected",
+      errorCode: "calcom_credential_rejected_profile_401",
     });
   });
 

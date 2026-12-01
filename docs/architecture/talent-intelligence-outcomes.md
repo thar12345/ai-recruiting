@@ -63,8 +63,8 @@ The six pipeline states with a better source are `surfaced`, `cpl_approved`, `cp
 | Application      | `packages/application/src/talent-intelligence/outcome-events.ts`            |
 | Database adapter | `packages/database/src/talent-intelligence/outcome-events-repository.ts`    |
 | Function         | `apps/workflows/src/inngest/project-outcome-events.ts`                      |
-| Migration        | `supabase/migrations/20261130041821_talent_intelligence_outcome_events.sql` |
-| Database tests   | `supabase/tests/372_talent_intelligence_outcome_events.test.sql`            |
+| Migration        | `supabase/migrations/20261130133903_talent_intelligence_outcome_events.sql` |
+| Database tests   | `supabase/tests/404_talent_intelligence_outcome_events.test.sql`            |
 | Catalogue tests  | `scripts/database/talent-intelligence-outcome-events-catalogue.test.ts`     |
 | Concurrency lane | `scripts/local/verify-talent-intelligence-outcome-events-concurrency.ts`    |
 

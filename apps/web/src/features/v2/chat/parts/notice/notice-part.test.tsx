@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { noticeSamples } from "@/features/v2/sample-data/chat/notice";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { NoticePart } from "./notice-part";
 
 function iconOf(container: HTMLElement) {

@@ -130,7 +130,6 @@ export async function startCalcomOAuthAction(
       clientId: runtime.oauth.clientId,
       redirectUri: runtime.oauth.redirectUri,
       state: attempt.state,
-      challenge: attempt.challenge,
     }),
   );
 }
