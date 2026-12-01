@@ -42,6 +42,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "APP_VERSION",
   "APP_ORIGIN",
   "WORKFLOWS_ORIGIN",
+  "MCP_PUBLIC_ORIGIN",
   "WORKFLOWS_INTERNAL_BASE_URL",
   "LOG_LEVEL",
   "OTEL_SERVICE_NAME",
@@ -54,6 +55,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "TRIAGE_INBOX_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
   "TRIAGE_REPLY_SEND_ENABLED",
+  "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_SIGNING_SECRET",
   "HEYREACH_WORKSPACE_ID",
@@ -77,6 +79,9 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "APP_VERSION",
   "APP_ORIGIN",
   "WORKFLOWS_ORIGIN",
+  "MCP_CONNECT_ENABLED",
+  "MCP_PUBLIC_ORIGIN",
+  "MCP_OAUTH_REDIRECT_ALLOWLIST",
   "LOG_LEVEL",
   "OTEL_SERVICE_NAME",
   "WORKER_DATABASE_URL",
@@ -94,6 +99,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "CONTACT_ENRICHMENT_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
   "TRIAGE_REPLY_SEND_ENABLED",
+  "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -115,6 +121,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_INTERESTED_REPLY_CHANNEL_ID",
   "SLACK_BOOKING_ALERT_CHANNEL_ID",
+  "SLACK_SEARCH_REQUEST_CHANNEL_ID",
   "SLACK_SIGNING_SECRET",
   "CALCOM_TOKEN_ENCRYPTION_KEY",
   "CALCOM_OAUTH_CLIENT_ID",
@@ -136,6 +143,7 @@ const webServerSchema = z.object({
   APP_VERSION: nonEmptyStringSchema,
   APP_ORIGIN: nonEmptyStringSchema,
   WORKFLOWS_ORIGIN: nonEmptyStringSchema,
+  MCP_PUBLIC_ORIGIN: optionalStringSchema,
   WORKFLOWS_INTERNAL_BASE_URL: nonEmptyStringSchema,
   LOG_LEVEL: logLevelSchema,
   OTEL_SERVICE_NAME: z.literal("provena-web"),
@@ -148,6 +156,7 @@ const webServerSchema = z.object({
   TRIAGE_INBOX_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
+  AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: optionalEnabledSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   HEYREACH_WORKSPACE_ID: z.preprocess(
@@ -177,6 +186,9 @@ const workflowsSchema = z.object({
   APP_VERSION: nonEmptyStringSchema,
   APP_ORIGIN: nonEmptyStringSchema,
   WORKFLOWS_ORIGIN: optionalStringSchema,
+  MCP_CONNECT_ENABLED: optionalEnabledSchema,
+  MCP_PUBLIC_ORIGIN: optionalStringSchema,
+  MCP_OAUTH_REDIRECT_ALLOWLIST: optionalStringSchema,
   LOG_LEVEL: logLevelSchema,
   OTEL_SERVICE_NAME: z.literal("provena-workflows"),
   WORKER_DATABASE_URL: nonEmptyStringSchema,
@@ -190,6 +202,7 @@ const workflowsSchema = z.object({
   CONTACT_ENRICHMENT_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
+  AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -217,6 +230,7 @@ const workflowsSchema = z.object({
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
   SLACK_BOOKING_ALERT_CHANNEL_ID: optionalStringSchema,
+  SLACK_SEARCH_REQUEST_CHANNEL_ID: optionalStringSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   CALCOM_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
   CALCOM_OAUTH_CLIENT_ID: optionalStringSchema,
@@ -239,6 +253,12 @@ export interface WebServerConfig {
   readonly appVersion: string;
   readonly appOrigin: string;
   readonly workflowsOrigin: string;
+  /**
+   * `MCP_PUBLIC_ORIGIN`: the public origin of the MCP connector, a bare origin
+   * with no path. The client connect page advertises `<origin>/mcp`. Unset, the
+   * page and the invite command fail closed as unavailable.
+   */
+  readonly mcpPublicOrigin?: string;
   readonly workflowsInternalBaseUrl: string;
   readonly logLevel: "debug" | "info" | "warn";
   readonly otelServiceName: "provena-web";
@@ -270,6 +290,12 @@ export interface WebServerConfig {
    * `reply_send_disabled` while it is off.
    */
   readonly triageReplySendEnabled: boolean;
+  /**
+   * Exact-`1` `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED`, the same switch the workers read. While it
+   * is off the move of a Role to the `role_personas` persona mode is refused before the database is
+   * reached.
+   */
+  readonly autonomousSourcingRolePersonasEnabled: boolean;
   /**
    * Exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`, the same switch the workers
    * read. With it on, web must hold both `SLACK_SIGNING_SECRET` for the
@@ -312,12 +338,25 @@ export interface WebServerConfig {
   readonly inngestBaseUrl?: string;
 }
 
+export interface McpConnectConfig {
+  /** A bare origin: the issuer, and with `/mcp` the one resource a token is bound to. */
+  readonly publicOrigin: string;
+  /** https URLs matched exactly, and portless loopback http URLs matched on any port. */
+  readonly redirectAllowlist: readonly string[];
+}
+
 export interface WorkflowsConfig
   extends ScopedSendingRuntimeConfig, TriageReplyDrillConfig {
   readonly appEnv: AppEnv;
   readonly appVersion: string;
   readonly appOrigin: string;
   readonly workflowsOrigin?: string;
+  /**
+   * Present only when `MCP_CONNECT_ENABLED` is exactly `1`, which also needs
+   * `MCP_PUBLIC_ORIGIN` and a non-empty `MCP_OAUTH_REDIRECT_ALLOWLIST`. Unset,
+   * every OAuth and discovery route answers 404 and nothing is stored.
+   */
+  readonly mcpConnect?: McpConnectConfig;
   readonly logLevel: "debug" | "info" | "warn";
   readonly otelServiceName: "provena-workflows";
   readonly workerDatabaseUrl: string;
@@ -344,6 +383,11 @@ export interface WorkflowsConfig
    * otherwise neither claims a send nor reads provider history.
    */
   readonly triageReplySendEnabled: boolean;
+  /**
+   * Exact-`1` `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED`, the same switch web reads. No worker job
+   * reads it yet.
+   */
+  readonly autonomousSourcingRolePersonasEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -418,6 +462,8 @@ export interface WorkflowsConfig
    * skipped and nothing is sent; it needs `SLACK_BOT_TOKEN`.
    */
   readonly slackBookingAlertChannelId?: string;
+  /** Private internal Slack channel for public landing-page requests. */
+  readonly slackSearchRequestChannelId?: string;
   readonly slackSigningSecret?: string;
   /**
    * `CALCOM_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM key
@@ -567,6 +613,107 @@ function isCalcomEncryptionKey(value: string): boolean {
   );
 }
 
+const maximumMcpRedirectAllowlistEntries = 20;
+const loopbackAllowlistHosts: readonly string[] = [
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+];
+
+/** One allow-list entry: https, or a portless loopback http URL with a path. */
+function isMcpRedirectAllowlistEntry(entry: string): boolean {
+  if (/[\s*#?]/u.test(entry) || entry.length > 2048) return false;
+  const url = parseAbsoluteUrl(entry);
+  if (url === undefined || url.username !== "" || url.password !== "") {
+    return false;
+  }
+  if (url.protocol === "https:") return true;
+  return (
+    url.protocol === "http:" &&
+    loopbackAllowlistHosts.includes(url.hostname) &&
+    url.port === "" &&
+    url.pathname.length > 1 &&
+    entry === `http://${url.hostname}${url.pathname}`
+  );
+}
+
+/**
+ * The connector's OAuth switch. Exactly `1` turns it on and then needs its
+ * public origin and its redirect allow-list; any other value fails parsing by
+ * name. The two other values are validated whenever they are set, so a bad
+ * value never waits for the gate to reveal itself.
+ */
+function parseMcpConnect(
+  parsed: {
+    readonly APP_ENV: AppEnv;
+    readonly MCP_CONNECT_ENABLED?: "1" | undefined;
+    readonly MCP_PUBLIC_ORIGIN?: string | undefined;
+    readonly MCP_OAUTH_REDIRECT_ALLOWLIST?: string | undefined;
+  },
+  issues: ConfigIssue[],
+): McpConnectConfig | undefined {
+  const enabled = parsed.MCP_CONNECT_ENABLED === "1";
+  if (parsed.MCP_PUBLIC_ORIGIN === undefined) {
+    if (enabled) {
+      issues.push(
+        configIssue(
+          "MCP_PUBLIC_ORIGIN",
+          "is required with MCP_CONNECT_ENABLED",
+        ),
+      );
+    }
+  } else {
+    pushIssue(
+      issues,
+      validateEnvironmentUrl(parsed.MCP_PUBLIC_ORIGIN, {
+        path: "MCP_PUBLIC_ORIGIN",
+        appEnv: parsed.APP_ENV,
+        localPort: "3001",
+        localAlternativePorts: ["3103"],
+        requireOriginShape: true,
+      }),
+    );
+  }
+
+  let redirectAllowlist: readonly string[] | undefined;
+  if (parsed.MCP_OAUTH_REDIRECT_ALLOWLIST === undefined) {
+    if (enabled) {
+      issues.push(
+        configIssue(
+          "MCP_OAUTH_REDIRECT_ALLOWLIST",
+          "is required with MCP_CONNECT_ENABLED",
+        ),
+      );
+    }
+  } else {
+    const entries = parsed.MCP_OAUTH_REDIRECT_ALLOWLIST.split(",").map(
+      (entry) => entry.trim(),
+    );
+    if (
+      entries.length > maximumMcpRedirectAllowlistEntries ||
+      !entries.every(isMcpRedirectAllowlistEntry)
+    ) {
+      issues.push(
+        configIssue(
+          "MCP_OAUTH_REDIRECT_ALLOWLIST",
+          `must be at most ${maximumMcpRedirectAllowlistEntries} comma-separated https URLs or portless loopback http URLs with a path, with no query, fragment, userinfo or wildcard`,
+        ),
+      );
+    } else {
+      redirectAllowlist = Object.freeze([...new Set(entries)]);
+    }
+  }
+
+  return enabled &&
+    parsed.MCP_PUBLIC_ORIGIN !== undefined &&
+    redirectAllowlist !== undefined
+    ? Object.freeze({
+        publicOrigin: parsed.MCP_PUBLIC_ORIGIN,
+        redirectAllowlist,
+      })
+    : undefined;
+}
+
 function validateCalcom(
   parsed: CalcomEnvironment,
   issues: ConfigIssue[],
@@ -632,6 +779,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     APP_VERSION: environment.APP_VERSION,
     APP_ORIGIN: environment.APP_ORIGIN,
     WORKFLOWS_ORIGIN: environment.WORKFLOWS_ORIGIN,
+    MCP_PUBLIC_ORIGIN: environment.MCP_PUBLIC_ORIGIN,
     WORKFLOWS_INTERNAL_BASE_URL: environment.WORKFLOWS_INTERNAL_BASE_URL,
     LOG_LEVEL: environment.LOG_LEVEL,
     OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
@@ -644,6 +792,8 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     TRIAGE_INBOX_ENABLED: environment.TRIAGE_INBOX_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
+    AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED:
+      environment.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     HEYREACH_WORKSPACE_ID: environment.HEYREACH_WORKSPACE_ID,
@@ -685,6 +835,19 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
       requireOriginShape: true,
     }),
   );
+
+  if (parsed.MCP_PUBLIC_ORIGIN !== undefined) {
+    pushIssue(
+      issues,
+      validateEnvironmentUrl(parsed.MCP_PUBLIC_ORIGIN, {
+        path: "MCP_PUBLIC_ORIGIN",
+        appEnv: parsed.APP_ENV,
+        localPort: "3001",
+        localAlternativePorts: ["3103"],
+        requireOriginShape: true,
+      }),
+    );
+  }
 
   pushIssue(
     issues,
@@ -775,6 +938,9 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     appVersion: parsed.APP_VERSION,
     appOrigin: parsed.APP_ORIGIN,
     workflowsOrigin: parsed.WORKFLOWS_ORIGIN,
+    ...(parsed.MCP_PUBLIC_ORIGIN === undefined
+      ? {}
+      : { mcpPublicOrigin: parsed.MCP_PUBLIC_ORIGIN }),
     workflowsInternalBaseUrl: parsed.WORKFLOWS_INTERNAL_BASE_URL,
     logLevel: parsed.LOG_LEVEL,
     otelServiceName: parsed.OTEL_SERVICE_NAME,
@@ -792,6 +958,8 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     triageInboxEnabled: parsed.TRIAGE_INBOX_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
+    autonomousSourcingRolePersonasEnabled:
+      parsed.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED === "1",
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
@@ -837,6 +1005,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     APP_VERSION: environment.APP_VERSION,
     APP_ORIGIN: environment.APP_ORIGIN,
     WORKFLOWS_ORIGIN: environment.WORKFLOWS_ORIGIN,
+    MCP_CONNECT_ENABLED: environment.MCP_CONNECT_ENABLED,
+    MCP_PUBLIC_ORIGIN: environment.MCP_PUBLIC_ORIGIN,
+    MCP_OAUTH_REDIRECT_ALLOWLIST: environment.MCP_OAUTH_REDIRECT_ALLOWLIST,
     LOG_LEVEL: environment.LOG_LEVEL,
     OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
     WORKER_DATABASE_URL: environment.WORKER_DATABASE_URL,
@@ -852,6 +1023,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
+    AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED:
+      environment.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -874,6 +1047,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     SLACK_INTERESTED_REPLY_CHANNEL_ID:
       environment.SLACK_INTERESTED_REPLY_CHANNEL_ID,
     SLACK_BOOKING_ALERT_CHANNEL_ID: environment.SLACK_BOOKING_ALERT_CHANNEL_ID,
+    SLACK_SEARCH_REQUEST_CHANNEL_ID:
+      environment.SLACK_SEARCH_REQUEST_CHANNEL_ID,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     CALCOM_TOKEN_ENCRYPTION_KEY: environment.CALCOM_TOKEN_ENCRYPTION_KEY,
     CALCOM_OAUTH_CLIENT_ID: environment.CALCOM_OAUTH_CLIENT_ID,
@@ -927,6 +1102,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (
+    parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID !== undefined &&
+    !/^[CG][A-Z0-9]{1,31}$/u.test(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID)
+  )
+    issues.push(
+      configIssue(
+        "SLACK_SEARCH_REQUEST_CHANNEL_ID",
+        "must be a Slack channel ID",
+      ),
+    );
 
   validateCommonRuntime(
     parsed.APP_ENV,
@@ -1089,6 +1274,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     issues,
   );
   validateCalcom(parsed, issues);
+  const mcpConnect = parseMcpConnect(parsed, issues);
   throwForIssues(scope, issues);
 
   return Object.freeze({
@@ -1100,6 +1286,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.WORKFLOWS_ORIGIN === undefined
       ? {}
       : { workflowsOrigin: parsed.WORKFLOWS_ORIGIN }),
+    ...(mcpConnect === undefined ? {} : { mcpConnect }),
     logLevel: parsed.LOG_LEVEL,
     otelServiceName: parsed.OTEL_SERVICE_NAME,
     workerDatabaseUrl: parsed.WORKER_DATABASE_URL,
@@ -1120,6 +1307,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
+    autonomousSourcingRolePersonasEnabled:
+      parsed.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined
@@ -1147,6 +1336,11 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.SLACK_BOOKING_ALERT_CHANNEL_ID === undefined
       ? {}
       : { slackBookingAlertChannelId: parsed.SLACK_BOOKING_ALERT_CHANNEL_ID }),
+    ...(parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID === undefined
+      ? {}
+      : {
+          slackSearchRequestChannelId: parsed.SLACK_SEARCH_REQUEST_CHANNEL_ID,
+        }),
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
       : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),

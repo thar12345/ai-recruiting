@@ -3,7 +3,6 @@ import type {
   AddAutonomousSourcingTargetCompanyOutcome,
   AddAutonomousSourcingTargetCompanyResult,
   AutonomousSourcingActor,
-  AutonomousSourcingPauseReason,
   AutonomousSourcingTargetListBuildCounts,
   AutonomousSourcingTargetListApproval,
   AutonomousSourcingTargetListApprovalRule,
@@ -36,6 +35,7 @@ import type {
 } from "@provena/application";
 import {
   autonomousSourcingCompanyApprovalRanges,
+  autonomousSourcingPauseReasons,
   autonomousSourcingTargetListBuildCycleStartOutcomes,
   autonomousSourcingTargetListBuildErrorCodes,
   autonomousSourcingTargetListBuildStatuses,
@@ -77,14 +77,6 @@ function fail(): never {
   throw new Error("Invalid autonomous sourcing target list database result.");
 }
 
-const pauseReasons = [
-  "queue_full",
-  "targets_exhausted",
-  "low_approval",
-  "monthly_cap_reached",
-  "role_inactive",
-  "role_brain_not_approved",
-] as const satisfies readonly AutonomousSourcingPauseReason[];
 const targetStatuses = [
   "pending_lookup",
   "not_found",
@@ -337,7 +329,10 @@ function readView(
 ): AutonomousSourcingTargetListView {
   const list = readRecord(row.listJson, listKeys);
   const enabled = readBoolean(list.enabled);
-  const pauseReason = readNullableMember(list.pauseReason, pauseReasons);
+  const pauseReason = readNullableMember(
+    list.pauseReason,
+    autonomousSourcingPauseReasons,
+  );
   // The table pauses a switched-on Role only.
   if (pauseReason !== null && !enabled) fail();
   const cycleNumber = readNullableInteger(list.cycleNumber, 1);

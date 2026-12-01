@@ -64,15 +64,50 @@ const afterFirstCycle = facts({
 });
 
 describe("autonomous sourcing advance catalogue", () => {
-  it("orders the six pauses by precedence", () => {
+  it("orders the eight pauses by precedence", () => {
     expect([...autonomousSourcingPauseReasons]).toEqual([
       "role_inactive",
       "role_brain_not_approved",
+      "member_paused",
       "monthly_cap_reached",
+      "weekly_target_met",
       "targets_exhausted",
       "queue_full",
       "low_approval",
     ]);
+  });
+
+  it("never lets the per-company decision produce a reason of the persona mode or the automatic start trigger", () => {
+    const worst = facts({
+      endedCycles: [
+        { approved: 0, cycleNumber: 2, decided: 10, queuedCount: 20 },
+        { approved: 0, cycleNumber: 1, decided: 10, queuedCount: 20 },
+      ],
+      latestEndedCycleNumber: 2,
+      monthlyCapReached: true,
+      targetsExhausted: true,
+      undecidedTotal: 151,
+    });
+    const reasons = new Set<string>();
+    for (const roleActive of [true, false]) {
+      for (const monthlyCapReached of [true, false]) {
+        for (const targetsExhausted of [true, false]) {
+          const reason = firstAutonomousSourcingPauseReason(
+            { ...worst, roleActive, monthlyCapReached, targetsExhausted },
+            rule,
+          );
+          if (reason !== null) reasons.add(reason);
+        }
+      }
+    }
+    expect(reasons.has("member_paused")).toBe(false);
+    expect(reasons.has("weekly_target_met")).toBe(false);
+    for (const decision of [
+      decideAutonomousSourcingAdvance(idle, rule),
+      decideAutonomousSourcingAdvance(afterFirstCycle, rule),
+    ]) {
+      expect(decision).not.toMatchObject({ trigger: "auto_start" });
+    }
   });
 
   it("lets a Member resume only the queue and the approval pauses", () => {
@@ -109,6 +144,7 @@ describe("autonomous sourcing advance catalogue", () => {
       "switch_on",
       "threshold",
       "manual",
+      "auto_start",
     ]);
   });
 

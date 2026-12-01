@@ -39,10 +39,10 @@ const origins = [
   "operator",
 ] as const satisfies readonly AutonomousSourcingPolicyOrigin[];
 
+const rulesKey = "market_signal_rules_json";
+
 /** The same limit as the table's `change_reason` check, which counts characters. */
 const maximumReasonCharacters = 1000;
-
-const rulesKey = "market_signal_rules_json";
 
 function fail(): never {
   throw new Error("Invalid autonomous sourcing policy database result.");
@@ -85,6 +85,8 @@ function readReason(
  */
 function readSettings(value: unknown): {
   settings: Readonly<Record<string, number>>;
+  switchSettings: Readonly<Record<string, boolean>>;
+  dateSettings: Readonly<Record<string, string | null>>;
   rules: AutonomousSourcingCurrentPolicy["marketSignalRules"];
 } {
   const record = readRecord(value, autonomousSourcingPolicySettingKeys);
@@ -93,27 +95,49 @@ function readSettings(value: unknown): {
   ) {
     fail();
   }
-  const rules = parseMarketSignalRulesDocument(record[rulesKey]);
-  if (rules === null) fail();
+  let rules: AutonomousSourcingCurrentPolicy["marketSignalRules"] | null = null;
   const settings: Record<string, number> = {};
+  const switchSettings: Record<string, boolean> = {};
+  const dateSettings: Record<string, string | null> = {};
+  // The catalogue check above has held every value to its kind, so the type of a value names it.
   for (const key of autonomousSourcingPolicySettingKeys) {
-    if (key === rulesKey) continue;
-    settings[key] = readInteger(record[key], 0);
+    const entry = record[key];
+    if (key === rulesKey) {
+      rules = parseMarketSignalRulesDocument(entry);
+    } else if (typeof entry === "number") {
+      settings[key] = readInteger(entry, 0);
+    } else if (typeof entry === "boolean") {
+      switchSettings[key] = entry;
+    } else if (entry === null || typeof entry === "string") {
+      dateSettings[key] = entry;
+    } else {
+      fail();
+    }
   }
-  return { rules, settings: Object.freeze(settings) };
+  if (rules === null) fail();
+  return {
+    dateSettings: Object.freeze(dateSettings),
+    rules,
+    settings: Object.freeze(settings),
+    switchSettings: Object.freeze(switchSettings),
+  };
 }
 
 function readPolicy(value: unknown): AutonomousSourcingCurrentPolicy {
   const record = readRecord(value, policyKeys);
   const origin = readMember(record.origin, origins);
-  const { rules, settings } = readSettings(record.settings);
+  const { dateSettings, rules, settings, switchSettings } = readSettings(
+    record.settings,
+  );
   return Object.freeze({
     changedAt: new Date(readTimestampText(record.changedAt)),
+    dateSettings,
     marketSignalRules: rules,
     origin,
     policyVersionId: readUuid(record.policyVersionId),
     reason: readReason(record.reason, origin),
     settings,
+    switchSettings,
     versionNumber: readInteger(record.versionNumber, 1, 2_147_483_647),
   });
 }

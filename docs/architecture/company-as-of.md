@@ -69,8 +69,8 @@ Growth while there answers the headcount on a start day and an end day and their
 | Domain policy    | `packages/domain/src/talent-intelligence/policy.ts`                        |
 | Application      | `packages/application/src/talent-intelligence/company-as-of.ts`            |
 | Database adapter | `packages/database/src/talent-intelligence/company-as-of-repository.ts`    |
-| Migration        | `supabase/migrations/20261129214918_talent_intelligence_company_as_of.sql` |
-| Database tests   | `supabase/tests/369_talent_intelligence_company_as_of.test.sql`            |
+| Migration        | `supabase/migrations/20261130133900_talent_intelligence_company_as_of.sql` |
+| Database tests   | `supabase/tests/401_talent_intelligence_company_as_of.test.sql`            |
 | Catalogue test   | `scripts/database/talent-intelligence-company-as-of-catalogue.test.ts`     |
 
 ## Door and settings
