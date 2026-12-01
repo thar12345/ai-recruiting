@@ -9,7 +9,7 @@ import {
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { V2ChatPart } from "../chat-part";
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { MetricTilesPart } from "./metric-tiles-part";
 import type { MetricTilesData } from "./schema";
 

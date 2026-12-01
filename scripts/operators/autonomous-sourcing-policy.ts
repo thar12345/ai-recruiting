@@ -12,6 +12,8 @@ import {
   autonomousSourcingPolicyProblemCodes,
   autonomousSourcingPolicySettingKeys,
   autonomousSourcingPolicySettings,
+  isAutonomousSourcingPolicyDate,
+  type AutonomousSourcingPolicySetting,
 } from "@provena/domain";
 
 import {
@@ -444,6 +446,22 @@ export async function setAutonomousSourcingPolicy(
   }
 }
 
+function settingValueIsValid(
+  setting: AutonomousSourcingPolicySetting,
+  value: unknown,
+): boolean {
+  switch (setting.kind) {
+    case "integer":
+      return typeof value === "number" && Number.isSafeInteger(value);
+    case "switch":
+      return typeof value === "boolean";
+    case "date":
+      return value === null || isAutonomousSourcingPolicyDate(value);
+    case "rules":
+      return isRecord(value);
+  }
+}
+
 function readDescription(
   row: Record<string, unknown> | undefined,
 ): AutonomousSourcingPolicyDescription {
@@ -481,12 +499,7 @@ function readDescription(
   }
   const settings = current.settings;
   for (const setting of autonomousSourcingPolicySettings) {
-    const value = settings[setting.key];
-    if (
-      setting.kind === "integer"
-        ? typeof value !== "number" || !Number.isSafeInteger(value)
-        : !isRecord(value)
-    ) {
+    if (!settingValueIsValid(setting, settings[setting.key])) {
       throw new Error(failureMessage);
     }
   }
@@ -609,7 +622,13 @@ function printSet(
   return 0;
 }
 
-function valueText(value: unknown): string {
+function valueText(
+  setting: AutonomousSourcingPolicySetting,
+  value: unknown,
+): string {
+  if (setting.kind === "switch") return value === true ? "on" : "off";
+  if (setting.kind === "date")
+    return typeof value === "string" ? value : "unset";
   return typeof value === "number" ? String(value) : JSON.stringify(value);
 }
 
@@ -637,7 +656,7 @@ function printShow(
   );
   for (const setting of autonomousSourcingPolicySettings) {
     dependencies.stdout(
-      `setting=${setting.key} value=${valueText(description.settings[setting.key])} applies=${setting.appliesAt}`,
+      `setting=${setting.key} value=${valueText(setting, description.settings[setting.key])} applies=${setting.appliesAt}`,
     );
   }
   for (const entry of description.history) {

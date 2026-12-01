@@ -15,6 +15,7 @@ import {
 } from "../../src/autonomous-sourcing/openai-learning-agent.js";
 
 const request = Object.freeze({
+  inputVersion: 1 as const,
   input: Object.freeze({
     currentLines: Object.freeze([
       Object.freeze({

@@ -13,7 +13,7 @@ import {
   requestCrustIdLinks,
 } from "../../src/index.js";
 
-// The same vectors, in the same order, as supabase/tests/363_talent_intelligence_company_tracking.test.sql
+// The same vectors, in the same order, as supabase/tests/395_talent_intelligence_company_tracking.test.sql
 // runs through private.autonomous_sourcing_company_domain_key and private.is_employer_identity_domain.
 const vectors: ReadonlyArray<readonly [string, string | null]> = [
   ["Acme.COM", "acme.com"],

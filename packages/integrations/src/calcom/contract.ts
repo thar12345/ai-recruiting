@@ -2,17 +2,17 @@ import { z } from "zod";
 
 /**
  * cal.com endpoints and OAuth scopes in one place. The API-key path depends
- * only on the v2 REST API. The OAuth authorize, token and scope names follow
- * cal.com's OAuth documentation and must be confirmed against the registered
- * Provena OAuth app before that path goes live.
+ * only on the v2 REST API. The scope names are the ones the registered Provena
+ * OAuth client holds; cal.com refuses an authorization that asks for any
+ * scope the client was not registered with.
  */
 export const calcomApiOrigin = "https://api.cal.com" as const;
 export const calcomAppOrigin = "https://app.cal.com" as const;
 export const calcomAuthorizePath = "/auth/oauth2/authorize" as const;
 export const calcomTokenPath = "/v2/auth/oauth2/token" as const;
 export const calcomOAuthScopes = Object.freeze([
-  "READ_BOOKING",
-  "READ_PROFILE",
+  "BOOKING_READ",
+  "PROFILE_READ",
   "WEBHOOK_WRITE",
 ] as const);
 
