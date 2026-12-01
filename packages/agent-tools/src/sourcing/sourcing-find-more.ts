@@ -93,7 +93,7 @@ function conflict(reason: string): ToolResult<never> {
  */
 export const sourcingFindMore = defineAgentTool({
   description:
-    "Propose a search continuation. Null packId selects newest. Keep its confirmed pay limits. Member confirms before running.",
+    "Propose a search continuation. Null packId selects newest. Member confirms before running.",
   gates: ["exa_search"],
   input,
   modelOutput,

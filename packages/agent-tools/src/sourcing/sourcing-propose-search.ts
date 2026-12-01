@@ -134,7 +134,7 @@ function conflict(reason: string): ToolResult<never> {
  */
 export const sourcingProposeSearch = defineAgentTool({
   description:
-    "Propose 8–12 title/employer searches for confirmation. Role Brain supplies annual pay. Null compensationOverride uses defaults; baseMax/totalMax replace them, both null disables. Quote memberWords.",
+    "Propose 8–12 title/employer searches to confirm. Role Brain supplies annual pay; pay for this search only uses compensationOverride, not the brief. baseMax/totalMax replace it; both null: off. Quote memberWords.",
   gates: ["exa_search"],
   input,
   modelOutput,

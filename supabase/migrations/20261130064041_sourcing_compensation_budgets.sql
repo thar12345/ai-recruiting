@@ -63,40 +63,57 @@ alter table app.autonomous_sourcing_cycles add column compensation_policy_json j
 comment on column app.sourcing_runs.compensation_policy_json is 'Pay policy confirmed on the search proposal, inherited by continuation runs. Null marks a historical run.';
 comment on column app.autonomous_sourcing_cycles.compensation_policy_json is 'Normalized annual role pay policy pinned to this cycle; unresolved wording keeps candidates visible.';
 
-create function private.sourcing_compensation_budget_from_text(p_text text)
+create function private.sourcing_compensation_units_from_text(p_text text)
 returns jsonb language plpgsql immutable set search_path = '' as $function$
-declare currencies text[]; tokens text[]; amounts numeric[] := array[]::numeric[]; entry text; suffix text; basis text; minimum_only boolean;
+declare currencies text[]; total_named boolean; base_named boolean;
 begin
+  if p_text is null then return null; end if;
   select pg_catalog.array_agg(distinct m[1]) into currencies
   from pg_catalog.regexp_matches(p_text,'\m(USD|CAD|EUR|GBP|AUD|NZD|CHF|SGD|JPY|INR|HKD|SEK|NOK|DKK|PLN|AED|BRL|MXN|ZAR)\M','g') m;
+  total_named:=p_text ~* '\m(total([[:space:]]+(compensation|comp))?|TC)\M';
+  base_named:=p_text ~* '\mbase([[:space:]]+salary)?\M';
   if coalesce(pg_catalog.cardinality(currencies),0)<>1
+    or not (p_text ~* '\m(annual(ly)?|per[[:space:]]+year|yearly)\M|/[[:space:]]*(yr|year)\M')
+    or total_named=base_named then return null; end if;
+  return pg_catalog.jsonb_build_object('basis',case when total_named then 'total' else 'base' end,'currency',currencies[1]);
+end
+$function$;
+comment on function private.sourcing_compensation_units_from_text(text) is 'The one currency and pay basis named by annual pay wording, without reading amounts.';
+revoke all on function private.sourcing_compensation_units_from_text(text) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup;
+
+create function private.sourcing_compensation_budget_from_text(p_text text)
+returns jsonb language plpgsql immutable set search_path = '' as $function$
+declare units jsonb; tokens text[]; amounts numeric[] := array[]::numeric[]; entry text; suffix text; value numeric; minimum_only boolean;
+begin
+  units:=private.sourcing_compensation_units_from_text(p_text);
+  if units is null
     or p_text ~* '[0-9][0-9,]*(\.[0-9]+)?[[:space:]]*[km]?[[:space:]]*\+'
     or p_text ~ '[<>≥≤]'
-    or p_text ~* '\m(starting[[:space:]]+at|or[[:space:]]+more|greater[[:space:]]+than|more[[:space:]]+than)\M'
-    or not (p_text ~* '\m(annual(ly)?|per[[:space:]]+year|yearly)\M|/[[:space:]]*(yr|year)\M')
-    or ((p_text ~* '\m(total([[:space:]]+(compensation|comp))?|TC)\M')=(p_text ~* '\mbase([[:space:]]+salary)?\M')) then return null; end if;
-  basis:=case when p_text ~* '\m(total([[:space:]]+(compensation|comp))?|TC)\M' then 'total' else 'base' end;
+    or p_text ~* '\m(starting[[:space:]]+at|or[[:space:]]+more|greater[[:space:]]+than|more[[:space:]]+than)\M' then return null; end if;
   select pg_catalog.array_agg(m[1]) into tokens from pg_catalog.regexp_matches(p_text,'([0-9][0-9,]*(\.[0-9]+)?[[:space:]]*[kKmM]?)\M','g') m;
-  if coalesce(pg_catalog.cardinality(tokens),0) not between 1 and 2 then return null; end if;
-  if pg_catalog.cardinality(tokens)=2 and tokens[1] !~* '[km][[:space:]]*$'
+  if coalesce(pg_catalog.cardinality(tokens),0)=0 then return null; end if;
+  if pg_catalog.cardinality(tokens)>=2 and tokens[1] !~* '[km][[:space:]]*$'
     and pg_catalog.replace(pg_catalog.btrim(tokens[1]),',','')::numeric<1000 then
     suffix:=substring(tokens[2] from '[kKmM][[:space:]]*$');
     if suffix is not null then tokens[1]:=tokens[1]||suffix; end if;
   end if;
+  -- A restated endpoint repeats an amount rather than adding a bound, so only
+  -- distinct amounts count, in order of first appearance.
   foreach entry in array tokens loop
-    amounts:=pg_catalog.array_append(amounts,
-      pg_catalog.regexp_replace(entry,'[,kKmM[:space:]]','','g')::numeric * case when entry ~* 'k[[:space:]]*$' then 1000 when entry ~* 'm[[:space:]]*$' then 1000000 else 1 end);
+    value:=pg_catalog.regexp_replace(entry,'[,kKmM[:space:]]','','g')::numeric * case when entry ~* 'k[[:space:]]*$' then 1000 when entry ~* 'm[[:space:]]*$' then 1000000 else 1 end;
+    if pg_catalog.array_position(amounts,value) is null then amounts:=pg_catalog.array_append(amounts,value); end if;
   end loop;
-  if exists(select 1 from pg_catalog.unnest(amounts) a where a<0 or a>100000000 or a<>pg_catalog.trunc(a))
+  if pg_catalog.cardinality(amounts)>2
+    or exists(select 1 from pg_catalog.unnest(amounts) a where a<0 or a>100000000 or a<>pg_catalog.trunc(a))
     or (pg_catalog.cardinality(amounts)=2 and amounts[1]>amounts[2]) then return null; end if;
   minimum_only:=pg_catalog.cardinality(amounts)=1 and p_text ~* '\m(at least|minimum|min\.?|from)\M';
-  return pg_catalog.jsonb_build_object('basis',basis,'currency',currencies[1],'period','annual',
+  return units||pg_catalog.jsonb_build_object('period','annual',
     'min',case when pg_catalog.cardinality(amounts)=2 or minimum_only then amounts[1] else null end,
     'max',case when minimum_only then null else amounts[pg_catalog.cardinality(amounts)] end);
 exception when invalid_text_representation or numeric_value_out_of_range then return null;
 end
 $function$;
-comment on function private.sourcing_compensation_budget_from_text(text) is 'Reads explicit currency, annual basis and base/total wording; ambiguous pay stays unresolved.';
+comment on function private.sourcing_compensation_budget_from_text(text) is 'Reads explicit currency, annual basis and base/total wording; ambiguous pay stays unresolved. Shares its vectors with readCompensationBudgetText.';
 revoke all on function private.sourcing_compensation_budget_from_text(text) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup;
 
 create function private.role_compensation_policy(p_version_id uuid)

@@ -284,7 +284,7 @@ const cases = [
     calls: 0,
   },
   {
-    name: "concurrent jobs do not become one confidently priced current role",
+    name: "concurrent jobs price the primary job without hiding the candidate",
     snapshot: profile({
       currentEmployment: [
         currentJob,
@@ -292,9 +292,9 @@ const cases = [
       ],
     }),
     answer: answer({ base: [220_000, 250_000] }),
-    base: { status: "unknown", hideByDefault: false },
-    total: { status: "unknown", hideByDefault: false },
-    available: false,
+    base: { status: "above_budget", hideByDefault: false },
+    total: { status: "above_budget", hideByDefault: false },
+    available: true,
     calls: 1,
   },
   {

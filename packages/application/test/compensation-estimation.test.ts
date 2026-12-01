@@ -397,7 +397,7 @@ describe("runCompensationEstimate", () => {
     expect(settled?.total).toMatchObject({ confidence: 2 });
   });
 
-  it("does not save a guessed choice between concurrent current jobs", async () => {
+  it("keeps the primary of concurrent current jobs below the hiding confidence", async () => {
     const h = harness(
       profile({
         currentEmployment: [
@@ -406,6 +406,36 @@ describe("runCompensationEstimate", () => {
         ],
       }),
     );
+    await runCompensationEstimate(h.store, h.model, estimateId);
+    const settled = h.settleCompensation.mock.calls[0]?.[0];
+    expect(settled?.failureCode).toBeNull();
+    expect(settled?.estimate?.currentRole).toEqual({
+      employer: currentJob.employerName,
+      title: currentJob.title,
+    });
+    expect(settled?.estimate?.base).toMatchObject({
+      confidence: 3,
+      confidenceReason: "role_scope_unclear",
+    });
+  });
+
+  it("refuses a job that is not one of the concurrent current jobs", async () => {
+    const h = harness(
+      profile({
+        currentEmployment: [
+          currentJob,
+          { ...currentJob, employerName: "Example Studio", title: "Advisor" },
+        ],
+      }),
+    );
+    h.estimatePay.mockResolvedValue({
+      outcome: "estimated",
+      estimate: {
+        ...estimate(),
+        currentRole: { employer: "Former Employer", title: currentJob.title },
+      },
+      usage: null,
+    });
     await runCompensationEstimate(h.store, h.model, estimateId);
     expect(h.settleCompensation).toHaveBeenCalledWith(
       expect.objectContaining({

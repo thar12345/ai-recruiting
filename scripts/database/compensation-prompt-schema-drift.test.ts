@@ -35,6 +35,10 @@ test("compensation prompt isolates the budget and supports explicit abstention",
   );
   assert.match(prompt, /Never turn missing bonus or equity into zero/u);
   assert.match(prompt, /no hiring role budget/u);
+  assert.match(
+    prompt,
+    /If several entries are ongoing, estimate the primary paid job/u,
+  );
   assert.match(migration, /'gpt-6-sol'/u);
   assert.match(migration, /'candidate_compensation_estimation'/u);
 });

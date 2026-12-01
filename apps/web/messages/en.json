@@ -7412,7 +7412,7 @@
       "confidenceReasons": {
         "role_and_market_clear": "Current role, scope and location are clear.",
         "limited_history": "The saved work history is limited.",
-        "role_scope_unclear": "The role’s responsibilities are unclear.",
+        "role_scope_unclear": "The current role or its responsibilities are unclear.",
         "location_unknown": "The work location is unclear.",
         "component_assumptions": "This component depends on assumptions."
       },

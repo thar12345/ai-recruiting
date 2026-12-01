@@ -83,6 +83,14 @@ export function readCandidateCompensation(
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * The model names the primary job when a profile lists several ongoing ones
+ * (a side project, an advisory role, a career break, one employer listed
+ * twice). That choice is an inference, so its confidence stays below the level
+ * that can place a candidate in the above-budget group.
+ */
+const concurrentRolesConfidenceCeiling = 3;
+
 function boundEstimate(
   estimate: CandidateCompensation,
   profile: CompensationProfile,
@@ -93,8 +101,9 @@ function boundEstimate(
       entry.employerName === estimate.currentRole.employer,
   );
   if (!matchingRole) return null;
+  const concurrentRoles = profile.currentEmployment.length > 1;
   const evidence = {
-    currentRoleKnown: matchingRole && profile.currentEmployment.length === 1,
+    currentRoleKnown: matchingRole,
     locationKnown:
       profile.location !== null ||
       profile.currentEmployment.some((entry) => entry.location !== null),
@@ -131,13 +140,19 @@ function boundEstimate(
       componentsSupported:
         component.confidenceReason !== "component_assumptions",
     });
-    return confidence === null
-      ? { status: "unavailable", reason: "current_role_unknown" }
-      : {
-          ...component,
-          confidence,
-          confidenceReason: confidenceReason ?? component.confidenceReason,
-        };
+    if (confidence === null)
+      return { status: "unavailable", reason: "current_role_unknown" };
+    if (concurrentRoles && confidence > concurrentRolesConfidenceCeiling)
+      return {
+        ...component,
+        confidence: concurrentRolesConfidenceCeiling,
+        confidenceReason: "role_scope_unclear",
+      };
+    return {
+      ...component,
+      confidence,
+      confidenceReason: confidenceReason ?? component.confidenceReason,
+    };
   };
   const base = boundComponent(estimate.base);
   const bonus = boundComponent(estimate.bonus);

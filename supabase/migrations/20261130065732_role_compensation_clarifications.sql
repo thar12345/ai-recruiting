@@ -44,6 +44,27 @@ comment on function private.role_compensation_policy(uuid) is 'An explicit appro
 revoke all on function private.role_compensation_policy(uuid),private.role_compensation_policy_from_brain(uuid)
 from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup;
 
+create function private.sourcing_compensation_budget_from_answer(p_answer jsonb)
+returns jsonb language plpgsql immutable set search_path = '' as $function$
+declare units jsonb; budget jsonb;
+begin
+  if p_answer is null or pg_catalog.jsonb_typeof(p_answer)<>'object' or coalesce(p_answer->>'note','')='' then return null; end if;
+  if pg_catalog.jsonb_typeof(p_answer->'min') is distinct from 'number' and pg_catalog.jsonb_typeof(p_answer->'max') is distinct from 'number' then
+    return private.sourcing_compensation_budget_from_text(p_answer->>'note');
+  end if;
+  units:=private.sourcing_compensation_units_from_text(coalesce(p_answer->>'currency','')||' '||(p_answer->>'note'));
+  if units is null then return null; end if;
+  budget:=units||pg_catalog.jsonb_build_object('period','annual',
+    'min',case when pg_catalog.jsonb_typeof(p_answer->'min')='number' then p_answer->'min' else 'null'::jsonb end,
+    'max',case when pg_catalog.jsonb_typeof(p_answer->'max')='number' then p_answer->'max' else 'null'::jsonb end);
+  if not private.sourcing_compensation_policy_is_valid(pg_catalog.jsonb_build_object('budgets',pg_catalog.jsonb_build_array(budget),'source','search_override','roleBrainVersionId',null)) then return null; end if;
+  return budget;
+end
+$function$;
+comment on function private.sourcing_compensation_budget_from_answer(jsonb) is 'A Member clarification keeps its numeric bounds; its note supplies only currency, pay basis and annual period. Mirrors readCompensationClarification.';
+revoke all on function private.sourcing_compensation_budget_from_answer(jsonb)
+from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup;
+
 create or replace function private.request_sourcing_run_with_compensation(
   p_actor_member_id uuid,p_actor_auth_user_id uuid,p_role_id uuid,p_version_id uuid,p_lock_version bigint,p_batch_size integer,p_provider_query jsonb,p_idempotency_key text,p_correlation_id uuid,p_requested_match_count integer,p_credit_cap_milli bigint,p_parent_run_id uuid,p_pool_as_of_date date,p_strategy_id uuid,p_source text,p_cost_cap_micro_usd bigint,p_query_variant_cap integer,p_compensation_policy jsonb
 )
@@ -58,7 +79,6 @@ declare
   brief_doc jsonb;
   answer jsonb;
   derived_budget jsonb;
-  answer_text text;
 begin
   if not exists(select 1 from app.members m where m.id=p_actor_member_id and m.auth_user_id=p_actor_auth_user_id and m.status='active'::app.member_status) then
     return query select 'actor_forbidden'::text,null::uuid,null::uuid,null::integer,null::uuid,null::uuid,false,null::uuid,null::uuid; return;
@@ -96,12 +116,7 @@ begin
         or coalesce(answer->>'note','')='' then
         return query select 'invalid_request'::text,null::uuid,null::uuid,null::integer,null::uuid,null::uuid,false,null::uuid,null::uuid; return;
       end if;
-      answer_text:=coalesce(answer->>'currency','')||' '||
-        case when answer->>'min' is not null and answer->>'max' is not null then (answer->>'min')||'–'||(answer->>'max')||' '
-          when answer->>'min' is not null then 'Minimum '||(answer->>'min')||' '
-          when answer->>'max' is not null then (answer->>'max')||' ' else '' end||
-        (answer->>'note');
-      derived_budget:=private.sourcing_compensation_budget_from_text(answer_text);
+      derived_budget:=private.sourcing_compensation_budget_from_answer(answer);
       if derived_budget is null or effective->'budgets' is distinct from pg_catalog.jsonb_build_array(derived_budget) then
         return query select 'invalid_request'::text,null::uuid,null::uuid,null::integer,null::uuid,null::uuid,false,null::uuid,null::uuid; return;
       end if;

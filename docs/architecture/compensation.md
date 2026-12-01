@@ -73,9 +73,11 @@ The score expresses the strength of the available evidence.
 Profile-only inference is capped at four. Missing location, unclear scope,
 incomplete history and component assumptions can reduce that score. The total
 cannot exceed the weakest component's confidence. The application retains an
-estimate only when its employer and title match exactly one supplied current
-job. The number describes inferred current pay; compensation expectations need
-a separate confirmation.
+estimate only when its employer and title match a supplied current job. When a
+profile lists several ongoing jobs, the model prices the primary paid one, and
+every component's confidence is capped at three, so that choice alone can never
+place the person in the above-budget group. The number describes inferred
+current pay; compensation expectations need a separate confirmation.
 
 ## Data and lifecycle
 
@@ -120,7 +122,14 @@ read access. Runtime logins reach it through protected functions.
 A budget declares annual base or total pay, currency and at least one bound.
 Normal chat derives its default from explicit salary-band text in the approved
 Role Brain. Ambiguous units, pay type or currency produce an unresolved policy.
-A Member can clarify those details in the sourcing brief. Confirming the search
+Salary text may restate an endpoint ("cannot exceed CAD 195,000"); only its
+distinct amounts count, and more than two leaves it unresolved. The TypeScript
+and SQL readers assert one shared set of text vectors.
+A Member can clarify those details in the sourcing brief. The clarification
+keeps the brief answer's numeric bounds; its note supplies only the currency,
+pay basis and annual period, so amounts restated there are never re-read.
+Pay for one search is an override on the proposal and never edits the brief or
+the role default. Confirming the search
 stores that clarification as the default for that approved Role Brain version.
 The request checks the pinned brief, its Member source and the same derived
 budget before writing the immutable clarification. A conflicting confirmation

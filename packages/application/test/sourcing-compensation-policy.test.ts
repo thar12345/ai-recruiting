@@ -7,62 +7,19 @@ import {
   resolveBriefCompensationClarification,
 } from "../src/sourcing-compensation-policy.ts";
 
+import budgetTextVectors from "./compensation-budget-text.vectors.json" with { type: "json" };
+
 const version = "11111111-1111-4111-8111-111111111111";
 
 describe("sourcing compensation policy", () => {
-  it.each([
-    ["CAD 200k–250k annual total comp", 200_000, 250_000],
-    ["CAD 200–250k annual total compensation", 200_000, 250_000],
-    ["CAD 200,000–250,000 total comp per year", 200_000, 250_000],
-    ["CAD 200,000–250k total comp per year", 200_000, 250_000],
-    ["Up to CAD 250k total comp per year", null, 250_000],
-    ["Minimum CAD 200k total comp per year", 200_000, null],
-    ["From CAD 200k total comp per year", 200_000, null],
-    ["At least CAD 200k total comp per year", 200_000, null],
-  ])("reads only explicit pay units from %s", (text, min, max) => {
-    expect(readCompensationBudgetText(text)).toEqual({
-      basis: "total",
-      currency: "CAD",
-      period: "annual",
-      min,
-      max,
-    });
-  });
-
-  it.each([
-    "$200k–250k total comp per year",
-    "CAD 200k–250k",
-    "CAD 200k–250k total comp",
-    "CAD 200k base plus USD 30k bonus per year",
-    "OTE 200k–250k annual total comp",
-    "CAD 300k–250k annual total comp",
-    "CAD 200k base and total per year",
-    "USD 200k+ total annually",
-    "USD 200,000+ total annually",
-    "USD 200k + total annually",
-    "USD 200k or more total annually",
-    "Starting at USD 200k total annually",
-    "Greater than USD 200k total annually",
-    "More than USD 200k total annually",
-    "> USD 200k total annually",
-    "< USD 200k total annually",
-    "≥ USD 200k total annually",
-    "≤ USD 200k total annually",
-  ])("leaves ambiguous wording unresolved for %s", (text) => {
-    expect(readCompensationBudgetText(text)).toBeNull();
-  });
-
-  it("keeps an explicit base band when a separate bonus is mentioned", () => {
-    expect(
-      readCompensationBudgetText("CAD 150k–200k base per year + bonus"),
-    ).toEqual({
-      basis: "base",
-      currency: "CAD",
-      period: "annual",
-      min: 150_000,
-      max: 200_000,
-    });
-  });
+  it.each(budgetTextVectors)(
+    "reads the vector $text the same way as the database",
+    ({ text, budget }) => {
+      expect(readCompensationBudgetText(text)).toEqual(
+        budget === null ? null : { ...budget, period: "annual" },
+      );
+    },
+  );
 
   it("does not turn open-ended role pay into a filter", () => {
     expect(
@@ -120,6 +77,57 @@ describe("sourcing compensation policy", () => {
         roleBrainVersionId: version,
       }),
     ).toBeNull();
+  });
+
+  it.each([
+    [
+      {
+        currency: "CAD",
+        min: null,
+        max: 195_000,
+        note: "Maximum annual base salary of CAD 195,000",
+      },
+      { min: null, max: 195_000 },
+    ],
+    [
+      {
+        currency: "CAD",
+        min: 165_000,
+        max: 195_000,
+        note: "Annual base salary, CAD 165,000 to 195,000 per year",
+      },
+      { min: 165_000, max: 195_000 },
+    ],
+  ])(
+    "keeps the numeric bounds of a clarification whose note restates them",
+    (answer, bounds) => {
+      const item = {
+        ...emptySourcingBrief(version).items.compensation,
+        status: "answered" as const,
+        source: "member" as const,
+        answer,
+      };
+      expect(
+        resolveBriefCompensationClarification(version, item)?.budgets,
+      ).toEqual([
+        { basis: "base", currency: "CAD", period: "annual", ...bounds },
+      ]);
+    },
+  );
+
+  it("leaves a clarification without pay units unresolved", () => {
+    const item = {
+      ...emptySourcingBrief(version).items.compensation,
+      status: "answered" as const,
+      source: "member" as const,
+      answer: {
+        currency: "CAD",
+        min: null,
+        max: 195_000,
+        note: "for this search",
+      },
+    };
+    expect(resolveBriefCompensationClarification(version, item)).toBeNull();
   });
 
   it("turns a saved member clarification into a role-version default", () => {
