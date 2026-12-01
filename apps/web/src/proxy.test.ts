@@ -118,7 +118,12 @@ describe("root Auth proxy", () => {
     },
   );
 
-  it.each(["/api/health", "/api/ready", "/api/slack/events"])(
+  it.each([
+    "/api/health",
+    "/api/ready",
+    "/api/slack/events",
+    "/api/search-requests",
+  ])(
     "preserves the %s operational contract without touching Auth",
     async (pathname) => {
       const response = await proxy(request(pathname));
@@ -248,6 +253,7 @@ describe("root Auth proxy", () => {
     "/api/health/internal",
     "/api/slack",
     "/api/slack/events/other",
+    "/api/search-requests/other",
     "/api/slack/events-private",
     "/api/slack/eventsX",
     "/api/slackish/events",
@@ -298,6 +304,7 @@ describe("proxy matcher", () => {
     "/api/health/internal",
     "/api/ready/internal",
     "/api/slack/events/other",
+    "/api/search-requests/other",
     "/favicon.ico",
     "/robots.txt",
     "/sitemap.xml",
@@ -318,6 +325,7 @@ describe("proxy matcher", () => {
     "/api/health",
     "/api/ready",
     "/api/slack/events",
+    "/api/search-requests",
     "/_next/static/chunks/app.js",
     "/_next/image",
     "/brand/google-g.png",

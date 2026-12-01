@@ -4130,3 +4130,13 @@ export {
   type SendLinkedInTriageReplyPorts,
   type SendLinkedInTriageReplyResult,
 } from "./linkedin-reply/send.ts";
+
+export {
+  deliverLandingSearchRequest,
+  readLandingSearchRequest,
+  type LandingSearchDeliveryPort,
+  type LandingSearchDeliveryPorts,
+  type LandingSearchDeliveryStatus,
+  type LandingSearchIntakePort,
+  type LandingSearchIntakeResult,
+} from "./landing-search-request.ts";

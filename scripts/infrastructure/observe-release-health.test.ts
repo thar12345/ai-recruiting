@@ -28,7 +28,7 @@ const functions = [...source.matchAll(/\["([a-z0-9-]+)", ([0-9]+)\]/gu)].map(
     triggers: Array.from({ length: Number(match[2]) }, () => ({})),
   }),
 );
-assert.equal(functions.length, 99);
+assert.equal(functions.length, 100);
 
 const curlStub = [
   "#!" + process.execPath,
@@ -60,9 +60,12 @@ function fixture(status: string, paused = false) {
   const fixtures = path.join(directory, "fixtures.json");
   const requests = path.join(directory, "requests.txt");
   writeFileSync(path.join(directory, "curl"), curlStub, { mode: 0o700 });
-  writeFileSync(path.join(directory, "sleep"), "#!/bin/sh\nexit 0\n", {
-    mode: 0o700,
-  });
+  const sleeps = path.join(directory, "sleeps.txt");
+  writeFileSync(
+    path.join(directory, "sleep"),
+    '#!/bin/sh\nprintf "%s\\n" "$1" >> "$TEST_SLEEPS"\n',
+    { mode: 0o700 },
+  );
   writeFileSync(
     fixtures,
     JSON.stringify({
@@ -105,6 +108,7 @@ function fixture(status: string, paused = false) {
       "/usr/bin:/bin",
     TEST_FIXTURES: fixtures,
     TEST_REQUESTS: requests,
+    TEST_SLEEPS: sleeps,
     TEST_STATUS: status,
     RUNNER_TEMP: directory,
     GITHUB_SHA: "a".repeat(40),
@@ -134,6 +138,12 @@ function fixture(status: string, paused = false) {
         timeout: 30_000,
       }),
     requests: () => readFileSync(requests, "utf8").trim().split("\n"),
+    canarySleepSeconds: () =>
+      readFileSync(sleeps, "utf8")
+        .trim()
+        .split("\n")
+        .filter((seconds) => seconds === "10")
+        .reduce((total, seconds) => total + Number(seconds), 0),
     cleanup: () => rmSync(directory, { recursive: true, force: true }),
   };
 }
@@ -168,6 +178,7 @@ test("a canary that stays queued fails with a specific diagnostic without reinvo
     assert.equal(result.status, 1);
     assert.match(result.stderr, /reason=completion_not_observed/u);
     assert.equal(f.requests().length, 1);
+    assert.equal(f.canarySleepSeconds(), 290);
   } finally {
     f.cleanup();
   }

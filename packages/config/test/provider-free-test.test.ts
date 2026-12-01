@@ -63,6 +63,7 @@ describe("provider-free test environment", () => {
       CALCOM_OAUTH_CLIENT_ID: "",
       CALCOM_OAUTH_CLIENT_SECRET: "",
       SLACK_BOOKING_ALERT_CHANNEL_ID: "",
+      SLACK_SEARCH_REQUEST_CHANNEL_ID: "",
     });
     const inherited = createWorkflowsTestEnv({
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
@@ -89,6 +90,7 @@ describe("provider-free test environment", () => {
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
       SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "C0INTERNAL1",
+      SLACK_SEARCH_REQUEST_CHANNEL_ID: "C0SEARCH1",
       SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
     });
     const isolated = providerFreeTestEnvironment({
@@ -123,6 +125,7 @@ describe("provider-free test environment", () => {
     expect(parsed.marketRefreshEnabled).toBe(false);
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
+    expect(parsed.slackSearchRequestChannelId).toBeUndefined();
     expect(parsed.slackCoreMemberUserIds).toEqual([]);
     expect(inherited.SLACK_BOT_TOKEN).toBe("synthetic-slack-bot-token");
   });

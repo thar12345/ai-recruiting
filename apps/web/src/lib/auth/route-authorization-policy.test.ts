@@ -121,6 +121,7 @@ describe("web authorization inventory", () => {
       "api/roles/[roleId]/candidates/detail/route.ts",
       "api/roles/[roleId]/role-brain/status/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
+      "api/search-requests/route.ts",
       "api/sending-domain-suggestions/route.ts",
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
