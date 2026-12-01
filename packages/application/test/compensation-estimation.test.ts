@@ -419,6 +419,31 @@ describe("runCompensationEstimate", () => {
     });
   });
 
+  it("names the unclear role scope for concurrent jobs even when the model was already unsure", async () => {
+    const h = harness(
+      profile({
+        currentEmployment: [
+          currentJob,
+          { ...currentJob, employerName: "Example Studio", title: "Advisor" },
+        ],
+      }),
+    );
+    const unsure = estimate();
+    for (const component of [unsure.base, unsure.total])
+      if (component.status === "estimated") component.confidence = 2;
+    h.estimatePay.mockResolvedValue({
+      outcome: "estimated",
+      estimate: unsure,
+      usage: null,
+    });
+    await runCompensationEstimate(h.store, h.model, estimateId);
+    const settled = h.settleCompensation.mock.calls[0]?.[0];
+    expect(settled?.estimate?.base).toMatchObject({
+      confidence: 2,
+      confidenceReason: "role_scope_unclear",
+    });
+  });
+
   it("refuses a job that is not one of the concurrent current jobs", async () => {
     const h = harness(
       profile({

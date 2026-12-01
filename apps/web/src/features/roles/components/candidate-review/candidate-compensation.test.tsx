@@ -127,7 +127,7 @@ describe("CandidateCompensationCard", () => {
       />,
     );
     expect(
-      screen.getByText("Total compensation: below the role’s band."),
+      screen.getByText("Total compensation: below this search’s band."),
     ).toBeInTheDocument();
   });
 });

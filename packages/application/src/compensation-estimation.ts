@@ -142,11 +142,16 @@ function boundEstimate(
     });
     if (confidence === null)
       return { status: "unavailable", reason: "current_role_unknown" };
-    if (concurrentRoles && confidence > concurrentRolesConfidenceCeiling)
+    // Picking one of several current jobs is the inference, so the card names
+    // it even when the model's own confidence was already at or below the cap.
+    if (concurrentRoles)
       return {
         ...component,
-        confidence: concurrentRolesConfidenceCeiling,
-        confidenceReason: "role_scope_unclear",
+        confidence:
+          confidence > concurrentRolesConfidenceCeiling
+            ? concurrentRolesConfidenceCeiling
+            : confidence,
+        confidenceReason: confidenceReason ?? "role_scope_unclear",
       };
     return {
       ...component,

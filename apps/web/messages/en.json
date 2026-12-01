@@ -7404,10 +7404,10 @@
       },
       "comparison": {
         "unknown": "{basis}: budget comparison unavailable.",
-        "below_band": "{basis}: below the role’s band.",
-        "within_band": "{basis}: within the role’s band.",
-        "overlaps_band": "{basis}: overlaps the role’s band.",
-        "above_budget": "{basis}: above the role’s budget."
+        "below_band": "{basis}: below this search’s band.",
+        "within_band": "{basis}: within this search’s band.",
+        "overlaps_band": "{basis}: overlaps this search’s band.",
+        "above_budget": "{basis}: above this search’s budget."
       },
       "confidenceReasons": {
         "role_and_market_clear": "Current role, scope and location are clear.",

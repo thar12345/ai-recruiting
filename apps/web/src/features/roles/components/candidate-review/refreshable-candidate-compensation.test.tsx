@@ -61,7 +61,7 @@ describe("RefreshableCandidateCompensation", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh estimate" }));
     expect(
-      await screen.findByText("Total compensation: above the role’s budget."),
+      await screen.findByText("Total compensation: above this search’s budget."),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Decision note" })).toHaveValue(
       "Keep this note",
