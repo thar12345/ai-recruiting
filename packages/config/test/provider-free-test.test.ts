@@ -40,6 +40,7 @@ describe("provider-free test environment", () => {
       CONTACT_ENRICHMENT_ENABLED: "",
       TRIAGE_CLASSIFIER_ENABLED: "",
       TRIAGE_REPLY_SEND_ENABLED: "",
+      AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       INSTANTLY_WEBHOOK_SECRET: "",
@@ -47,6 +48,7 @@ describe("provider-free test environment", () => {
       EXA_API_KEY: "",
       MARKET_REFRESH_ENABLED: "",
       TALENT_INTELLIGENCE_ENABLED: "",
+      MCP_CONNECT_ENABLED: "",
       OPENAI_API_KEY: "",
       SLACK_CLIENT_APPROVAL_ENABLED: "",
       SLACK_SIGNING_SECRET: "",
@@ -64,6 +66,7 @@ describe("provider-free test environment", () => {
       CALCOM_OAUTH_CLIENT_ID: "",
       CALCOM_OAUTH_CLIENT_SECRET: "",
       SLACK_BOOKING_ALERT_CHANNEL_ID: "",
+      SLACK_SEARCH_REQUEST_CHANNEL_ID: "",
     });
     const inherited = createWorkflowsTestEnv({
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
@@ -71,6 +74,7 @@ describe("provider-free test environment", () => {
       CONTACT_ENRICHMENT_ENABLED: "1",
       TRIAGE_CLASSIFIER_ENABLED: "1",
       TRIAGE_REPLY_SEND_ENABLED: "1",
+      AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
@@ -78,6 +82,10 @@ describe("provider-free test environment", () => {
       EXA_API_KEY: "synthetic-exa-key",
       MARKET_REFRESH_ENABLED: "1",
       TALENT_INTELLIGENCE_ENABLED: "1",
+      MCP_CONNECT_ENABLED: "1",
+      MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
+      MCP_OAUTH_REDIRECT_ALLOWLIST:
+        "https://claude.ai/api/mcp/auth_callback,http://localhost/callback",
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       HEYREACH_WORKSPACE_ID: "123456",
@@ -91,6 +99,7 @@ describe("provider-free test environment", () => {
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
       SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "C0INTERNAL1",
+      SLACK_SEARCH_REQUEST_CHANNEL_ID: "C0SEARCH1",
       SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
     });
     const isolated = providerFreeTestEnvironment({
@@ -111,6 +120,8 @@ describe("provider-free test environment", () => {
     expect(parsed.heyReachDeliveryEnabled).toBe(false);
     expect(parsed.heyReachManualReplyEnabled).toBe(false);
     expect(parsed.openAiApiKey).toBeUndefined();
+    expect(parsed.mcpConnect).toBeUndefined();
+    expect(isolated.MCP_PUBLIC_ORIGIN).toBe("http://127.0.0.1:3001");
     expect(parsed.instantlyApiKey).toBeUndefined();
     expect(parsed.instantlyProviderExecutionEnabled).toBe(false);
     expect(parsed.crustDataApiKey).toBeUndefined();
@@ -120,12 +131,14 @@ describe("provider-free test environment", () => {
     expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
     expect(parsed.sendingReleaseEnabled).toBe(false);
     expect(parsed.contactEnrichmentEnabled).toBe(false);
+    expect(parsed.autonomousSourcingRolePersonasEnabled).toBe(false);
     expect(parsed.triageClassifierEnabled).toBe(false);
     expect(parsed.triageReplySendEnabled).toBe(false);
     expect(parsed.marketRefreshEnabled).toBe(false);
     expect(parsed.talentIntelligenceEnabled).toBe(false);
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
+    expect(parsed.slackSearchRequestChannelId).toBeUndefined();
     expect(parsed.slackCoreMemberUserIds).toEqual([]);
     expect(inherited.SLACK_BOT_TOKEN).toBe("synthetic-slack-bot-token");
   });

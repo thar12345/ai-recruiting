@@ -99,8 +99,9 @@ test("loads the checked production classification", () => {
       name: "app.talent_role_kind_cursors",
     },
   ]);
-  assert.equal(exported.length, 311);
+  assert.equal(exported.length, 358);
   for (const name of [
+    "app.landing_search_requests",
     "app.candidacy_booking_refs",
     "app.calcom_accounts",
     "app.calcom_booking_alerts",

@@ -1,4 +1,5 @@
 import {
+  autonomousSourcingCycleTriggers,
   autonomousSourcingMonthlyCapOutcomes,
   autonomousSourcingOutsideCycleSpendKinds,
   autonomousSourcingPauseReasons,
@@ -77,7 +78,6 @@ const cycleStatuses = [
   "completed",
   "failed",
 ] as const satisfies readonly AutonomousSourcingCycleStatus[];
-const cycleTriggers = ["switch_on", "threshold", "manual"] as const;
 const endedStatuses: readonly AutonomousSourcingCycleStatus[] = [
   "completed",
   "failed",
@@ -355,7 +355,7 @@ function readCycle(value: unknown): AutonomousSourcingActivityCycle {
     startedAt: readNullableDateText(record.startedAt),
     status,
     stopReason,
-    trigger: readMember(record.trigger, cycleTriggers),
+    trigger: readMember(record.trigger, autonomousSourcingCycleTriggers),
   });
 }
 

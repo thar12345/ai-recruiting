@@ -8,7 +8,7 @@ import test from "node:test";
  * from the domain package's JSON, which its own test runs through the TypeScript rule.
  */
 const suite = new URL(
-  "../../supabase/tests/371_talent_intelligence_profile_refresh.test.sql",
+  "../../supabase/tests/403_talent_intelligence_profile_refresh.test.sql",
   import.meta.url,
 );
 const vectors = new URL(

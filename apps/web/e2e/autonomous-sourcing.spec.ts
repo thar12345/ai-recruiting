@@ -9,6 +9,7 @@ import {
   clearCompanyBrainVersion,
   createAutonomousSourcingFixture,
   createSeniorityBandFixture,
+  moveRoleToRolePersonas,
   readAutonomousSourcingEvidence,
   replaceRoleBrainWithBandlessVersion,
   withdrawRoleBrainApproval,
@@ -28,6 +29,7 @@ const settings = copy.settings;
 const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const shell = englishMessages.Product.Shell;
 const route = "/beta/autonomous-sourcing";
+const homeCompanyNamePrefix = "A0 Sourcing Home";
 
 const test = authenticatedTest.extend<{
   bandFixture: Awaited<ReturnType<typeof createSeniorityBandFixture>>;
@@ -35,12 +37,18 @@ const test = authenticatedTest.extend<{
 }>({
   bandFixture: async ({ syntheticSession }, provide) => {
     await provide(
-      await createSeniorityBandFixture(syntheticSession.ids.memberId),
+      await createSeniorityBandFixture(
+        syntheticSession.ids.memberId,
+        homeCompanyNamePrefix,
+      ),
     );
   },
   fixture: async ({ syntheticSession }, provide) => {
     await provide(
-      await createAutonomousSourcingFixture(syntheticSession.ids.memberId),
+      await createAutonomousSourcingFixture(
+        syntheticSession.ids.memberId,
+        homeCompanyNamePrefix,
+      ),
     );
   },
 });
@@ -542,6 +550,71 @@ async function openSettings(page: Page): Promise<void> {
 
 const settingsWidths = [320, 390, 1280] as const;
 
+test.describe("a Role in Role personas under Beta", () => {
+  for (const width of [390, 1280]) {
+    test(`shows one link in place of the switch, the cycle controls and the Searches tab at ${width} px`, async ({
+      fixture,
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await moveRoleToRolePersonas(
+        fixture.readyRole.roleId,
+        syntheticSession.ids.memberId,
+      );
+      await page.setViewportSize({ height: width === 1280 ? 900 : 844, width });
+      const role = fixture.readyRole;
+      const linkName = copy.rolePersonas.link.replace("{role}", role.roleTitle);
+      const target = `/v2/sourcing?role=${role.roleId}`;
+
+      await page.goto(route);
+      const link = page.getByRole("link", { name: linkName });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", target);
+      await expect(switchFor(page, role)).toHaveCount(0);
+      await expectNoOverflow(page);
+      await attachScreenshot(
+        page,
+        testInfo,
+        `autonomous-sourcing-home-personas-${width}`,
+      );
+
+      await page.goto(`${route}/${role.roleId}/review`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: role.roleTitle }),
+      ).toBeVisible();
+      const roleLink = page.getByRole("link", { name: linkName });
+      await expect(roleLink).toBeVisible();
+      await expect(roleLink).toHaveAttribute("href", target);
+      await expect(page.getByText(copy.rolePersonas.line)).toBeVisible();
+      const nav = page.getByRole("navigation", { name: copy.role.nav.label });
+      await expect(nav.getByRole("link")).toHaveText([
+        copy.role.nav.review,
+        copy.role.nav.companies,
+        copy.role.nav.learnings,
+        copy.role.nav.activity,
+        copy.role.nav.metrics,
+      ]);
+      await expect(
+        page.getByRole("heading", { name: copy.role.cycle.heading }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("region", { name: copy.role.pause.title }),
+      ).toHaveCount(0);
+      await expectNoOverflow(page);
+      await attachScreenshot(
+        page,
+        testInfo,
+        `autonomous-sourcing-role-personas-${width}`,
+      );
+      await expectNoAccessibilityViolations({
+        attachmentName: `autonomous-sourcing-role-personas-axe-${width}`,
+        page,
+        testInfo,
+      });
+    });
+  }
+});
+
 test.describe("the Current settings panel on the Beta home", () => {
   for (const width of settingsWidths) {
     test(`shows the seeded settings read-only at ${width} px`, async ({
@@ -592,8 +665,8 @@ test.describe("the Current settings panel on the Beta home", () => {
       );
 
       for (const group of rest) await openGroupAndExpectRows(panel, group);
-      await expect(panel.getByRole("term")).toHaveCount(49);
-      await expect(panel.getByRole("definition")).toHaveCount(49);
+      await expect(panel.getByRole("term")).toHaveCount(67);
+      await expect(panel.getByRole("definition")).toHaveCount(67);
       await expect(panel.locator("input, select, textarea, form")).toHaveCount(
         0,
       );

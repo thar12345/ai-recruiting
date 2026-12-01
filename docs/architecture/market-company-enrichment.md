@@ -68,8 +68,8 @@ Lead investors are firms only. A name is kept when `investors_detailed` marks th
 | Crustdata adapter    | `packages/integrations/src/crust/market-company-enrichment.ts`                  |
 | Provider composition | `apps/workflows/src/lib/market-company-enrichment.ts`                           |
 | Function             | `apps/workflows/src/inngest/refresh-market-company-enrichment.ts`               |
-| Migration            | `supabase/migrations/20261129142623_talent_intelligence_company_enrichment.sql` |
-| Database tests       | `supabase/tests/366_talent_intelligence_company_enrichment.test.sql`            |
+| Migration            | `supabase/migrations/20261130133857_talent_intelligence_company_enrichment.sql` |
+| Database tests       | `supabase/tests/398_talent_intelligence_company_enrichment.test.sql`            |
 | Catalogue test       | `scripts/database/talent-intelligence-company-enrichment-catalogue.test.ts`     |
 | Concurrency lane     | `scripts/local/verify-talent-intelligence-spend-concurrency.ts`                 |
 

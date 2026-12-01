@@ -380,6 +380,7 @@ test("production snapshots confine the reviewed profiles to the named project an
     "blank_subjects",
     "company_brain",
     "chat_sourcing_exa",
+    "linkedin",
   ] as const) {
     const project = "rnhlaavrhzcjalzhsomi";
     const production = {

@@ -28,7 +28,7 @@ const functions = [...source.matchAll(/\["([a-z0-9-]+)", ([0-9]+)\]/gu)].map(
     triggers: Array.from({ length: Number(match[2]) }, () => ({})),
   }),
 );
-assert.equal(functions.length, 111);
+assert.equal(functions.length, 126);
 
 const curlStub = [
   "#!" + process.execPath,
@@ -42,7 +42,14 @@ const curlStub = [
   ' body = { readyState:"READY", target:"production", projectId:app, name:"provena-"+app+"-staging", meta:{provenaReleaseSha:process.env.GITHUB_SHA} };',
   '} else if (url.endsWith("/api/health")) body={status:"ok"};',
   'else if (url.endsWith("/api/ready")) body={...fixtures.ready,runtimeMinimumSchemaRevision:url.includes("provena-web-") ? fixtures.webMinimum : fixtures.workerMinimum};',
-  'else if (url.includes("/functions?")) body={data:fixtures.functions,page:{hasMore:false}};',
+  'else if (url.includes("/functions?")) {',
+  ' const query=new URL(url).searchParams; const limit=Number(query.get("limit"));',
+  ' if(limit>100) {status="400"; body={errors:[{code:"invalid_field_format",message:"Limit cannot exceed 100"}]};}',
+  " else {",
+  '  const start=Number(query.get("cursor")??0); const end=start+limit;',
+  "  body={data:fixtures.functions.slice(start,end),page:{limit,hasMore:end<fixtures.functions.length,...(end<fixtures.functions.length?{cursor:String(end)}:{})}};",
+  " }",
+  "}",
   'else if (url.endsWith("/apps/provena-workflows")) body=fixtures.app;',
   'else if (url.endsWith("/invoke")) {',
   ' const data=JSON.parse(args[args.indexOf("--data")+1]);',
@@ -60,9 +67,12 @@ function fixture(status: string, paused = false) {
   const fixtures = path.join(directory, "fixtures.json");
   const requests = path.join(directory, "requests.txt");
   writeFileSync(path.join(directory, "curl"), curlStub, { mode: 0o700 });
-  writeFileSync(path.join(directory, "sleep"), "#!/bin/sh\nexit 0\n", {
-    mode: 0o700,
-  });
+  const sleeps = path.join(directory, "sleeps.txt");
+  writeFileSync(
+    path.join(directory, "sleep"),
+    '#!/bin/sh\nprintf "%s\\n" "$1" >> "$TEST_SLEEPS"\n',
+    { mode: 0o700 },
+  );
   writeFileSync(
     fixtures,
     JSON.stringify({
@@ -105,6 +115,7 @@ function fixture(status: string, paused = false) {
       "/usr/bin:/bin",
     TEST_FIXTURES: fixtures,
     TEST_REQUESTS: requests,
+    TEST_SLEEPS: sleeps,
     TEST_STATUS: status,
     RUNNER_TEMP: directory,
     GITHUB_SHA: "a".repeat(40),
@@ -134,6 +145,12 @@ function fixture(status: string, paused = false) {
         timeout: 30_000,
       }),
     requests: () => readFileSync(requests, "utf8").trim().split("\n"),
+    canarySleepSeconds: () =>
+      readFileSync(sleeps, "utf8")
+        .trim()
+        .split("\n")
+        .filter((seconds) => seconds === "10")
+        .reduce((total, seconds) => total + Number(seconds), 0),
     cleanup: () => rmSync(directory, { recursive: true, force: true }),
   };
 }
@@ -168,6 +185,7 @@ test("a canary that stays queued fails with a specific diagnostic without reinvo
     assert.equal(result.status, 1);
     assert.match(result.stderr, /reason=completion_not_observed/u);
     assert.equal(f.requests().length, 1);
+    assert.equal(f.canarySleepSeconds(), 290);
   } finally {
     f.cleanup();
   }

@@ -43,17 +43,17 @@ picks it up, and the function reports how many are left.
 | Domain for a team  | `packages/domain/src/talent-intelligence/role-openness.ts`                                                                                                                             |
 | Golden vectors     | `packages/domain/src/market-signals/market-signals.vectors.json`                                                                                                                       |
 | Migration          | `supabase/migrations/20261123043434_market_signals.sql`                                                                                                                                |
-| Kinds migration    | `supabase/migrations/20261129125525_talent_intelligence_news_signal_kinds.sql`                                                                                                         |
-| Data rules         | `supabase/migrations/20261129184629_talent_intelligence_data_signal_kinds.sql`                                                                                                         |
-| Database tests     | `supabase/tests/343_market_signals.test.sql`, `supabase/tests/365_talent_intelligence_news_signal_kinds.test.sql`, `supabase/tests/368_talent_intelligence_data_signal_kinds.test.sql` |
+| Kinds migration    | `supabase/migrations/20261130133856_talent_intelligence_news_signal_kinds.sql`                                                                                                         |
+| Data rules         | `supabase/migrations/20261130133859_talent_intelligence_data_signal_kinds.sql`                                                                                                         |
+| Database tests     | `supabase/tests/343_market_signals.test.sql`, `supabase/tests/397_talent_intelligence_news_signal_kinds.test.sql`, `supabase/tests/400_talent_intelligence_data_signal_kinds.test.sql` |
 | Catalogue test     | `scripts/database/market-signals-catalogue.test.ts`                                                                                                                                    |
 | Concurrency lane   | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                                                                                                  |
 | Use cases          | `packages/application/src/market-signal-recompute.ts`                                                                                                                                  |
 | Repository         | `packages/database/src/market-signal-repository.ts`                                                                                                                                    |
 | Team use cases     | `packages/application/src/talent-intelligence/market-openness.ts`                                                                                                                      |
 | Team repository    | `packages/database/src/talent-intelligence/market-openness-repository.ts`                                                                                                              |
-| Team migration     | `supabase/migrations/20261130063048_talent_intelligence_role_openness.sql`                                                                                                             |
-| Team database test | `supabase/tests/373_talent_intelligence_role_openness.test.sql`                                                                                                                        |
+| Team migration     | `supabase/migrations/20261130133904_talent_intelligence_role_openness.sql`                                                                                                             |
+| Team database test | `supabase/tests/405_talent_intelligence_role_openness.test.sql`                                                                                                                        |
 | Team catalogue     | `scripts/database/talent-intelligence-role-openness-catalogue.test.ts`                                                                                                                 |
 | Provider-free port | `packages/testkit/src/market-signal-fake.ts`                                                                                                                                           |
 
@@ -246,8 +246,10 @@ domain, but its answer names a person's employer, so it never goes into an event
 
 The score and the signals feed the target list. `private.autonomous_sourcing_target_order` orders the market group by the
 score when it is at most two days old, and a company the apply door counted a `high` signal for as gained is stamped so
-the order puts it first on each Role that listed it earlier. A search keeps the kinds of the live company-wide signals when it is
-dispatched. A rule and the judge never read them. See [market-signals.md](market-signals.md).
+the order puts it first on each Role that listed it earlier. A search keeps the kinds of the live company-wide signals when it is dispatched.
+The willingness read's signals door reads the score and the live signals of a person's current employer, once
+the score is at most two days old. A rule and the fit judge never read them. See [market-signals.md](market-signals.md)
+and [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read.md).
 
 ## Locks
 
