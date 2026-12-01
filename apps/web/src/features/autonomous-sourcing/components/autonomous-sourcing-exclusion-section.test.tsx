@@ -412,6 +412,7 @@ describe("AutonomousSourcingExclusionSection", () => {
       expect(name()).toBeValid();
 
       fireEvent.change(website(), { target: { value: "quill.example.test" } });
+      await waitFor(() => expect(submit()).toBeEnabled());
       fireEvent.click(submit());
       await waitFor(() => expect(website()).toBeValid());
     });
