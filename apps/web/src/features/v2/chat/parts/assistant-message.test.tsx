@@ -11,7 +11,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 
 import { V2ChatAssistantMessageView } from "./assistant-message";
 import { chatPart } from "./part-schemas";
-import { recordingV2ChatPartActions } from "./recording-actions";
+import { recordingV2ChatPartActions } from "./action-recorder";
 
 const message = englishMessages.V2.Chat.message;
 

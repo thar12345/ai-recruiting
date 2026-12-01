@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -125,7 +126,12 @@ function executePollingLoop(
   source: string,
   firstResponse: string,
   laterResponse?: string,
-): { polls: number; status: number | null; stderr: string } {
+): {
+  polls: number;
+  sleptSeconds: number;
+  status: number | null;
+  stderr: string;
+} {
   const testDirectory = mkdtempSync(join(tmpdir(), "provena-canary-polling-"));
   try {
     const binaryDirectory = join(testDirectory, "bin");
@@ -133,7 +139,7 @@ function executePollingLoop(
     writeFileSync(join(binaryDirectory, "curl"), mockCurl, { mode: 0o700 });
     writeFileSync(
       join(binaryDirectory, "sleep"),
-      "#!/usr/bin/env bash\nexit 0\n",
+      '#!/usr/bin/env bash\nprintf "%s\\n" "$1" >> "${MOCK_STATE_DIR}/sleeps"\n',
       {
         mode: 0o700,
       },
@@ -161,8 +167,16 @@ function executePollingLoop(
       10,
     );
     assert.ok(Number.isSafeInteger(pollCount));
+    const sleepsFile = join(testDirectory, "sleeps");
+    const sleptSeconds = existsSync(sleepsFile)
+      ? readFileSync(sleepsFile, "utf8")
+          .trim()
+          .split("\n")
+          .reduce((total, seconds) => total + Number(seconds), 0)
+      : 0;
     return {
       polls: pollCount,
+      sleptSeconds,
       status: result.status,
       stderr: result.stderr,
     };
@@ -235,5 +249,7 @@ for (const loop of loops) {
     );
     assert.notEqual(result.status, 0);
     assert.equal(result.polls, 30);
+    // Inngest's run lookup has trailed a sub-second canary by over 78 s.
+    assert.equal(result.sleptSeconds, 290);
   });
 }
