@@ -11,6 +11,8 @@ reads each stored profile against the Role Brain, see
 [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md), and the cycle
 ends after the judging. The switch, the engine tables and the policy row are in
 [autonomous-sourcing.md](autonomous-sourcing.md).
+A Role in the `role_personas` mode has its rounds run by a second function, which shares the target and stage
+steps of this page. See [autonomous-sourcing-persona-cycle.md](autonomous-sourcing-persona-cycle.md).
 
 ## Flow
 

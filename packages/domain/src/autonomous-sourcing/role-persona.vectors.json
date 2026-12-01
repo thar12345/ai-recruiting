@@ -1,0 +1,4371 @@
+{
+  "schemaVersion": 1,
+  "rules": {
+    "sourceCompaniesMax": 12,
+    "personasMax": 15
+  },
+  "titles": [
+    {
+      "title": "Software Engineer",
+      "expected": null
+    },
+    {
+      "title": "Sr. Software Engineer",
+      "expected": null
+    },
+    {
+      "title": "Jr. Data Analyst",
+      "expected": null
+    },
+    {
+      "title": "Associate Director, Platform",
+      "expected": null
+    },
+    {
+      "title": "Head of Sales & Partnerships",
+      "expected": null
+    },
+    {
+      "title": "Mid-Market Account Executive",
+      "expected": null
+    },
+    {
+      "title": "VP, Engineering",
+      "expected": null
+    },
+    {
+      "title": "Assoc. Director",
+      "expected": null
+    },
+    {
+      "title": "Director of Engineering (Payments)",
+      "expected": null
+    },
+    {
+      "title": "Product Manager / Growth",
+      "expected": null
+    },
+    {
+      "title": "Senior Staff Software Engineer",
+      "expected": null
+    },
+    {
+      "title": "U.S. Sales Manager",
+      "expected": null
+    },
+    {
+      "title": "Head of Product for Payments Infrastructure",
+      "expected": null
+    },
+    {
+      "title": "Ledger Engineer",
+      "expected": null
+    },
+    {
+      "title": "Builder Success Manager",
+      "expected": null
+    },
+    {
+      "title": "Head of Sales & Partnerships Europe",
+      "expected": null
+    },
+    {
+      "title": "Account Executive - Enterprise",
+      "expected": null
+    },
+    {
+      "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "expected": null
+    },
+    {
+      "title": "Head of Product for Payments Infrastructure Teams",
+      "expected": "title_too_many_words"
+    },
+    {
+      "title": "Head of Sales & Partnerships for Europe Retail",
+      "expected": "title_too_many_words"
+    },
+    {
+      "title": "Software Engineer!",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Engineer? Manager",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Engineer; Manager",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Engineering: Payments",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "\"Software Engineer\"",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "“Software Engineer”",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Software Engineer.",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Software Engineer..",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Engineer.Manager",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Engineer. Built payments",
+      "expected": "title_sentence_punctuation"
+    },
+    {
+      "title": "Worked on payments",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Working on Payments Infrastructure",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Worked at Stripe",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Worked with APIs",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Experience with Kubernetes",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Experience in Sales",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Experienced in Payments",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Responsible for Payments",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Years of Sales Leadership",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Built Payments Systems",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Led Payments Team",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Engineer who builds payments",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "LED Product Engineer",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Product-Led Growth Manager",
+      "expected": "title_verb_phrase"
+    },
+    {
+      "title": "Software Engineer 2015",
+      "expected": "calendar_year"
+    },
+    {
+      "title": "Graduate Engineer Class of 2019",
+      "expected": "calendar_year"
+    },
+    {
+      "title": "Engineer (2020-2024)",
+      "expected": "calendar_year"
+    },
+    {
+      "title": "",
+      "expected": "title_invalid"
+    },
+    {
+      "title": " Software Engineer",
+      "expected": "title_invalid"
+    },
+    {
+      "title": "Software Engineer ",
+      "expected": "title_invalid"
+    },
+    {
+      "title": "Software\nEngineer",
+      "expected": "title_invalid"
+    },
+    {
+      "title": "Software | Engineer",
+      "expected": "title_invalid"
+    },
+    {
+      "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "expected": "title_invalid"
+    },
+    {
+      "title": "Café Manager",
+      "expected": "title_invalid"
+    }
+  ],
+  "personas": [
+    {
+      "name": "a persona inside every limit is accepted as written",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "eight titles are accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": [
+            "Software Engineer",
+            "Backend Engineer",
+            "Platform Engineer",
+            "Data Engineer",
+            "Payments Engineer",
+            "Infrastructure Engineer",
+            "Product Engineer",
+            "Site Reliability Engineer"
+          ],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": [
+          "Software Engineer",
+          "Backend Engineer",
+          "Platform Engineer",
+          "Data Engineer",
+          "Payments Engineer",
+          "Infrastructure Engineer",
+          "Product Engineer",
+          "Site Reliability Engineer"
+        ],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "nine titles are refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": [
+            "Software Engineer",
+            "Backend Engineer",
+            "Platform Engineer",
+            "Data Engineer",
+            "Payments Engineer",
+            "Infrastructure Engineer",
+            "Product Engineer",
+            "Site Reliability Engineer",
+            "Systems Engineer"
+          ],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "titles_count",
+        "path": "spec.titles"
+      }
+    },
+    {
+      "name": "no title is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": [],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "titles_count",
+        "path": "spec.titles"
+      }
+    },
+    {
+      "name": "twelve current employers are accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003",
+            "00000000-0000-4000-8000-000000000004",
+            "00000000-0000-4000-8000-000000000005",
+            "00000000-0000-4000-8000-000000000006",
+            "00000000-0000-4000-8000-000000000007",
+            "00000000-0000-4000-8000-000000000008",
+            "00000000-0000-4000-8000-000000000009",
+            "00000000-0000-4000-8000-000000000010",
+            "00000000-0000-4000-8000-000000000011",
+            "00000000-0000-4000-8000-000000000012"
+          ],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "thirteen current employers are refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003",
+            "00000000-0000-4000-8000-000000000004",
+            "00000000-0000-4000-8000-000000000005",
+            "00000000-0000-4000-8000-000000000006",
+            "00000000-0000-4000-8000-000000000007",
+            "00000000-0000-4000-8000-000000000008",
+            "00000000-0000-4000-8000-000000000009",
+            "00000000-0000-4000-8000-000000000010",
+            "00000000-0000-4000-8000-000000000011",
+            "00000000-0000-4000-8000-000000000012",
+            "00000000-0000-4000-8000-000000000013"
+          ],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "current_employers_count",
+        "path": "spec.currentEmployers"
+      }
+    },
+    {
+      "name": "no current employer is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": [],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "current_employers_count",
+        "path": "spec.currentEmployers"
+      }
+    },
+    {
+      "name": "twelve past employers are accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [
+            "00000000-0000-4000-8000-000000000021",
+            "00000000-0000-4000-8000-000000000022",
+            "00000000-0000-4000-8000-000000000023",
+            "00000000-0000-4000-8000-000000000024",
+            "00000000-0000-4000-8000-000000000025",
+            "00000000-0000-4000-8000-000000000026",
+            "00000000-0000-4000-8000-000000000027",
+            "00000000-0000-4000-8000-000000000028",
+            "00000000-0000-4000-8000-000000000029",
+            "00000000-0000-4000-8000-000000000030",
+            "00000000-0000-4000-8000-000000000031",
+            "00000000-0000-4000-8000-000000000032"
+          ],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "thirteen past employers are refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [
+            "00000000-0000-4000-8000-000000000021",
+            "00000000-0000-4000-8000-000000000022",
+            "00000000-0000-4000-8000-000000000023",
+            "00000000-0000-4000-8000-000000000024",
+            "00000000-0000-4000-8000-000000000025",
+            "00000000-0000-4000-8000-000000000026",
+            "00000000-0000-4000-8000-000000000027",
+            "00000000-0000-4000-8000-000000000028",
+            "00000000-0000-4000-8000-000000000029",
+            "00000000-0000-4000-8000-000000000030",
+            "00000000-0000-4000-8000-000000000031",
+            "00000000-0000-4000-8000-000000000032",
+            "00000000-0000-4000-8000-000000000033"
+          ],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "past_employers_count",
+        "path": "spec.pastEmployers"
+      }
+    },
+    {
+      "name": "a company may be both a current and a past employer",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "five locations are accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London", "Paris", "Berlin", "Madrid", "Dublin"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "six locations are refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": [
+            "London",
+            "Paris",
+            "Berlin",
+            "Madrid",
+            "Dublin",
+            "Rome"
+          ],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "locations_count",
+        "path": "spec.locations"
+      }
+    },
+    {
+      "name": "no location is accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": [],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a location of one hundred characters is accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": [
+            "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+          ],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a location of one hundred and one characters is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": [
+            "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+          ],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "location_invalid",
+        "path": "spec.locations[0]"
+      }
+    },
+    {
+      "name": "a location with a pipe is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London", "Paris | France"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "location_invalid",
+        "path": "spec.locations[1]"
+      }
+    },
+    {
+      "name": "an empty location is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": [""],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "location_invalid",
+        "path": "spec.locations[0]"
+      }
+    },
+    {
+      "name": "a minimum above the maximum is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 9,
+            "max": 4
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "experience_years_invalid",
+        "path": "spec.experienceYears"
+      }
+    },
+    {
+      "name": "a maximum of fifty-one is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 51
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "experience_years_invalid",
+        "path": "spec.experienceYears"
+      }
+    },
+    {
+      "name": "a minimum of fifty-one is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 51,
+            "max": null
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "experience_years_invalid",
+        "path": "spec.experienceYears"
+      }
+    },
+    {
+      "name": "a negative minimum is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": -1,
+            "max": 5
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "experience_years_invalid",
+        "path": "spec.experienceYears"
+      }
+    },
+    {
+      "name": "an open maximum is closed by the band",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 4,
+            "max": null
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 4,
+          "max": 10
+        }
+      }
+    },
+    {
+      "name": "fifty years is the widest range and the band cuts it",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 0,
+            "max": 50
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 10
+        }
+      }
+    },
+    {
+      "name": "a tenure of zero is accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 0,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a tenure of one hundred and twenty is accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 120,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a tenure of one hundred and twenty-one is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 121,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "min_tenure_invalid",
+        "path": "spec.minTenureMonths"
+      }
+    },
+    {
+      "name": "a negative tenure is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": -1,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "min_tenure_invalid",
+        "path": "spec.minTenureMonths"
+      }
+    },
+    {
+      "name": "employment former and a doctorate are accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "former",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "doctorate"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "employment either and a master's degree are accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "either",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "master"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a label of eighty characters is accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a label of eighty-one characters is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "label_invalid",
+        "path": "label"
+      }
+    },
+    {
+      "name": "an empty label is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "label_invalid",
+        "path": "label"
+      }
+    },
+    {
+      "name": "a label with a leading space is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": " Payments engineers",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "label_invalid",
+        "path": "label"
+      }
+    },
+    {
+      "name": "a label over two lines is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments\nengineers",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "label_invalid",
+        "path": "label"
+      }
+    },
+    {
+      "name": "a rationale of three hundred characters is accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a rationale of three hundred and one characters is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "rationale_invalid",
+        "path": "rationale"
+      }
+    },
+    {
+      "name": "an empty rationale is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "rationale_invalid",
+        "path": "rationale"
+      }
+    },
+    {
+      "name": "a rationale over two lines is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers.\nAt payment companies.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "rationale_invalid",
+        "path": "rationale"
+      }
+    },
+    {
+      "name": "a year in the label is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Class of 2015 engineers",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "calendar_year",
+        "path": "label"
+      }
+    },
+    {
+      "name": "a year in the rationale is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers who graduated in 2012 or later.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "calendar_year",
+        "path": "rationale"
+      }
+    },
+    {
+      "name": "a year in a title is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer", "Engineer 2015"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "calendar_year",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "a year in a location is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London", "London 2012"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "calendar_year",
+        "path": "spec.locations[1]"
+      }
+    },
+    {
+      "name": "titles that differ only in case are duplicates",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer", "software engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "title_duplicate",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "current employers that repeat are refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "employer_duplicate",
+        "path": "spec.currentEmployers[2]"
+      }
+    },
+    {
+      "name": "past employers that repeat are refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [
+            "00000000-0000-4000-8000-000000000005",
+            "00000000-0000-4000-8000-000000000005"
+          ],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "employer_duplicate",
+        "path": "spec.pastEmployers[1]"
+      }
+    },
+    {
+      "name": "locations that differ only in case are duplicates",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London", "Paris", "london"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "location_duplicate",
+        "path": "spec.locations[2]"
+      }
+    },
+    {
+      "name": "a title with seven words is refused, not trimmed",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": [
+            "Software Engineer",
+            "Head of Product for Payments Infrastructure Teams"
+          ],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "title_too_many_words",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "a title with a period that ends a sentence is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer."],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "title_sentence_punctuation",
+        "path": "spec.titles[0]"
+      }
+    },
+    {
+      "name": "a title that says what someone did is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer", "Built Payments Systems"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "title_verb_phrase",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "an empty title is refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer", ""],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "title_invalid",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "the first failure wins: the label before everything else",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": [],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "label_invalid",
+        "path": "label"
+      }
+    },
+    {
+      "name": "the first failure wins: titles before employers",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Built Systems"],
+          "currentEmployers": [],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "title_verb_phrase",
+        "path": "spec.titles[0]"
+      }
+    },
+    {
+      "name": "years inside the band stay as they are",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 5,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 5,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "years that overlap the band are cut to the overlap",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 1,
+            "max": 15
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 10
+        }
+      }
+    },
+    {
+      "name": "years wholly above the band get the band's range",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 15,
+            "max": 20
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 10
+        }
+      }
+    },
+    {
+      "name": "years wholly below the band get the band's range",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 0,
+            "max": 2
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 10
+        }
+      }
+    },
+    {
+      "name": "a title above the band is dropped and one with no marker is kept",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Staff Engineer", "Software Engineer", "Senior Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer", "Senior Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "a title below the band is dropped",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Junior Engineer", "Senior Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Senior Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "titles that all lie outside the band leave no title",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Staff Engineer", "Principal Engineer", "VP Engineering"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "no_title_in_band",
+        "path": "spec.titles"
+      }
+    },
+    {
+      "name": "a wider band keeps what a narrower band drops",
+      "band": {
+        "levelMin": "junior",
+        "levelMax": "lead",
+        "yearsMin": 1,
+        "yearsMax": 15
+      },
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Staff Engineer", "Junior Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 0,
+            "max": 20
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Staff Engineer", "Junior Engineer"],
+        "experienceYears": {
+          "min": 1,
+          "max": 15
+        }
+      }
+    }
+  ],
+  "shapes": [
+    {
+      "name": "an unknown key in the persona",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        },
+        "keywords": ["payments"]
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "keywords"
+      }
+    },
+    {
+      "name": "a skills key in the persona",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        },
+        "skills": ["go"]
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "skills"
+      }
+    },
+    {
+      "name": "a criteria key in the persona",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        },
+        "criteria": "worked on payment infrastructure"
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "criteria"
+      }
+    },
+    {
+      "name": "a keywords key in the spec",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none",
+          "keywords": ["payments"]
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "spec.keywords"
+      }
+    },
+    {
+      "name": "a skills key in the spec",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none",
+          "skills": ["go"]
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "spec.skills"
+      }
+    },
+    {
+      "name": "a criteria key in the spec",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none",
+          "criteria": "led a team"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "spec.criteria"
+      }
+    },
+    {
+      "name": "an unknown key in the experience years",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8,
+            "preferred": 5
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "spec.experienceYears.preferred"
+      }
+    },
+    {
+      "name": "an unknown key wins over a wrong type",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": "Software Engineer",
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        },
+        "extra": 1
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "unknown_field",
+        "path": "extra"
+      }
+    },
+    {
+      "name": "a missing label",
+      "value": {
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "label"
+      }
+    },
+    {
+      "name": "a missing rationale",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "rationale"
+      }
+    },
+    {
+      "name": "a missing spec",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience."
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec"
+      }
+    },
+    {
+      "name": "a missing past employers list",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.pastEmployers"
+      }
+    },
+    {
+      "name": "a missing education level",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.educationLevel"
+      }
+    },
+    {
+      "name": "a titles string instead of a list",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": "Software Engineer",
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.titles"
+      }
+    },
+    {
+      "name": "a title that is not a string",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer", 7],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "schema version one",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 1,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.schemaVersion"
+      }
+    },
+    {
+      "name": "an unknown employment",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "past",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.employment"
+      }
+    },
+    {
+      "name": "an unknown education level",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "phd"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.educationLevel"
+      }
+    },
+    {
+      "name": "a current employer that is not a uuid",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["stripe"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.currentEmployers[0]"
+      }
+    },
+    {
+      "name": "a past employer that is not a uuid",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": ["00000000-0000-4000-8000-000000000001", "adyen"],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.pastEmployers[1]"
+      }
+    },
+    {
+      "name": "a maximum left out instead of null",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.experienceYears.max"
+      }
+    },
+    {
+      "name": "a minimum that is a string",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": "3",
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.experienceYears.min"
+      }
+    },
+    {
+      "name": "a fractional minimum",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 2.5,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.experienceYears.min"
+      }
+    },
+    {
+      "name": "a fractional tenure",
+      "value": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 6.5,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "spec.minTenureMonths"
+      }
+    },
+    {
+      "name": "a persona that is null",
+      "value": null,
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "persona"
+      }
+    },
+    {
+      "name": "a persona that is a list",
+      "value": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "persona"
+      }
+    },
+    {
+      "name": "a label that is a number",
+      "value": {
+        "label": 5,
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "shape_invalid",
+        "path": "label"
+      }
+    }
+  ],
+  "screens": [
+    {
+      "name": "a clean persona passes the screen",
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "accepted",
+        "titles": ["Software Engineer"],
+        "experienceYears": {
+          "min": 3,
+          "max": 8
+        }
+      }
+    },
+    {
+      "name": "an age term in a title",
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer", "Young Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "protected_attribute",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "a gender term in a title",
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Salesman Manager", "Sales Guy"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "protected_attribute",
+        "path": "spec.titles[1]"
+      }
+    },
+    {
+      "name": "a gender term in a location",
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London", "Female founders hub"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "protected_attribute",
+        "path": "spec.locations[1]"
+      }
+    },
+    {
+      "name": "a generation term in the label",
+      "persona": {
+        "label": "Digital natives who write code",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "protected_attribute",
+        "path": "label"
+      }
+    },
+    {
+      "name": "an age term in the rationale",
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "A young team player with fresh ideas.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "protected_attribute",
+        "path": "rationale"
+      }
+    },
+    {
+      "name": "an age bound in the rationale",
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers aged 28 or under.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "protected_attribute",
+        "path": "rationale"
+      }
+    },
+    {
+      "name": "a screened title is refused even when the band clamp would drop it",
+      "persona": {
+        "label": "Payments engineers at fintechs",
+        "rationale": "Engineers at payment companies with the right level of experience.",
+        "spec": {
+          "schemaVersion": 2,
+          "titles": ["Software Engineer", "Young Staff Engineer"],
+          "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+          "employment": "current",
+          "pastEmployers": [],
+          "locations": ["London"],
+          "experienceYears": {
+            "min": 3,
+            "max": 8
+          },
+          "minTenureMonths": 12,
+          "educationLevel": "none"
+        }
+      },
+      "expected": {
+        "outcome": "refused",
+        "reason": "protected_attribute",
+        "path": "spec.titles[1]"
+      }
+    }
+  ],
+  "sets": [
+    {
+      "name": "a valid set",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "personas": [
+        {
+          "label": "Payments engineers",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Platform engineers",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Platform Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000002"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Data engineers",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Data Engineer"],
+            "currentEmployers": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000003"
+            ],
+            "employment": "current",
+            "pastEmployers": ["00000000-0000-4000-8000-000000000002"],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "name": "a set of no persona",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "persona_count",
+        "path": "personas"
+      }
+    },
+    {
+      "name": "fifteen personas are accepted",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [
+        {
+          "label": "Persona 00",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 0,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 01",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 1,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 02",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 2,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 03",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 3,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 04",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 4,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 05",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 5,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 06",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 6,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 07",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 7,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 08",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 8,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 09",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 9,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 10",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 10,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 11",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 11,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 12",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 13",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 13,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 14",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 14,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "name": "sixteen personas are refused",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [
+        {
+          "label": "Persona 00",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 0,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 01",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 1,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 02",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 2,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 03",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 3,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 04",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 4,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 05",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 5,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 06",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 6,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 07",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 7,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 08",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 8,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 09",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 9,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 10",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 10,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 11",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 11,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 12",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 13",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 13,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 14",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 14,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Persona 15",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 15,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "persona_count",
+        "path": "personas"
+      }
+    },
+    {
+      "name": "labels that differ only in case are duplicates",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "personas": [
+        {
+          "label": "Payments engineers",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "PAYMENTS ENGINEERS",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Platform Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "label_duplicate",
+        "path": "personas[1].label"
+      }
+    },
+    {
+      "name": "equal specs written in another order and case are duplicates",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "personas": [
+        {
+          "label": "First",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer", "Backend Engineer"],
+            "currentEmployers": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000002"
+            ],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London", "Paris"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Second",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["backend engineer", "SOFTWARE ENGINEER"],
+            "currentEmployers": [
+              "00000000-0000-4000-8000-000000000002",
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["paris", "LONDON"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "spec_duplicate",
+        "path": "personas[1]"
+      }
+    },
+    {
+      "name": "specs that differ in employment are not duplicates",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [
+        {
+          "label": "Current",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Former",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "former",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "name": "a current employer that was not offered",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [
+        {
+          "label": "First",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "Second",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Data Engineer"],
+            "currentEmployers": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000009"
+            ],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "employer_not_offered",
+        "path": "personas[1].spec.currentEmployers[1]"
+      }
+    },
+    {
+      "name": "a past employer that was not offered",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [
+        {
+          "label": "First",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": ["00000000-0000-4000-8000-000000000007"],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "employer_not_offered",
+        "path": "personas[0].spec.pastEmployers[0]"
+      }
+    },
+    {
+      "name": "an employer that was not offered wins over a duplicate label",
+      "band": {
+        "levelMin": "mid",
+        "levelMax": "senior",
+        "yearsMin": 3,
+        "yearsMax": 10
+      },
+      "targetCompanyIds": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [
+        {
+          "label": "Same",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "same",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000009"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "employer_not_offered",
+        "path": "personas[1].spec.currentEmployers[0]"
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "name": "every offered company is covered",
+      "offered": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "personas": [
+        {
+          "label": "A",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        },
+        {
+          "label": "B",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000002"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "one offered company is not covered",
+      "offered": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "personas": [
+        {
+          "label": "A",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000003"
+            ],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": ["00000000-0000-4000-8000-000000000002"]
+    },
+    {
+      "name": "a company named only as a past employer stays uncovered",
+      "offered": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "personas": [
+        {
+          "label": "A",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": ["00000000-0000-4000-8000-000000000002"],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": ["00000000-0000-4000-8000-000000000002"]
+    },
+    {
+      "name": "repeated offered ids are reported once, in the order offered",
+      "offered": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "personas": [
+        {
+          "label": "A",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": ["00000000-0000-4000-8000-000000000001"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "no persona leaves every offered company uncovered",
+      "offered": [
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "personas": [],
+      "expected": [
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "a persona's company that was not offered is ignored",
+      "offered": ["00000000-0000-4000-8000-000000000001"],
+      "personas": [
+        {
+          "label": "A",
+          "rationale": "Engineers at payment companies with the right level of experience.",
+          "spec": {
+            "schemaVersion": 2,
+            "titles": ["Software Engineer"],
+            "currentEmployers": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000008"
+            ],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 3,
+              "max": 8
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          }
+        }
+      ],
+      "expected": []
+    }
+  ]
+}
