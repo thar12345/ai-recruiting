@@ -854,7 +854,7 @@ create function pg_temp.listed(p_door jsonb, p_n integer) returns boolean langua
 -- The Member's current decisions of a read as number:decision:canUndo:hasUndoUntil, by number.
 create function pg_temp.dl(p_door jsonb) returns text language sql as $function$
   select pg_catalog.string_agg(pg_temp.num(item.value ->> 'resultId')::text || ':' || (item.value ->> 'decision') || ':'
-    || (item.value ->> 'canUndo') || ':' || ((item.value -> 'undoUntil') <> 'null'::jsonb)::text, ',' 
+    || (item.value ->> 'canUndo') || ':' || ((item.value -> 'undoUntil') <> 'null'::jsonb)::text, ','
     order by pg_temp.num(item.value ->> 'resultId'))
   from pg_catalog.jsonb_array_elements(p_door -> 'decided') as item(value)
 $function$;

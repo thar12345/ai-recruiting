@@ -6,6 +6,7 @@ import {
   readSyntheticCalcom,
   settleSyntheticCalcom,
 } from "./calcom-fixture";
+import { workspaceMain } from "./landmarks";
 
 const card = englishMessages.Product.Company.calcom;
 const publicCopy = englishMessages.Product.CalcomConnection;
@@ -38,7 +39,9 @@ for (const width of [1440, 320]) {
     expect(connectionUrl).toMatch(/\/connect\/calcom\/[A-Za-z0-9_-]{43}$/u);
     await expect(row.getByText(card.status.invited)).toBeVisible();
     await testInfo.attach(`calcom-card-${width}`, {
-      body: await page.locator("[data-calcom-card]").screenshot(),
+      body: await workspaceMain(page)
+        .locator("[data-calcom-card]")
+        .screenshot(),
       contentType: "image/png",
     });
 

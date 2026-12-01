@@ -514,21 +514,22 @@ test("request validation admits both bootstrap modes and refuses malformed reque
         `${releaseSha}\n${bootstrapFoundation}\nfalse\n`,
       );
     }
-    for (const outreachContractBridge of [true, false]) {
+    for (const linkedInProductionBridge of [true, false]) {
       const result = execute({
         releaseSha,
         bootstrapFoundation: false,
-        outreachContractBridge,
+        linkedInProductionBridge,
       });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(
         result.stdout,
-        `${releaseSha}\nfalse\n${outreachContractBridge}\n`,
+        `${releaseSha}\nfalse\n${linkedInProductionBridge}\n`,
       );
     }
     for (const retiredKey of [
       "sourcingContractBridge",
       "candidateReviewContractBridge",
+      "outreachContractBridge",
     ]) {
       assert.equal(
         execute({ releaseSha, bootstrapFoundation: false, [retiredKey]: false })
@@ -542,6 +543,19 @@ test("request validation admits both bootstrap modes and refuses malformed reque
         releaseSha,
         bootstrapFoundation: false,
         candidateReviewContractBridge: true,
+      },
+      { releaseSha, bootstrapFoundation: false, outreachContractBridge: true },
+      { releaseSha, bootstrapFoundation: true, linkedInProductionBridge: true },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        linkedInProductionBridge: "true",
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        linkedInProductionBridge: true,
+        outreachContractBridge: false,
       },
       { releaseSha, bootstrapFoundation: true, outreachContractBridge: true },
       {
@@ -1917,18 +1931,18 @@ test("rollback admits supported web readiness formats and refuses invalid eviden
 
 test("production applies exactly one provisioning path after its read-only maintenance preflight", () => {
   const preview = step(
-    "Verify exact Outreach maintenance boundary",
+    "Verify exact LinkedIn maintenance boundary",
     "Build production web candidate",
   );
-  assert.match(preview, /--verify-outreach-contract-bridge/u);
-  assert.doesNotMatch(preview, /--apply-outreach-contract-bridge/u);
+  assert.match(preview, /--verify-linkedin-production-bridge/u);
+  assert.doesNotMatch(preview, /--apply-linkedin-production-bridge/u);
   const apply = step(
     "Provision hosted database",
     "Recheck serving web deployment after migration",
   );
   assert.match(
     apply,
-    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyOutreachProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-outreach-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyLinkedInProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-linkedin-production-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
   );
 });
 

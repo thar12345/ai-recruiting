@@ -17,7 +17,7 @@ set -euo pipefail
 
 app_id="${1:-}"
 output_file="${2:-}"
-[[ "${app_id}" =~ ^[a-z0-9-]+$ ]]
+[[ "${app_id}" =~ ^[a-z0-9-]+$ ]] || exit 1
 test -n "${output_file}"
 test -n "${INNGEST_API_KEY:-}"
 
