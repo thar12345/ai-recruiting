@@ -503,26 +503,30 @@ async function ensureCompanyBrain(owner: Client, world: World) {
 }
 
 /**
- * Sets the learning prompt's lifecycle, with the immutability trigger lifted for one statement.
- * `migrated` is the stamp the activation migration gave the row, so the pgTAP suites that run
- * after this lane still find the database as migrated.
+ * Sets the learning prompts' lifecycle, with the immutability trigger lifted for one statement.
+ * `active` is the persona-aware second version, which production runs once it is switched on;
+ * `migrated` gives the first version the stamp the activation migration gave it and leaves the
+ * second inactive, so the pgTAP suites that run after this lane still find the database as migrated.
  */
 async function setLearningPrompt(
   owner: Client,
   state: "active" | "inactive" | "migrated",
 ) {
-  const stamp = {
-    active: "pg_catalog.now()",
-    inactive: "null",
-    migrated:
-      "(select applied_at from app.schema_revisions where revision='20261123161238')",
+  const stamps = {
+    active: { first: "null::timestamptz", second: "pg_catalog.now()" },
+    inactive: { first: "null::timestamptz", second: "null::timestamptz" },
+    migrated: {
+      first:
+        "(select applied_at from app.schema_revisions where revision='20261123161238')",
+      second: "null::timestamptz",
+    },
   }[state];
   await script(
     owner,
     "provena_migrator",
     `alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
      update app.ai_prompt_versions
-       set activated_at = ${stamp}
+       set activated_at = case version_number when 1 then ${stamps.first} else ${stamps.second} end
        where capability = 'autonomous_sourcing_learning';
      alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;`,
   );
@@ -737,7 +741,7 @@ async function beginRun(owner: Client, roleId: string): Promise<Run> {
   const begun = await as<{ outcome: string; aiRunId: string }>(
     owner,
     "provena_worker",
-    `select outcome, ai_run_id::text as "aiRunId" from private.begin_autonomous_sourcing_learning_attempt($1::uuid,$2::uuid)`,
+    `select outcome, ai_run_id::text as "aiRunId" from private.begin_autonomous_sourcing_learning_attempt_v4($1::uuid,$2::uuid)`,
     [runId, claimToken],
   );
   assert.equal(begun.rows[0]?.outcome, "admitted");
@@ -747,15 +751,15 @@ async function beginRun(owner: Client, roleId: string): Promise<Run> {
 }
 
 const completeSql = `select outcome, version_id::text as "versionId"
-  from private.complete_autonomous_sourcing_learning_run(
+  from private.complete_autonomous_sourcing_learning_run_v2(
     $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::jsonb, 20000, 3000, 70000::int8, 'calculated')`;
 
 const answer = JSON.stringify({
-  examples: [1],
   lines: [
     {
       basedOnLine: null,
       decisions: [1, 2, 3],
+      persona: null,
       text: "Candidates who were rejected as the wrong level keep being rejected.",
     },
   ],
@@ -765,10 +769,10 @@ const counts = JSON.stringify({
   droppedDuplicate: 0,
   droppedMixedOutcome: 0,
   droppedOverLimit: 0,
+  droppedPersonaMismatch: 0,
   droppedPersonalData: 0,
   droppedProtected: 0,
   droppedUncited: 0,
-  examplesFilled: 0,
 });
 
 function completeValues(run: Run) {

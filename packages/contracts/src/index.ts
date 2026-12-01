@@ -68,12 +68,24 @@ export {
   autonomousSourcingCycleRequestedEnvelopeSchema,
   autonomousSourcingCycleRequestedEventName,
   type AutonomousSourcingCycleRequestedEnvelope,
+  autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema,
+  autonomousSourcingFitJudgeReplayRequestedEventName,
+  type AutonomousSourcingFitJudgeReplayRequestedEnvelope,
   autonomousSourcingJudgeReplayRequestedEnvelopeSchema,
   autonomousSourcingJudgeReplayRequestedEventName,
   type AutonomousSourcingJudgeReplayRequestedEnvelope,
   autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
   autonomousSourcingLearningsUpdateRequestedEventName,
   type AutonomousSourcingLearningsUpdateRequestedEnvelope,
+  autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema,
+  autonomousSourcingPersonaAdvanceRequestedEventName,
+  type AutonomousSourcingPersonaAdvanceRequestedEnvelope,
+  autonomousSourcingPersonaCycleRequestedEnvelopeSchema,
+  autonomousSourcingPersonaCycleRequestedEventName,
+  type AutonomousSourcingPersonaCycleRequestedEnvelope,
+  autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema,
+  autonomousSourcingRolePersonasWriteRequestedEventName,
+  type AutonomousSourcingRolePersonasWriteRequestedEnvelope,
   autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
   autonomousSourcingTargetCompanyConfirmRequestedEventName,
   type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope,
@@ -143,6 +155,8 @@ export {
   calcomBookingAlertRequestedEnvelopeSchema,
   calcomBookingAlertRequestedEventName,
   type CalcomBookingAlertRequestedEnvelope,
+  landingSearchNotifyRequestedEnvelopeSchema,
+  landingSearchNotifyRequestedEventName,
   calcomConnectionSetupRequestedEnvelopeSchema,
   calcomConnectionSetupRequestedEventName,
   type CalcomConnectionSetupRequestedEnvelope,
@@ -898,6 +912,21 @@ export {
   type AutonomousSourcingStoredPersonaJson,
 } from "./autonomous-sourcing-persona.ts";
 export {
+  autonomousSourcingRolePersonaWriterAnswerSchema,
+  autonomousSourcingRolePersonaWriterCompanyRefPattern,
+  autonomousSourcingRolePersonaWriterJsonSchema,
+  autonomousSourcingRolePersonaWriterLimits,
+  autonomousSourcingRolePersonaWriterPersonaRefPattern,
+  type AutonomousSourcingRolePersonaWriterAnswer,
+} from "./autonomous-sourcing-role-persona-writer.ts";
+export {
+  autonomousSourcingRolePersonaSchema,
+  autonomousSourcingRolePersonaSpecSchema,
+  parseAutonomousSourcingRolePersona,
+  parseAutonomousSourcingRolePersonaSet,
+  type AutonomousSourcingRolePersonaJson,
+} from "./autonomous-sourcing-role-persona.ts";
+export {
   autonomousJudgeProfileProjectionVersion,
   autonomousSourcingAntiPatternHitSchema,
   autonomousSourcingJudgeAntiPatternIdPattern,
@@ -914,12 +943,33 @@ export {
   type AutonomousSourcingJudgementProtectedAttributeFinding,
 } from "./autonomous-sourcing-judgement.ts";
 export {
+  autonomousSourcingFitJudgeJsonSchema,
+  autonomousSourcingFitJudgeLimits,
+  autonomousSourcingFitJudgeNiceToHaveIdPattern,
+  autonomousSourcingFitJudgeOutputSchema,
+  autonomousSourcingFitProfileProjectionVersion,
+  resolveAutonomousSourcingFitJudgeOutput,
+  type AutonomousSourcingFitJudgeOutput,
+} from "./autonomous-sourcing-fit-judge.ts";
+export {
+  autonomousSourcingMoveReadJsonSchema,
+  autonomousSourcingMoveReadLimits,
+  autonomousSourcingMoveReadOutputSchema,
+  resolveAutonomousSourcingMoveReadOutput,
+  type AutonomousSourcingMoveReadOutput,
+  type AutonomousSourcingMoveReadResolution,
+} from "./autonomous-sourcing-move-read.ts";
+export {
   autonomousSourcingLearningAgentJsonSchema,
   autonomousSourcingLearningAgentLimits,
   autonomousSourcingLearningAgentOutputSchema,
   autonomousSourcingLearningDecisionRefPattern,
   autonomousSourcingLearningLineRefPattern,
+  autonomousSourcingLearningPersonaRefPattern,
+  autonomousSourcingPersonaLearningAgentJsonSchema,
+  autonomousSourcingPersonaLearningAgentOutputSchema,
   type AutonomousSourcingLearningAgentOutput,
+  type AutonomousSourcingPersonaLearningAgentOutput,
 } from "./autonomous-sourcing-learning-agent.ts";
 export {
   autonomousSourcingProtectedAttributeCategory,
@@ -967,6 +1017,11 @@ export {
   type AutonomousSourcingPolicyRequestResult,
 } from "./autonomous-sourcing-policy.ts";
 
+export {
+  landingSearchRequestSchema,
+  landingSearchSubmissionSchema,
+  type LandingSearchRequest,
+} from "./landing-search-request.ts";
 export {
   maximumMcpClientNameLength,
   maximumMcpRedirectUris,

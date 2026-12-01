@@ -24,17 +24,19 @@ export function createAuthorizeHandler(
   return (request) =>
     handleMcpOAuthRequest(dependencies, "authorize", async (runtime) => {
       const query = new URL(request.url).searchParams;
-      const result = await withMcpOAuthStore(dependencies, runtime, (store) =>
-        beginMcpAuthorization(
-          {
-            store,
-            crypto: dependencies.crypto,
-            fetcher: dependencies.fetcher,
-            now: dependencies.now,
-          },
-          runtime.context,
-          query,
-        ),
+      // Each database step opens and closes its own store, so no connection is
+      // held while the command fetches a metadata document from a host the
+      // caller chose.
+      const result = await beginMcpAuthorization(
+        {
+          withStore: (operation) =>
+            withMcpOAuthStore(dependencies, runtime, operation),
+          crypto: dependencies.crypto,
+          fetcher: dependencies.fetcher,
+          now: dependencies.now,
+        },
+        runtime.context,
+        query,
       );
       switch (result.outcome) {
         case "redirect":

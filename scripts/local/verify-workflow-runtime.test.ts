@@ -154,7 +154,7 @@ test("the expected functions are listed in the order the registry check compares
 });
 
 test("local workflow smoke expects the current function registry", () => {
-  assert.equal(workflowRuntimeFunctionCount, 100);
+  assert.equal(workflowRuntimeFunctionCount, 109);
   assert.equal(
     workflowRuntimeExpectedFunctions.length,
     workflowRuntimeFunctionCount,

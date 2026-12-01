@@ -53,7 +53,7 @@ test("the fast Database workflow and local core script run the same stateful seq
       )
       .slice(1),
     [
-      "test:autonomous-sourcing-judge-replay-concurrency",
+      "test:autonomous-sourcing-review-decision-concurrency",
       "db:drift",
       "test:slack-decision-concurrency",
     ],
@@ -80,10 +80,10 @@ test("the full regression retains recovery, integration and later concurrency in
   const full = scriptSteps(regressionWorkflow);
   assert.deepEqual(localSteps("check:foundation"), ["check", ...full]);
   assert.deepEqual(
-    full.slice(0, 35),
-    scriptSteps(databaseWorkflow).slice(0, 35),
+    full.slice(0, 38),
+    scriptSteps(databaseWorkflow).slice(0, 38),
   );
-  assert.deepEqual(full.slice(35), [
+  assert.deepEqual(full.slice(38), [
     "local:setup",
     "test:sending-observation-concurrency",
     "backup:recovery:smoke",

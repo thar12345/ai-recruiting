@@ -1,0 +1,1499 @@
+{
+  "schemaVersion": 1,
+  "note": "Five synthetic roles for the persona writer. Every name, reason and lesson is made up. Each role says, in plain words, the grouping a reviewer should expect when checking a recorded run by hand.",
+  "roles": [
+    {
+      "id": "payments-engineering-manager",
+      "title": "Engineering Manager, Payments Platform",
+      "expectation": "Two or three personas: engineering managers at payments platforms with team-lead titles, and a separate persona for staff engineers who lead without managing, if the titles in the offered companies differ. Card-issuing companies may group apart from acquirers. No persona names a skill.",
+      "brief": {
+        "antiPatterns": [
+          {
+            "id": "a1",
+            "sourceKey": "anti_pattern:1",
+            "text": "Agencies and consultancies"
+          }
+        ],
+        "company": {
+          "growth": [
+            {
+              "text": "Doubling headcount this year"
+            }
+          ],
+          "sellsTo": [
+            {
+              "text": "Banks and fintechs"
+            }
+          ],
+          "stage": {
+            "fundingTotalUsd": 42000000,
+            "growthBasisPoints": 1800,
+            "headcount": 120,
+            "latestRound": "series_b"
+          },
+          "stageAndFunding": [
+            {
+              "text": "Series B"
+            }
+          ],
+          "whatTheyDo": [
+            {
+              "text": "Payment processing for marketplaces"
+            }
+          ]
+        },
+        "locationRule": [
+          {
+            "sourceKey": "location_rule:1",
+            "text": "London, or remote within the UK"
+          }
+        ],
+        "mustHaves": [
+          {
+            "id": "m1",
+            "sourceKey": "must_have:1",
+            "text": "Has led a team of at least six engineers"
+          },
+          {
+            "id": "m2",
+            "sourceKey": "must_have:2",
+            "text": "Has run a service that moves money"
+          }
+        ],
+        "namedCompanies": [
+          {
+            "sourceKey": "named_company:1",
+            "text": "Birch Labs"
+          }
+        ],
+        "niceToHaves": [
+          {
+            "id": "n1",
+            "sourceKey": "nice_to_have:1",
+            "text": "Has worked with card networks"
+          }
+        ],
+        "role": {
+          "companyId": "",
+          "id": "",
+          "title": "Engineering Manager, Payments Platform"
+        },
+        "schemaVersion": 1,
+        "seniority": {
+          "band": {
+            "levelMin": "senior",
+            "levelMax": "manager",
+            "yearsMin": 7,
+            "yearsMax": 16
+          },
+          "texts": [
+            {
+              "sourceKey": "seniority:1",
+              "text": "Senior to manager level"
+            }
+          ]
+        },
+        "targetBackgrounds": [
+          {
+            "sourceKey": "target_background:1",
+            "text": "Payments, card issuing or banking infrastructure"
+          }
+        ]
+      },
+      "limits": {
+        "personasMax": 6,
+        "sourceCompaniesMax": 8,
+        "companyPool": 40
+      },
+      "companies": [
+        {
+          "name": "Birch Labs",
+          "domain": "birchlabs.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a team they admire."
+        },
+        {
+          "name": "Indigo Health",
+          "domain": "indigohealth.example",
+          "group": "recommended",
+          "reason": "Runs a payments platform of the same size and shape."
+        },
+        {
+          "name": "Pinnacle Mesh",
+          "domain": "pinnaclemesh.example",
+          "group": "market",
+          "reason": "Hires engineering managers from payments companies."
+        },
+        {
+          "name": "Willow Loop",
+          "domain": "willowloop.example",
+          "group": "recommended",
+          "reason": "Builds card issuing infrastructure for banks."
+        },
+        {
+          "name": "Equinox Labs",
+          "domain": "equinoxlabs.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a team they admire."
+        },
+        {
+          "name": "Lumen Health",
+          "domain": "lumenhealth.example",
+          "group": "recommended",
+          "reason": "Runs a payments platform of the same size and shape."
+        },
+        {
+          "name": "Delta Mesh",
+          "domain": "deltamesh.example",
+          "group": "market",
+          "reason": "Hires engineering managers from payments companies."
+        },
+        {
+          "name": "Kestrel Loop",
+          "domain": "kestrelloop.example",
+          "group": "recommended",
+          "reason": "Builds card issuing infrastructure for banks."
+        },
+        {
+          "name": "Ripple Labs",
+          "domain": "ripplelabs.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a team they admire."
+        },
+        {
+          "name": "Zephyr Health",
+          "domain": "zephyrhealth.example",
+          "group": "recommended",
+          "reason": "Runs a payments platform of the same size and shape."
+        },
+        {
+          "name": "Glacier Mesh",
+          "domain": "glaciermesh.example",
+          "group": "market",
+          "reason": "Hires engineering managers from payments companies."
+        },
+        {
+          "name": "Nova Loop",
+          "domain": "novaloop.example",
+          "group": "recommended",
+          "reason": "Builds card issuing infrastructure for banks."
+        },
+        {
+          "name": "Fathom Labs",
+          "domain": "fathomlabs.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a team they admire."
+        },
+        {
+          "name": "Meridian Health",
+          "domain": "meridianhealth.example",
+          "group": "recommended",
+          "reason": "Runs a payments platform of the same size and shape."
+        },
+        {
+          "name": "Tidal Mesh",
+          "domain": "tidalmesh.example",
+          "group": "market",
+          "reason": "Hires engineering managers from payments companies."
+        },
+        {
+          "name": "Beacon Loop",
+          "domain": "beaconloop.example",
+          "group": "recommended",
+          "reason": "Builds card issuing infrastructure for banks."
+        },
+        {
+          "name": "Ivory Labs",
+          "domain": "ivorylabs.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a team they admire."
+        },
+        {
+          "name": "Alder Health",
+          "domain": "alderhealth.example",
+          "group": "recommended",
+          "reason": "Runs a payments platform of the same size and shape."
+        },
+        {
+          "name": "Harbor Mesh",
+          "domain": "harbormesh.example",
+          "group": "market",
+          "reason": "Hires engineering managers from payments companies."
+        },
+        {
+          "name": "Opal Loop",
+          "domain": "opalloop.example",
+          "group": "recommended",
+          "reason": "Builds card issuing infrastructure for banks."
+        },
+        {
+          "name": "Vesper Labs",
+          "domain": "vesperlabs.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a team they admire."
+        },
+        {
+          "name": "Dune Health",
+          "domain": "dunehealth.example",
+          "group": "recommended",
+          "reason": "Runs a payments platform of the same size and shape."
+        },
+        {
+          "name": "Keystone Mesh",
+          "domain": "keystonemesh.example",
+          "group": "market",
+          "reason": "Hires engineering managers from payments companies."
+        },
+        {
+          "name": "Cinder Loop",
+          "domain": "cinderloop.example",
+          "group": "recommended",
+          "reason": "Builds card issuing infrastructure for banks."
+        }
+      ],
+      "lessons": [
+        "Managers from banks leave within a year more often than managers from payments startups."
+      ],
+      "personas": [
+        {
+          "held": true,
+          "label": "Payments engineering managers",
+          "rationale": "Managers of platform teams at payments companies.",
+          "spec": {
+            "titles": ["Engineering Manager", "Senior Engineering Manager"],
+            "currentEmployers": ["Indigo Health", "Pinnacle Mesh"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 7,
+              "max": 16
+            },
+            "minTenureMonths": 18,
+            "educationLevel": "none"
+          },
+          "numbers": {
+            "found": 40,
+            "codePassed": 31,
+            "strong": 6,
+            "maybe": 9,
+            "no": 15,
+            "approved": 3,
+            "rejected": 4
+          }
+        }
+      ],
+      "hints": {
+        "titleVariants": [
+          "Head of Platform Engineering",
+          "Team Lead, Payments"
+        ],
+        "feederCompanies": ["Lumen Health"],
+        "usualMonthsInRole": 30
+      }
+    },
+    {
+      "id": "staff-data-engineer",
+      "title": "Staff Data Engineer",
+      "expectation": "Three or four personas. Companies known for streaming platforms group together; analytics vendors group together; a persona of principal-level titles may appear. Held persona stays untouched and is not named in keep or replaces.",
+      "brief": {
+        "antiPatterns": [
+          {
+            "id": "a1",
+            "sourceKey": "anti_pattern:1",
+            "text": "Short contracts"
+          }
+        ],
+        "company": {
+          "growth": [
+            {
+              "text": "Steady growth"
+            }
+          ],
+          "sellsTo": [
+            {
+              "text": "Enterprises"
+            }
+          ],
+          "stage": {
+            "fundingTotalUsd": 120000000,
+            "growthBasisPoints": 900,
+            "headcount": 300,
+            "latestRound": "series_c"
+          },
+          "stageAndFunding": [
+            {
+              "text": "Series C"
+            }
+          ],
+          "whatTheyDo": [
+            {
+              "text": "Observability for data pipelines"
+            }
+          ]
+        },
+        "locationRule": [
+          {
+            "sourceKey": "location_rule:1",
+            "text": "Remote within Europe"
+          }
+        ],
+        "mustHaves": [
+          {
+            "id": "m1",
+            "sourceKey": "must_have:1",
+            "text": "Has designed a data platform used by several teams"
+          }
+        ],
+        "namedCompanies": [],
+        "niceToHaves": [
+          {
+            "id": "n1",
+            "sourceKey": "nice_to_have:1",
+            "text": "Has mentored other engineers"
+          }
+        ],
+        "role": {
+          "companyId": "",
+          "id": "",
+          "title": "Staff Data Engineer"
+        },
+        "schemaVersion": 1,
+        "seniority": {
+          "band": {
+            "levelMin": "senior",
+            "levelMax": "lead",
+            "yearsMin": 8,
+            "yearsMax": 18
+          },
+          "texts": [
+            {
+              "sourceKey": "seniority:1",
+              "text": "Staff level"
+            }
+          ]
+        },
+        "targetBackgrounds": [
+          {
+            "sourceKey": "target_background:1",
+            "text": "Data platforms, streaming or analytics infrastructure"
+          }
+        ]
+      },
+      "limits": {
+        "personasMax": 8,
+        "sourceCompaniesMax": 10,
+        "companyPool": 40
+      },
+      "companies": [
+        {
+          "name": "Cinder Data",
+          "domain": "cinderdata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Juniper Flow",
+          "domain": "juniperflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        },
+        {
+          "name": "Quarry Vault",
+          "domain": "quarryvault.example",
+          "group": "mentioned",
+          "reason": "Named in the intake call as a strong data team."
+        },
+        {
+          "name": "Yarrow Ledger",
+          "domain": "yarrowledger.example",
+          "group": "member",
+          "reason": "Added by a Member after a conversation."
+        },
+        {
+          "name": "Flint Data",
+          "domain": "flintdata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Mosaic Flow",
+          "domain": "mosaicflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        },
+        {
+          "name": "Ember Vault",
+          "domain": "embervault.example",
+          "group": "mentioned",
+          "reason": "Named in the intake call as a strong data team."
+        },
+        {
+          "name": "Lantern Ledger",
+          "domain": "lanternledger.example",
+          "group": "member",
+          "reason": "Added by a Member after a conversation."
+        },
+        {
+          "name": "Sable Data",
+          "domain": "sabledata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Atlas Flow",
+          "domain": "atlasflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        },
+        {
+          "name": "Horizon Vault",
+          "domain": "horizonvault.example",
+          "group": "mentioned",
+          "reason": "Named in the intake call as a strong data team."
+        },
+        {
+          "name": "Orchid Ledger",
+          "domain": "orchidledger.example",
+          "group": "member",
+          "reason": "Added by a Member after a conversation."
+        },
+        {
+          "name": "Garnet Data",
+          "domain": "garnetdata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Nimbus Flow",
+          "domain": "nimbusflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        },
+        {
+          "name": "Umber Vault",
+          "domain": "umbervault.example",
+          "group": "mentioned",
+          "reason": "Named in the intake call as a strong data team."
+        },
+        {
+          "name": "Cobalt Ledger",
+          "domain": "cobaltledger.example",
+          "group": "member",
+          "reason": "Added by a Member after a conversation."
+        },
+        {
+          "name": "Jasper Data",
+          "domain": "jasperdata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Birch Flow",
+          "domain": "birchflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        },
+        {
+          "name": "Indigo Vault",
+          "domain": "indigovault.example",
+          "group": "mentioned",
+          "reason": "Named in the intake call as a strong data team."
+        },
+        {
+          "name": "Pinnacle Ledger",
+          "domain": "pinnacleledger.example",
+          "group": "member",
+          "reason": "Added by a Member after a conversation."
+        },
+        {
+          "name": "Willow Data",
+          "domain": "willowdata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Equinox Flow",
+          "domain": "equinoxflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        },
+        {
+          "name": "Lumen Vault",
+          "domain": "lumenvault.example",
+          "group": "mentioned",
+          "reason": "Named in the intake call as a strong data team."
+        },
+        {
+          "name": "Delta Ledger",
+          "domain": "deltaledger.example",
+          "group": "member",
+          "reason": "Added by a Member after a conversation."
+        },
+        {
+          "name": "Kestrel Data",
+          "domain": "kestreldata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Ripple Flow",
+          "domain": "rippleflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        },
+        {
+          "name": "Zephyr Vault",
+          "domain": "zephyrvault.example",
+          "group": "mentioned",
+          "reason": "Named in the intake call as a strong data team."
+        },
+        {
+          "name": "Glacier Ledger",
+          "domain": "glacierledger.example",
+          "group": "member",
+          "reason": "Added by a Member after a conversation."
+        },
+        {
+          "name": "Nova Data",
+          "domain": "novadata.example",
+          "group": "recommended",
+          "reason": "Runs a large streaming data platform."
+        },
+        {
+          "name": "Fathom Flow",
+          "domain": "fathomflow.example",
+          "group": "market",
+          "reason": "Hires staff data engineers from analytics companies."
+        }
+      ],
+      "lessons": [
+        "Candidates who built internal platforms were approved more often than those from consulting teams.",
+        "Remote candidates in other time zones were rejected."
+      ],
+      "personas": [
+        {
+          "held": true,
+          "label": "Staff data engineers",
+          "rationale": "A Member wrote this persona for the streaming companies they know best.",
+          "spec": {
+            "titles": ["Staff Data Engineer", "Principal Data Engineer"],
+            "currentEmployers": ["Cinder Data", "Flint Data", "Sable Data"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["Berlin", "Amsterdam"],
+            "experienceYears": {
+              "min": 9,
+              "max": 18
+            },
+            "minTenureMonths": 24,
+            "educationLevel": "none"
+          },
+          "numbers": {
+            "found": 22,
+            "codePassed": 19,
+            "strong": 7,
+            "maybe": 5,
+            "no": 6,
+            "approved": 4,
+            "rejected": 1
+          }
+        },
+        {
+          "held": false,
+          "label": "Analytics platform engineers",
+          "rationale": "Engineers at analytics vendors.",
+          "spec": {
+            "titles": ["Senior Data Engineer"],
+            "currentEmployers": ["Juniper Flow", "Mosaic Flow"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["Remote"],
+            "experienceYears": {
+              "min": 8,
+              "max": 14
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          },
+          "numbers": {
+            "found": 30,
+            "codePassed": 22,
+            "strong": 2,
+            "maybe": 6,
+            "no": 14,
+            "approved": 0,
+            "rejected": 6
+          }
+        }
+      ],
+      "hints": null
+    },
+    {
+      "id": "product-designer-b2b",
+      "title": "Senior Product Designer, B2B SaaS",
+      "expectation": "One or two personas: senior product designers at design-led B2B companies. A second persona may cover companies with design-systems titles. Companies with no clear design titles may be left uncovered and listed as such.",
+      "brief": {
+        "antiPatterns": [
+          {
+            "id": "a1",
+            "sourceKey": "anti_pattern:1",
+            "text": "Agency-only portfolios"
+          }
+        ],
+        "company": {
+          "growth": [
+            {
+              "text": "Growing"
+            }
+          ],
+          "sellsTo": [
+            {
+              "text": "Operations teams"
+            }
+          ],
+          "stage": {
+            "fundingTotalUsd": 15000000,
+            "growthBasisPoints": 1200,
+            "headcount": 60,
+            "latestRound": "series_a"
+          },
+          "stageAndFunding": [
+            {
+              "text": "Series A"
+            }
+          ],
+          "whatTheyDo": [
+            {
+              "text": "Workflow software for logistics"
+            }
+          ]
+        },
+        "locationRule": [
+          {
+            "sourceKey": "location_rule:1",
+            "text": "Manchester, hybrid"
+          }
+        ],
+        "mustHaves": [
+          {
+            "id": "m1",
+            "sourceKey": "must_have:1",
+            "text": "Has shipped complex workflows to enterprise users"
+          }
+        ],
+        "namedCompanies": [],
+        "niceToHaves": [
+          {
+            "id": "n1",
+            "sourceKey": "nice_to_have:1",
+            "text": "Has contributed to a design system"
+          }
+        ],
+        "role": {
+          "companyId": "",
+          "id": "",
+          "title": "Senior Product Designer, B2B SaaS"
+        },
+        "schemaVersion": 1,
+        "seniority": {
+          "band": {
+            "levelMin": "mid",
+            "levelMax": "senior",
+            "yearsMin": 5,
+            "yearsMax": 12
+          },
+          "texts": [
+            {
+              "sourceKey": "seniority:1",
+              "text": "Senior designer"
+            }
+          ]
+        },
+        "targetBackgrounds": [
+          {
+            "sourceKey": "target_background:1",
+            "text": "B2B SaaS product design"
+          }
+        ]
+      },
+      "limits": {
+        "personasMax": 5,
+        "sourceCompaniesMax": 10,
+        "companyPool": 40
+      },
+      "companies": [
+        {
+          "name": "Delta Grid",
+          "domain": "deltagrid.example",
+          "group": "recommended",
+          "reason": "Ships a design-led B2B product."
+        },
+        {
+          "name": "Kestrel Logic",
+          "domain": "kestrellogic.example",
+          "group": "market",
+          "reason": "Has a design team of about ten."
+        },
+        {
+          "name": "Ripple Scale",
+          "domain": "ripplescale.example",
+          "group": "mentioned",
+          "reason": "The client named this design system as a model."
+        },
+        {
+          "name": "Zephyr Systems",
+          "domain": "zephyrsystems.example",
+          "group": "recommended",
+          "reason": "Ships a design-led B2B product."
+        },
+        {
+          "name": "Glacier Grid",
+          "domain": "glaciergrid.example",
+          "group": "market",
+          "reason": "Has a design team of about ten."
+        },
+        {
+          "name": "Nova Logic",
+          "domain": "novalogic.example",
+          "group": "mentioned",
+          "reason": "The client named this design system as a model."
+        },
+        {
+          "name": "Fathom Scale",
+          "domain": "fathomscale.example",
+          "group": "recommended",
+          "reason": "Ships a design-led B2B product."
+        },
+        {
+          "name": "Meridian Systems",
+          "domain": "meridiansystems.example",
+          "group": "market",
+          "reason": "Has a design team of about ten."
+        },
+        {
+          "name": "Tidal Grid",
+          "domain": "tidalgrid.example",
+          "group": "mentioned",
+          "reason": "The client named this design system as a model."
+        },
+        {
+          "name": "Beacon Logic",
+          "domain": "beaconlogic.example",
+          "group": "recommended",
+          "reason": "Ships a design-led B2B product."
+        },
+        {
+          "name": "Ivory Scale",
+          "domain": "ivoryscale.example",
+          "group": "market",
+          "reason": "Has a design team of about ten."
+        },
+        {
+          "name": "Alder Systems",
+          "domain": "aldersystems.example",
+          "group": "mentioned",
+          "reason": "The client named this design system as a model."
+        },
+        {
+          "name": "Harbor Grid",
+          "domain": "harborgrid.example",
+          "group": "recommended",
+          "reason": "Ships a design-led B2B product."
+        },
+        {
+          "name": "Opal Logic",
+          "domain": "opallogic.example",
+          "group": "market",
+          "reason": "Has a design team of about ten."
+        },
+        {
+          "name": "Vesper Scale",
+          "domain": "vesperscale.example",
+          "group": "mentioned",
+          "reason": "The client named this design system as a model."
+        },
+        {
+          "name": "Dune Systems",
+          "domain": "dunesystems.example",
+          "group": "recommended",
+          "reason": "Ships a design-led B2B product."
+        }
+      ],
+      "lessons": [],
+      "personas": [],
+      "hints": {
+        "titleVariants": ["Product Designer", "UX Designer", "Design Lead"],
+        "feederCompanies": [],
+        "usualMonthsInRole": 36
+      }
+    },
+    {
+      "id": "head-of-customer-success-climate",
+      "title": "Head of Customer Success, Climate Software",
+      "expectation": "Two personas: heads and directors of customer success at climate software companies, and a separate one for vice-president titles at larger enterprise sellers. Carbon accounting sellers and utility software sellers may group apart. Lessons about tenure are reflected in the minimum tenure.",
+      "brief": {
+        "antiPatterns": [
+          {
+            "id": "a1",
+            "sourceKey": "anti_pattern:1",
+            "text": "Pure support roles"
+          }
+        ],
+        "company": {
+          "growth": [
+            {
+              "text": "Expanding into two new markets"
+            }
+          ],
+          "sellsTo": [
+            {
+              "text": "Utilities and large enterprises"
+            }
+          ],
+          "stage": {
+            "fundingTotalUsd": 38000000,
+            "growthBasisPoints": 1500,
+            "headcount": 90,
+            "latestRound": "series_b"
+          },
+          "stageAndFunding": [
+            {
+              "text": "Series B"
+            }
+          ],
+          "whatTheyDo": [
+            {
+              "text": "Software for tracking emissions"
+            }
+          ]
+        },
+        "locationRule": [
+          {
+            "sourceKey": "location_rule:1",
+            "text": "Remote within the UK"
+          }
+        ],
+        "mustHaves": [
+          {
+            "id": "m1",
+            "sourceKey": "must_have:1",
+            "text": "Has built and led a customer success team"
+          },
+          {
+            "id": "m2",
+            "sourceKey": "must_have:2",
+            "text": "Has owned renewal revenue"
+          }
+        ],
+        "namedCompanies": [],
+        "niceToHaves": [
+          {
+            "id": "n1",
+            "sourceKey": "nice_to_have:1",
+            "text": "Has sold into utilities"
+          }
+        ],
+        "role": {
+          "companyId": "",
+          "id": "",
+          "title": "Head of Customer Success, Climate Software"
+        },
+        "schemaVersion": 1,
+        "seniority": {
+          "band": {
+            "levelMin": "lead",
+            "levelMax": "director",
+            "yearsMin": 9,
+            "yearsMax": 20
+          },
+          "texts": [
+            {
+              "sourceKey": "seniority:1",
+              "text": "Director level"
+            }
+          ]
+        },
+        "targetBackgrounds": [
+          {
+            "sourceKey": "target_background:1",
+            "text": "Climate, energy or sustainability software"
+          }
+        ]
+      },
+      "limits": {
+        "personasMax": 6,
+        "sourceCompaniesMax": 8,
+        "companyPool": 40
+      },
+      "companies": [
+        {
+          "name": "Ember Forge",
+          "domain": "emberforge.example",
+          "group": "recommended",
+          "reason": "Sells climate software to utilities."
+        },
+        {
+          "name": "Lantern Signal",
+          "domain": "lanternsignal.example",
+          "group": "market",
+          "reason": "Has a customer success organisation of about twenty."
+        },
+        {
+          "name": "Sable Cloud",
+          "domain": "sablecloud.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a company they would hire from."
+        },
+        {
+          "name": "Atlas Bank",
+          "domain": "atlasbank.example",
+          "group": "recommended",
+          "reason": "Sells carbon accounting to large enterprises."
+        },
+        {
+          "name": "Horizon Forge",
+          "domain": "horizonforge.example",
+          "group": "recommended",
+          "reason": "Sells climate software to utilities."
+        },
+        {
+          "name": "Orchid Signal",
+          "domain": "orchidsignal.example",
+          "group": "market",
+          "reason": "Has a customer success organisation of about twenty."
+        },
+        {
+          "name": "Garnet Cloud",
+          "domain": "garnetcloud.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a company they would hire from."
+        },
+        {
+          "name": "Nimbus Bank",
+          "domain": "nimbusbank.example",
+          "group": "recommended",
+          "reason": "Sells carbon accounting to large enterprises."
+        },
+        {
+          "name": "Umber Forge",
+          "domain": "umberforge.example",
+          "group": "recommended",
+          "reason": "Sells climate software to utilities."
+        },
+        {
+          "name": "Cobalt Signal",
+          "domain": "cobaltsignal.example",
+          "group": "market",
+          "reason": "Has a customer success organisation of about twenty."
+        },
+        {
+          "name": "Jasper Cloud",
+          "domain": "jaspercloud.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a company they would hire from."
+        },
+        {
+          "name": "Birch Bank",
+          "domain": "birchbank.example",
+          "group": "recommended",
+          "reason": "Sells carbon accounting to large enterprises."
+        },
+        {
+          "name": "Indigo Forge",
+          "domain": "indigoforge.example",
+          "group": "recommended",
+          "reason": "Sells climate software to utilities."
+        },
+        {
+          "name": "Pinnacle Signal",
+          "domain": "pinnaclesignal.example",
+          "group": "market",
+          "reason": "Has a customer success organisation of about twenty."
+        },
+        {
+          "name": "Willow Cloud",
+          "domain": "willowcloud.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a company they would hire from."
+        },
+        {
+          "name": "Equinox Bank",
+          "domain": "equinoxbank.example",
+          "group": "recommended",
+          "reason": "Sells carbon accounting to large enterprises."
+        },
+        {
+          "name": "Lumen Forge",
+          "domain": "lumenforge.example",
+          "group": "recommended",
+          "reason": "Sells climate software to utilities."
+        },
+        {
+          "name": "Delta Signal",
+          "domain": "deltasignal.example",
+          "group": "market",
+          "reason": "Has a customer success organisation of about twenty."
+        },
+        {
+          "name": "Kestrel Cloud",
+          "domain": "kestrelcloud.example",
+          "group": "mentioned",
+          "reason": "Named by the client as a company they would hire from."
+        },
+        {
+          "name": "Ripple Bank",
+          "domain": "ripplebank.example",
+          "group": "recommended",
+          "reason": "Sells carbon accounting to large enterprises."
+        }
+      ],
+      "lessons": [
+        "People with under two years in their last role were rejected for stability.",
+        "Leaders from enterprise sellers were approved more often."
+      ],
+      "personas": [
+        {
+          "held": false,
+          "label": "Customer success directors",
+          "rationale": "Directors of customer success at climate companies.",
+          "spec": {
+            "titles": ["Director of Customer Success"],
+            "currentEmployers": ["Ember Forge", "Atlas Bank", "Nimbus Bank"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["Remote"],
+            "experienceYears": {
+              "min": 9,
+              "max": 20
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          },
+          "numbers": {
+            "found": 18,
+            "codePassed": 12,
+            "strong": 2,
+            "maybe": 3,
+            "no": 8,
+            "approved": 1,
+            "rejected": 5
+          }
+        }
+      ],
+      "hints": null
+    },
+    {
+      "id": "security-engineer-fintech",
+      "title": "Senior Security Engineer, Fintech",
+      "expectation": "Three to five personas by kind of security work as shown in titles: application security, infrastructure security, detection and response. Companies are grouped where the same titles appear. A held persona is not touched. Every company is either covered or listed as uncovered.",
+      "brief": {
+        "antiPatterns": [
+          {
+            "id": "a1",
+            "sourceKey": "anti_pattern:1",
+            "text": "Compliance-only roles"
+          }
+        ],
+        "company": {
+          "growth": [
+            {
+              "text": "Scaling quickly"
+            }
+          ],
+          "sellsTo": [
+            {
+              "text": "Consumers and small businesses"
+            }
+          ],
+          "stage": {
+            "fundingTotalUsd": 260000000,
+            "growthBasisPoints": 700,
+            "headcount": 450,
+            "latestRound": "series_d"
+          },
+          "stageAndFunding": [
+            {
+              "text": "Series D"
+            }
+          ],
+          "whatTheyDo": [
+            {
+              "text": "Digital banking for small businesses"
+            }
+          ]
+        },
+        "locationRule": [
+          {
+            "sourceKey": "location_rule:1",
+            "text": "Dublin or London"
+          }
+        ],
+        "mustHaves": [
+          {
+            "id": "m1",
+            "sourceKey": "must_have:1",
+            "text": "Has run security reviews for a regulated product"
+          }
+        ],
+        "namedCompanies": [
+          {
+            "sourceKey": "named_company:1",
+            "text": "Tidal Works"
+          }
+        ],
+        "niceToHaves": [
+          {
+            "id": "n1",
+            "sourceKey": "nice_to_have:1",
+            "text": "Has led an incident response"
+          }
+        ],
+        "role": {
+          "companyId": "",
+          "id": "",
+          "title": "Senior Security Engineer, Fintech"
+        },
+        "schemaVersion": 1,
+        "seniority": {
+          "band": {
+            "levelMin": "mid",
+            "levelMax": "senior",
+            "yearsMin": 4,
+            "yearsMax": 12
+          },
+          "texts": [
+            {
+              "sourceKey": "seniority:1",
+              "text": "Senior engineer"
+            }
+          ]
+        },
+        "targetBackgrounds": [
+          {
+            "sourceKey": "target_background:1",
+            "text": "Security engineering in fintech, banking or payments"
+          }
+        ]
+      },
+      "limits": {
+        "personasMax": 10,
+        "sourceCompaniesMax": 12,
+        "companyPool": 40
+      },
+      "companies": [
+        {
+          "name": "Fathom Rail",
+          "domain": "fathomrail.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Meridian Pay",
+          "domain": "meridianpay.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Tidal Works",
+          "domain": "tidalworks.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Beacon Stack",
+          "domain": "beaconstack.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Ivory Rail",
+          "domain": "ivoryrail.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        },
+        {
+          "name": "Alder Pay",
+          "domain": "alderpay.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Harbor Works",
+          "domain": "harborworks.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Opal Stack",
+          "domain": "opalstack.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Vesper Rail",
+          "domain": "vesperrail.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Dune Pay",
+          "domain": "dunepay.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        },
+        {
+          "name": "Keystone Works",
+          "domain": "keystoneworks.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Cinder Stack",
+          "domain": "cinderstack.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Juniper Rail",
+          "domain": "juniperrail.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Quarry Pay",
+          "domain": "quarrypay.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Yarrow Works",
+          "domain": "yarrowworks.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        },
+        {
+          "name": "Flint Stack",
+          "domain": "flintstack.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Mosaic Rail",
+          "domain": "mosaicrail.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Ember Pay",
+          "domain": "emberpay.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Lantern Works",
+          "domain": "lanternworks.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Sable Stack",
+          "domain": "sablestack.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        },
+        {
+          "name": "Atlas Rail",
+          "domain": "atlasrail.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Horizon Pay",
+          "domain": "horizonpay.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Orchid Works",
+          "domain": "orchidworks.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Garnet Stack",
+          "domain": "garnetstack.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Nimbus Rail",
+          "domain": "nimbusrail.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        },
+        {
+          "name": "Umber Pay",
+          "domain": "umberpay.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Cobalt Works",
+          "domain": "cobaltworks.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Jasper Stack",
+          "domain": "jasperstack.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Birch Rail",
+          "domain": "birchrail.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Indigo Pay",
+          "domain": "indigopay.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        },
+        {
+          "name": "Pinnacle Works",
+          "domain": "pinnacleworks.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Willow Stack",
+          "domain": "willowstack.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Equinox Rail",
+          "domain": "equinoxrail.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Lumen Pay",
+          "domain": "lumenpay.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Delta Works",
+          "domain": "deltaworks.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        },
+        {
+          "name": "Kestrel Stack",
+          "domain": "kestrelstack.example",
+          "group": "recommended",
+          "reason": "Runs a security engineering team of about fifteen."
+        },
+        {
+          "name": "Ripple Rail",
+          "domain": "ripplerail.example",
+          "group": "market",
+          "reason": "Hires security engineers from payments and banking."
+        },
+        {
+          "name": "Zephyr Pay",
+          "domain": "zephyrpay.example",
+          "group": "mentioned",
+          "reason": "The client named this security team as a model."
+        },
+        {
+          "name": "Glacier Works",
+          "domain": "glacierworks.example",
+          "group": "member",
+          "reason": "Added by a Member who knows the team."
+        },
+        {
+          "name": "Nova Stack",
+          "domain": "novastack.example",
+          "group": "recommended",
+          "reason": "Operates regulated infrastructure."
+        }
+      ],
+      "lessons": [
+        "Candidates with only audit experience in their titles were rejected."
+      ],
+      "personas": [
+        {
+          "held": true,
+          "label": "Application security engineers",
+          "rationale": "A Member kept this one for the teams they placed people with before.",
+          "spec": {
+            "titles": [
+              "Application Security Engineer",
+              "Senior Application Security Engineer"
+            ],
+            "currentEmployers": ["Fathom Rail", "Beacon Stack"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["Dublin"],
+            "experienceYears": {
+              "min": 4,
+              "max": 12
+            },
+            "minTenureMonths": 18,
+            "educationLevel": "none"
+          },
+          "numbers": {
+            "found": 26,
+            "codePassed": 20,
+            "strong": 5,
+            "maybe": 8,
+            "no": 7,
+            "approved": 2,
+            "rejected": 2
+          }
+        },
+        {
+          "held": false,
+          "label": "Cloud security engineers",
+          "rationale": "Engineers who secure cloud infrastructure at fintechs.",
+          "spec": {
+            "titles": ["Cloud Security Engineer"],
+            "currentEmployers": ["Meridian Pay", "Ivory Rail", "Harbor Works"],
+            "employment": "current",
+            "pastEmployers": [],
+            "locations": ["London"],
+            "experienceYears": {
+              "min": 4,
+              "max": 10
+            },
+            "minTenureMonths": 12,
+            "educationLevel": "none"
+          },
+          "numbers": {
+            "found": 31,
+            "codePassed": 24,
+            "strong": 3,
+            "maybe": 10,
+            "no": 11,
+            "approved": 1,
+            "rejected": 5
+          }
+        }
+      ],
+      "hints": {
+        "titleVariants": [
+          "Security Engineer",
+          "Detection Engineer",
+          "Product Security Engineer"
+        ],
+        "feederCompanies": ["Juniper Rail", "Quarry Pay"],
+        "usualMonthsInRole": 26
+      }
+    }
+  ]
+}

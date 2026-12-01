@@ -633,6 +633,31 @@ export type AutonomousSourcingJudgeReplayRequestedEnvelope = z.infer<
   typeof autonomousSourcingJudgeReplayRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingFitJudgeReplayRequestedEventName =
+  "provena/autonomous-sourcing-fit-judge-replay.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_fit_judge_replay` is the producer for this event, when an
+ * operator asks for a replay of the fit judge that is not a dry run. `recordId` is the
+ * `app.autonomous_sourcing_judge_replays.id`. Like the batch judge's replay, the envelope names
+ * neither a Company nor a Role: the Role, the decisions, the brief and the prompt stay off it and
+ * are reloaded from the pinned replay in the claim.
+ */
+export const autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type AutonomousSourcingFitJudgeReplayRequestedEnvelope = z.infer<
+  typeof autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema
+>;
+
 export const autonomousSourcingLearningsUpdateRequestedEventName =
   "provena/autonomous-sourcing-learnings.update.requested.v1" as const;
 
@@ -657,6 +682,79 @@ export const autonomousSourcingLearningsUpdateRequestedEnvelopeSchema =
 
 export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
   typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingPersonaAdvanceRequestedEventName =
+  "provena/autonomous-sourcing-persona-advance.requested.v1" as const;
+
+/**
+ * `private.resume_autonomous_sourcing_v2` and `private.request_autonomous_sourcing_extra_round` are
+ * the producers for this event, for an enabled Role in the role_personas persona mode whose Member
+ * lifted a pause or asked for one more round, so the next round does not wait for the five-minute
+ * sweep. `recordId` is the Role id. Nothing else travels: the visit reads every rule from
+ * PostgreSQL.
+ */
+export const autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingPersonaAdvanceRequestedEnvelope = z.infer<
+  typeof autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingPersonaCycleRequestedEventName =
+  "provena/autonomous-sourcing-persona-cycle.requested.v1" as const;
+
+/**
+ * `private.open_autonomous_sourcing_persona_cycle` is the producer for this event, for a round of a
+ * Role in the role_personas persona mode. `recordId` is the `app.autonomous_sourcing_cycles.id`; the
+ * brief, the policy, the lessons version, every persona and every company stay off this envelope and
+ * are reloaded from the pinned cycle row in each claim.
+ */
+export const autonomousSourcingPersonaCycleRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingPersonaCycleRequestedEnvelope = z.infer<
+  typeof autonomousSourcingPersonaCycleRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingRolePersonasWriteRequestedEventName =
+  "provena/autonomous-sourcing-role-personas.write.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_persona_writing` is the producer for this event, for a
+ * round that needs its Role's personas written. `recordId` is the
+ * `app.autonomous_sourcing_persona_runs.id`; the brief, the companies, the lessons and the
+ * personas stay off this envelope and are reloaded from the pinned run in the claim.
+ */
+export const autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingRolePersonasWriteRequestedEnvelope = z.infer<
+  typeof autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema
 >;
 
 export const marketHeadcountBackfillRequestedEventName =
@@ -816,6 +914,21 @@ export const calcomConnectionSetupRequestedEnvelopeSchema =
 export type CalcomConnectionSetupRequestedEnvelope = z.infer<
   typeof calcomConnectionSetupRequestedEnvelopeSchema
 >;
+
+export const landingSearchNotifyRequestedEventName =
+  "provena/landing-search.notify.requested.v1" as const;
+
+/** The intake door enqueues only the request row id. Contact details stay in PostgreSQL. */
+export const landingSearchNotifyRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
 
 export const calcomBookingAlertRequestedEventName =
   "provena/calcom.booking.alert.requested.v1" as const;
@@ -1005,6 +1118,11 @@ const outboxEventRegistrySource = {
     schema: autonomousSourcingCycleRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [autonomousSourcingFitJudgeReplayRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [autonomousSourcingJudgeReplayRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingJudgeReplayRequestedEnvelopeSchema,
@@ -1015,6 +1133,21 @@ const outboxEventRegistrySource = {
     schema: autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [autonomousSourcingPersonaAdvanceRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingPersonaCycleRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingPersonaCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingRolePersonasWriteRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [autonomousSourcingTargetCompanyConfirmRequestedEventName]: Object.freeze({
     lane: "interactive",
     schema: autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
@@ -1023,6 +1156,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingTargetListBuildRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [landingSearchNotifyRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: landingSearchNotifyRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/calcom.booking.alert.requested.v1": Object.freeze({
