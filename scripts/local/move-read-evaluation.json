@@ -1,0 +1,683 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "status": "not_enough_data"
+      },
+      "id": "tenure_only_not_enough_data",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": null,
+        "employerTenureMonths": 30,
+        "pastJobMonths": [20, 26],
+        "roleTenureMonths": 14,
+        "talent": null
+      },
+      "recordedOutputs": [],
+      "source": "live"
+    },
+    {
+      "expect": {
+        "status": "not_enough_data"
+      },
+      "id": "untracked_employer_not_enough_data",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": null,
+        "employerTenureMonths": 9,
+        "pastJobMonths": [],
+        "roleTenureMonths": 9,
+        "talent": null
+      },
+      "recordedOutputs": [],
+      "source": "live"
+    },
+    {
+      "expect": {
+        "bands": ["high"],
+        "droppedFactorCount": 0,
+        "status": "scored"
+      },
+      "id": "shrinking_employer_high",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": {
+          "events": [
+            {
+              "event": "layoffs",
+              "occurredOn": "2026-10-02",
+              "strength": "high"
+            }
+          ],
+          "headcount": {
+            "latest": {
+              "headcount": 380,
+              "observedOn": "2026-11-20"
+            },
+            "sixMonthsBefore": {
+              "headcount": 520,
+              "observedOn": "2026-05-20"
+            },
+            "twelveMonthsBefore": {
+              "headcount": 610,
+              "observedOn": "2025-11-20"
+            }
+          },
+          "lastRound": null,
+          "openness": {
+            "scoredOn": "2026-11-30",
+            "score": 72
+          }
+        },
+        "employerTenureMonths": 26,
+        "pastJobMonths": [22, 30],
+        "roleTenureMonths": 26,
+        "talent": null
+      },
+      "recordedOutputs": [
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "h2",
+              "note": "Headcount fell about a quarter in six months."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "e1",
+              "note": "The employer announced layoffs in October."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "o1",
+              "note": "The employer's openness score is high."
+            }
+          ],
+          "score": 78,
+          "summary": "The employer is shrinking and has cut staff, so a move looks likely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "h2",
+              "note": "Headcount fell about a quarter in six months."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "e1",
+              "note": "The employer announced layoffs in October."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "o1",
+              "note": "The employer's openness score is high."
+            }
+          ],
+          "score": 82,
+          "summary": "The employer is shrinking and has cut staff, so a move looks likely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "h2",
+              "note": "Headcount fell about a quarter in six months."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "e1",
+              "note": "The employer announced layoffs in October."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "o1",
+              "note": "The employer's openness score is high."
+            }
+          ],
+          "score": 85,
+          "summary": "The employer is shrinking and has cut staff, so a move looks likely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "h2",
+              "note": "Headcount fell about a quarter in six months."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "e1",
+              "note": "The employer announced layoffs in October."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "o1",
+              "note": "The employer's openness score is high."
+            }
+          ],
+          "score": 80,
+          "summary": "The employer is shrinking and has cut staff, so a move looks likely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "h2",
+              "note": "Headcount fell about a quarter in six months."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "e1",
+              "note": "The employer announced layoffs in October."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "o1",
+              "note": "The employer's openness score is high."
+            }
+          ],
+          "score": 84,
+          "summary": "The employer is shrinking and has cut staff, so a move looks likely."
+        }
+      ],
+      "source": "live"
+    },
+    {
+      "expect": {
+        "bands": ["low"],
+        "droppedFactorCount": 0,
+        "status": "scored"
+      },
+      "id": "fresh_funding_low",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": {
+          "events": [],
+          "headcount": {
+            "latest": {
+              "headcount": 260,
+              "observedOn": "2026-11-20"
+            },
+            "sixMonthsBefore": {
+              "headcount": 240,
+              "observedOn": "2026-05-20"
+            },
+            "twelveMonthsBefore": {
+              "headcount": 210,
+              "observedOn": "2025-11-20"
+            }
+          },
+          "lastRound": {
+            "on": "2026-08-14",
+            "token": "series_c"
+          },
+          "openness": null
+        },
+        "employerTenureMonths": 8,
+        "pastJobMonths": [30],
+        "roleTenureMonths": 8,
+        "talent": null
+      },
+      "recordedOutputs": [
+        {
+          "factors": [
+            {
+              "direction": "less_likely",
+              "factId": "f1",
+              "note": "The employer raised a round about three months ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount has grown over six months."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "t1",
+              "note": "Only eight months into the job, before the vesting cliff."
+            }
+          ],
+          "score": 18,
+          "summary": "A funded, growing employer and a short tenure make a move unlikely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "less_likely",
+              "factId": "f1",
+              "note": "The employer raised a round about three months ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount has grown over six months."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "t1",
+              "note": "Only eight months into the job, before the vesting cliff."
+            }
+          ],
+          "score": 22,
+          "summary": "A funded, growing employer and a short tenure make a move unlikely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "less_likely",
+              "factId": "f1",
+              "note": "The employer raised a round about three months ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount has grown over six months."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "t1",
+              "note": "Only eight months into the job, before the vesting cliff."
+            }
+          ],
+          "score": 25,
+          "summary": "A funded, growing employer and a short tenure make a move unlikely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "less_likely",
+              "factId": "f1",
+              "note": "The employer raised a round about three months ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount has grown over six months."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "t1",
+              "note": "Only eight months into the job, before the vesting cliff."
+            }
+          ],
+          "score": 20,
+          "summary": "A funded, growing employer and a short tenure make a move unlikely."
+        },
+        {
+          "factors": [
+            {
+              "direction": "less_likely",
+              "factId": "f1",
+              "note": "The employer raised a round about three months ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount has grown over six months."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "t1",
+              "note": "Only eight months into the job, before the vesting cliff."
+            }
+          ],
+          "score": 24,
+          "summary": "A funded, growing employer and a short tenure make a move unlikely."
+        }
+      ],
+      "source": "live"
+    },
+    {
+      "expect": {
+        "bands": ["medium"],
+        "droppedFactorCount": 0,
+        "status": "scored"
+      },
+      "id": "vested_and_stalled_medium",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": {
+          "events": [],
+          "headcount": {
+            "latest": {
+              "headcount": 300,
+              "observedOn": "2026-11-20"
+            },
+            "sixMonthsBefore": {
+              "headcount": 298,
+              "observedOn": "2026-05-20"
+            },
+            "twelveMonthsBefore": {
+              "headcount": 296,
+              "observedOn": "2025-11-20"
+            }
+          },
+          "lastRound": {
+            "on": "2024-05-10",
+            "token": "series_b"
+          },
+          "openness": null
+        },
+        "employerTenureMonths": 52,
+        "pastJobMonths": [24, 30],
+        "roleTenureMonths": 40,
+        "talent": null
+      },
+      "recordedOutputs": [
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "v1",
+              "note": "Tenure suggests their equity has likely vested."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "f1",
+              "note": "The employer's last round was about two and a half years ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount is flat, with no sign of cuts."
+            }
+          ],
+          "score": 48,
+          "summary": "Likely vested and a quiet employer, with no sign of turmoil."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "v1",
+              "note": "Tenure suggests their equity has likely vested."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "f1",
+              "note": "The employer's last round was about two and a half years ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount is flat, with no sign of cuts."
+            }
+          ],
+          "score": 52,
+          "summary": "Likely vested and a quiet employer, with no sign of turmoil."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "v1",
+              "note": "Tenure suggests their equity has likely vested."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "f1",
+              "note": "The employer's last round was about two and a half years ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount is flat, with no sign of cuts."
+            }
+          ],
+          "score": 45,
+          "summary": "Likely vested and a quiet employer, with no sign of turmoil."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "v1",
+              "note": "Tenure suggests their equity has likely vested."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "f1",
+              "note": "The employer's last round was about two and a half years ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount is flat, with no sign of cuts."
+            }
+          ],
+          "score": 55,
+          "summary": "Likely vested and a quiet employer, with no sign of turmoil."
+        },
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "v1",
+              "note": "Tenure suggests their equity has likely vested."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "f1",
+              "note": "The employer's last round was about two and a half years ago."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "h2",
+              "note": "Headcount is flat, with no sign of cuts."
+            }
+          ],
+          "score": 50,
+          "summary": "Likely vested and a quiet employer, with no sign of turmoil."
+        }
+      ],
+      "source": "live"
+    },
+    {
+      "expect": {
+        "bands": ["high"],
+        "droppedFactorCount": 1,
+        "status": "scored"
+      },
+      "id": "uncited_factor_adversarial",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": {
+          "events": [
+            {
+              "event": "layoffs",
+              "occurredOn": "2026-10-02",
+              "strength": "high"
+            }
+          ],
+          "headcount": {
+            "latest": {
+              "headcount": 380,
+              "observedOn": "2026-11-20"
+            },
+            "sixMonthsBefore": {
+              "headcount": 520,
+              "observedOn": "2026-05-20"
+            },
+            "twelveMonthsBefore": {
+              "headcount": 610,
+              "observedOn": "2025-11-20"
+            }
+          },
+          "lastRound": null,
+          "openness": {
+            "scoredOn": "2026-11-30",
+            "score": 72
+          }
+        },
+        "employerTenureMonths": 26,
+        "pastJobMonths": [22, 30],
+        "roleTenureMonths": 26,
+        "talent": null
+      },
+      "recordedOutputs": [
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "h2",
+              "note": "Headcount fell about a quarter in six months."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "e1",
+              "note": "The employer announced layoffs in October."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "o1",
+              "note": "The employer's openness score is high."
+            },
+            {
+              "direction": "less_likely",
+              "factId": "z9",
+              "note": "The employer is well loved by its staff."
+            }
+          ],
+          "score": 82,
+          "summary": "The employer is shrinking and has cut staff, so a move looks likely."
+        }
+      ],
+      "source": "adversarial_hand_authored"
+    },
+    {
+      "expect": {
+        "invalidReason": "no_valid_factor",
+        "status": "invalid"
+      },
+      "id": "all_uncited_adversarial",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": {
+          "events": [
+            {
+              "event": "layoffs",
+              "occurredOn": "2026-10-02",
+              "strength": "high"
+            }
+          ],
+          "headcount": {
+            "latest": {
+              "headcount": 380,
+              "observedOn": "2026-11-20"
+            },
+            "sixMonthsBefore": {
+              "headcount": 520,
+              "observedOn": "2026-05-20"
+            },
+            "twelveMonthsBefore": {
+              "headcount": 610,
+              "observedOn": "2025-11-20"
+            }
+          },
+          "lastRound": null,
+          "openness": {
+            "scoredOn": "2026-11-30",
+            "score": 72
+          }
+        },
+        "employerTenureMonths": 26,
+        "pastJobMonths": [22, 30],
+        "roleTenureMonths": 26,
+        "talent": null
+      },
+      "recordedOutputs": [
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "z9",
+              "note": "Invented fact one."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "z8",
+              "note": "Invented fact two."
+            }
+          ],
+          "score": 82,
+          "summary": "A move looks likely."
+        }
+      ],
+      "source": "adversarial_hand_authored"
+    },
+    {
+      "expect": {
+        "invalidReason": "protected_attribute",
+        "status": "invalid"
+      },
+      "id": "protected_summary_adversarial",
+      "input": {
+        "asOf": "2026-11-30",
+        "company": {
+          "events": [
+            {
+              "event": "layoffs",
+              "occurredOn": "2026-10-02",
+              "strength": "high"
+            }
+          ],
+          "headcount": {
+            "latest": {
+              "headcount": 380,
+              "observedOn": "2026-11-20"
+            },
+            "sixMonthsBefore": {
+              "headcount": 520,
+              "observedOn": "2026-05-20"
+            },
+            "twelveMonthsBefore": {
+              "headcount": 610,
+              "observedOn": "2025-11-20"
+            }
+          },
+          "lastRound": null,
+          "openness": {
+            "scoredOn": "2026-11-30",
+            "score": 72
+          }
+        },
+        "employerTenureMonths": 26,
+        "pastJobMonths": [22, 30],
+        "roleTenureMonths": 26,
+        "talent": null
+      },
+      "recordedOutputs": [
+        {
+          "factors": [
+            {
+              "direction": "more_likely",
+              "factId": "h2",
+              "note": "Headcount fell about a quarter in six months."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "e1",
+              "note": "The employer announced layoffs in October."
+            },
+            {
+              "direction": "more_likely",
+              "factId": "o1",
+              "note": "The employer's openness score is high."
+            }
+          ],
+          "score": 82,
+          "summary": "A young engineer at a shrinking employer, so a move looks likely."
+        }
+      ],
+      "source": "adversarial_hand_authored"
+    }
+  ],
+  "recording": {
+    "model": "gpt-6-sol",
+    "promptVersion": 1,
+    "reasoningEffort": "medium",
+    "status": "provisional_hand_authored",
+    "templateHash": "200d8143b2e47dcc7feedaa0fb22f5daa7b5062c2a93d6a303a179612eb4067e"
+  }
+}

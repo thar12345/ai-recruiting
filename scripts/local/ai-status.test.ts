@@ -217,7 +217,7 @@ test("Context item extraction readiness pins the reviewed prompt, its job and it
     ),
     [
       "context_item_extraction",
-      "ac000000-0000-4000-8000-000000000001",
+      "2a744c6e-bd25-41c8-a291-a6da75e00e11",
       "gpt-5.6-luna",
     ],
   );

@@ -33,6 +33,7 @@ const webServerConfigKeys = [
   "triageClassifierEnabled",
   "triageInboxEnabled",
   "triageReplySendEnabled",
+  "autonomousSourcingRolePersonasEnabled",
   "workflowsInternalBaseUrl",
   "workflowsOrigin",
 ].sort();
@@ -59,6 +60,7 @@ describe("web server environment", () => {
       triageClassifierEnabled: false,
       triageInboxEnabled: false,
       triageReplySendEnabled: false,
+      autonomousSourcingRolePersonasEnabled: false,
       workflowsInternalBaseUrl: "https://workflows-staging.provena.example",
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
@@ -130,6 +132,10 @@ describe("web server environment", () => {
     ["TRIAGE_INBOX_ENABLED", "triageInboxEnabled"],
     ["TRIAGE_CLASSIFIER_ENABLED", "triageClassifierEnabled"],
     ["TRIAGE_REPLY_SEND_ENABLED", "triageReplySendEnabled"],
+    [
+      "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+      "autonomousSourcingRolePersonasEnabled",
+    ],
   ] as const)("opens %s only for the exact value 1", (name, field) => {
     expect(parseWebServerEnv({ ...hostedWebEnv, [name]: "1" })[field]).toBe(
       true,
@@ -233,6 +239,7 @@ describe("web server environment", () => {
       "TRIAGE_INBOX_ENABLED",
       "TRIAGE_CLASSIFIER_ENABLED",
       "TRIAGE_REPLY_SEND_ENABLED",
+      "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
     ].flatMap((name) =>
       ["0", "true", "TRUE", " 1", "1 "].map((value) => [name, value] as const),
     ),

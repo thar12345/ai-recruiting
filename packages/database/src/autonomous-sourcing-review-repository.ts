@@ -23,6 +23,7 @@ import {
 import {
   autonomousSourcingReviewDwellMaxMs,
   autonomousSourcingReviewReasonCodes,
+  autonomousSourcingReviewUndoKinds,
   autonomousSourcingSeniorityFits,
   autonomousSourcingTargetSourceGroups,
   roleBrainSeniorityLevels,
@@ -31,6 +32,7 @@ import {
 
 import { readSeniorityBand } from "./autonomous-sourcing-judgement-repository.ts";
 import {
+  isRecord,
   normalizeUuidInput,
   readBoolean,
   readDate,
@@ -373,6 +375,21 @@ function readPicks(
   return Object.freeze(picks);
 }
 
+/**
+ * A decision of the one-click review that takes another back. The read lists the newest decisions of
+ * any kind, and the Beta screen shows answers only: an undo has no card of its own here, and the
+ * result it took back is either waiting or decided again.
+ */
+function isUndoEntry(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.decision === "string" &&
+    (autonomousSourcingReviewUndoKinds as readonly string[]).includes(
+      value.decision,
+    )
+  );
+}
+
 function readDecided(value: unknown): AutonomousSourcingReviewDecided {
   const record = readRecord(value, decidedKeys);
   const decision = readMember(record.decision, decisions);
@@ -423,7 +440,9 @@ function readQueue(
   ) {
     fail();
   }
-  const decided = row.decidedJson.map(readDecided);
+  const decided = row.decidedJson
+    .filter((entry) => !isUndoEntry(entry))
+    .map(readDecided);
   if (
     new Set(decided.map((entry) => entry.decisionId)).size !== decided.length ||
     new Set(decided.map((entry) => entry.resultId)).size !== decided.length

@@ -40,6 +40,7 @@ const workflowsConfigKeys = [
   "slackCoreMemberUserIds",
   "triageClassifierEnabled",
   "triageReplySendEnabled",
+  "autonomousSourcingRolePersonasEnabled",
   "workerDatabaseUrl",
   "workflowsOrigin",
 ].sort();
@@ -72,6 +73,7 @@ describe("workflows environment", () => {
       slackCoreMemberUserIds: [],
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
+      autonomousSourcingRolePersonasEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
@@ -219,6 +221,33 @@ describe("workflows environment", () => {
         TRIAGE_REPLY_SEND_ENABLED: "true",
       }),
     ).toThrow(/TRIAGE_REPLY_SEND_ENABLED/u);
+  });
+
+  it("defaults the Role personas gate off and accepts only literal one", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv)
+        .autonomousSourcingRolePersonasEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "",
+      }).autonomousSourcingRolePersonasEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "1",
+    });
+    expect(enabled.autonomousSourcingRolePersonasEnabled).toBe(true);
+    expect(enabled.triageClassifierEnabled).toBe(false);
+    for (const value of ["0", "true", "TRUE", " 1", "1 "]) {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: value,
+        }),
+      ).toThrow(/AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED/u);
+    }
   });
 
   it("defaults the Slack client-approval gate off and accepts only literal one with the token", () => {

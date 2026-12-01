@@ -18,6 +18,8 @@ export function advanceView(
     runNowBlocker: null,
     state: "starting",
     undecidedTotal: 0,
+    weekResetsAt: "2026-12-07T06:00:00.000Z",
+    weekTimeZone: "America/Chicago",
     ...overrides,
   });
 }
@@ -40,6 +42,8 @@ export function applicationAdvanceView(
     runNowBlocker: null,
     state: "starting",
     undecidedTotal: 0,
+    weekResetsAt: new Date("2026-12-07T06:00:00.000Z"),
+    weekTimeZone: "America/Chicago",
     ...overrides,
   });
 }

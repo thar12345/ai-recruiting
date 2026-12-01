@@ -11,7 +11,7 @@ test -z "${gate}" || { echo 'Pause RELEASE_BATCHES_ENABLED before changing relea
 
 if [[ "${mode}" == "activate" ]]; then
   # Compare Git blob identities, never credentials or application data.
-  for file in .github/workflows/release-batches.yml .github/workflows/observe-release-batch.yml .github/workflows/deploy-staging.yml .github/workflows/deploy-production.yml scripts/infrastructure/release-batches.ts scripts/infrastructure/release-batches-cli.ts scripts/infrastructure/observe-release-window.ts scripts/infrastructure/observe-release-health.sh; do
+  for file in .github/workflows/release-batches.yml .github/workflows/observe-release-batch.yml .github/workflows/deploy-staging.yml .github/workflows/deploy-production.yml scripts/infrastructure/release-batches.ts scripts/infrastructure/release-batches-cli.ts scripts/infrastructure/observe-release-window.ts scripts/infrastructure/observe-release-health.sh scripts/infrastructure/read-inngest-functions.sh; do
     remote_blob="$(gh api "${root}/contents/${file}?ref=main" --jq '.sha')"
     test "${remote_blob}" = "$(git hash-object "${file}")" || { echo "Reviewed release code differs from main: ${file}" >&2; exit 1; }
   done

@@ -8,7 +8,7 @@ import {
 } from "@/features/v2/sample-data/chat/outreach-sequence";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { OutreachSequencePart } from "./outreach-sequence-part";
 
 const copy = englishMessages.V2.Chat.parts.outreachSequence;

@@ -37,7 +37,11 @@ function expectedPrompt(
 export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
-  expectedPrompt("context_item_extraction", "ac", "1", "luna"),
+  [
+    "context_item_extraction",
+    "2a744c6e-bd25-41c8-a291-a6da75e00e11",
+    "gpt-5.6-luna",
+  ] as const,
   [
     "company_brain_generation",
     "a3000000-0000-4000-8000-000000000008",

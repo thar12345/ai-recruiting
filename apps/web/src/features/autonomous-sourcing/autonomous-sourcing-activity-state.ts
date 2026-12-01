@@ -5,6 +5,7 @@ import type {
   AutonomousSourcingStopReason,
 } from "@provena/application";
 import type {
+  AutonomousSourcingCycleTrigger,
   AutonomousSourcingOutsideCycleSpendKind,
   AutonomousSourcingSpendSource,
 } from "@provena/domain";
@@ -38,7 +39,7 @@ export type AutonomousSourcingActivityCycleView = Readonly<{
   cycleId: string;
   cycleNumber: number;
   status: AutonomousSourcingCycleStatus;
-  trigger: "switch_on" | "threshold" | "manual";
+  trigger: AutonomousSourcingCycleTrigger;
   stopReason: AutonomousSourcingStopReason | null;
   failureReason: string | null;
   /** When the cycle was created, as an ISO time. */
