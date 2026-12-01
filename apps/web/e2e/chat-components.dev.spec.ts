@@ -1,7 +1,10 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
-import { expectNoAccessibilityViolations } from "./accessibility";
+import {
+  accessibilityRuleGroups,
+  expectNoAccessibilityViolations,
+} from "./accessibility";
 import { test } from "./authenticated-test";
 import { waitForLandmark } from "./landmarks";
 
@@ -323,19 +326,26 @@ test.describe("chat component kit", () => {
         await expectNoHorizontalOverflow(page);
       });
 
-      test(`keeps every component accessible at ${String(viewport.width)} px in ${theme} mode`, async ({
-        page,
-      }, testInfo) => {
-        await page.setViewportSize(viewport);
-        await openKit(page, theme);
-
-        await expectNoAccessibilityViolations({
-          attachmentName: `chat-components-${viewport.name}-${theme}-axe-results`,
-          include: "main",
+      // Each group scans the complete page; their union retains every rule
+      // while giving each scan its own unchanged test budget.
+      for (const ruleGroup of Object.keys(accessibilityRuleGroups) as Array<
+        keyof typeof accessibilityRuleGroups
+      >) {
+        test(`keeps every component accessible under ${ruleGroup} rules at ${String(viewport.width)} px in ${theme} mode`, async ({
           page,
-          testInfo,
+        }, testInfo) => {
+          await page.setViewportSize(viewport);
+          await openKit(page, theme);
+
+          await expectNoAccessibilityViolations({
+            attachmentName: `chat-components-${viewport.name}-${theme}-${ruleGroup}-axe-results`,
+            include: "main",
+            page,
+            ruleGroup,
+            testInfo,
+          });
         });
-      });
+      }
 
       // The complete kit is a long page. Rendering its evidence separately
       // keeps capture time from consuming the accessibility scan's budget.
