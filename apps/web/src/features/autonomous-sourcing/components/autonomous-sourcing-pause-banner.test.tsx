@@ -85,6 +85,12 @@ describe("AutonomousSourcingPauseBanner", () => {
     ],
     ["role_inactive", false, "This Role isn't active"],
     ["role_brain_not_approved", false, "The Role Brain isn't approved"],
+    ["member_paused", false, "A Member paused sourcing for this Role"],
+    [
+      "weekly_target_met",
+      false,
+      "This Role reached its weekly approval target",
+    ],
   ] as const)(
     "says why %s paused the Role and offers Resume only when it can be lifted",
     (reason, overridable, sentence) => {
@@ -117,6 +123,91 @@ describe("AutonomousSourcingPauseBanner", () => {
         "This Role reached its monthly spending limit. It resumes by itself on February 1, 2026 (UTC), when the new month starts.",
       ),
     ).toBeVisible();
+  });
+
+  it("tells the weekly target's Monday in the zone the week is counted in, not the viewer's", () => {
+    renderWithIntl(
+      <AutonomousSourcingPauseBanner
+        advance={paused("weekly_target_met", false, {
+          weekResetsAt: "2026-12-07T06:00:00.000Z",
+          weekTimeZone: "America/Chicago",
+        })}
+        roleId={roleId}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "This Role reached its weekly approval target. The next cycle can start from December 7, 2026 (America/Chicago). The review queue stays open.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("dates the weekly target by the week's zone even where UTC is still the day before", () => {
+    renderWithIntl(
+      <AutonomousSourcingPauseBanner
+        advance={paused("weekly_target_met", false, {
+          weekResetsAt: "2026-12-06T11:00:00.000Z",
+          weekTimeZone: "Pacific/Auckland",
+        })}
+        roleId={roleId}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "This Role reached its weekly approval target. The next cycle can start from December 7, 2026 (Pacific/Auckland). The review queue stays open.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("keeps the monthly date in UTC when the week runs in another zone", () => {
+    renderWithIntl(
+      <AutonomousSourcingPauseBanner
+        advance={paused("monthly_cap_reached", false, {
+          monthResetsAt: "2026-12-01T00:00:00.000Z",
+          weekTimeZone: "America/Chicago",
+        })}
+        roleId={roleId}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "This Role reached its monthly spending limit. It resumes by itself on December 1, 2026 (UTC), when the new month starts.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("explains a Member's pause with the reviewing that stays open, and offers no Resume here", () => {
+    renderWithIntl(
+      <AutonomousSourcingPauseBanner
+        advance={paused("member_paused", false)}
+        roleId={roleId}
+      />,
+    );
+
+    const region = screen.getByRole("region", { name: copy.title });
+    expect(
+      within(region).getByText(
+        "A Member paused sourcing for this Role. No new cycle starts until it is resumed. The review queue stays open.",
+      ),
+    ).toBeVisible();
+    expect(within(region).queryByRole("button")).toBeNull();
+    expect(copy.title).toBe("Autonomous sourcing is paused");
+  });
+
+  it("says nothing about the colour of a hold: the reason is words, and the region is named", () => {
+    renderWithIntl(
+      <AutonomousSourcingPauseBanner
+        advance={paused("weekly_target_met", false)}
+        roleId={roleId}
+      />,
+    );
+
+    const region = screen.getByRole("region", { name: copy.title });
+    expect(region.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+    expect(region.textContent).toContain("weekly approval target");
   });
 
   it("names no number of cycles for the approval pause, because an operator sets how many it takes", () => {

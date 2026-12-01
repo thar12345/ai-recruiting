@@ -15,7 +15,7 @@ import {
   type AutonomousSourcingRole,
 } from "./autonomous-sourcing-fixture";
 import { expectHydrated } from "./hydration";
-import { waitForLandmark } from "./landmarks";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 
 const role = englishMessages.Product.AutonomousSourcing.role;
 const listRoute = "/beta/autonomous-sourcing";
@@ -239,7 +239,7 @@ test.describe("the pause notice and the next cycle", () => {
       await openRole(page, target);
 
       await expect(
-        page.getByText(
+        workspaceMain(page).getByText(
           role.advance.waiting_for_decisions
             .replace("{decided, number}", "79")
             .replace("{shown, number}", "100")

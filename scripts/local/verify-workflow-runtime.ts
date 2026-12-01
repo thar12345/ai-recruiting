@@ -56,10 +56,13 @@ const enrichmentCleanupTimeoutMilliseconds = 75_000;
 // Scoped recovery waits out the real 120-second ambiguous provider-effect lease,
 // in addition to restoring and checking its isolated database.
 const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
+const simulatedAssistantIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 101;
+const functionsPageLimit = 100;
+const maximumFunctionPages = 5;
+export const workflowRuntimeFunctionCount = 116;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -70,10 +73,18 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const contextBrainBuildIntegrationModule =
+  "./apps/workflows/testkit/verify-context-brain-build-integration.ts";
+const simulatedAssistantIntegrationModule =
+  "./scripts/client-connect/verify-simulated-assistant-integration.ts";
 const sourcingChatIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-chat-integration.ts";
 const sourcingRunIntegrationModule =
   "./apps/workflows/testkit/verify-sourcing-run-integration.ts";
+const autonomousSourcingPersonaCycleIntegrationModule =
+  "./apps/workflows/testkit/verify-autonomous-sourcing-persona-cycle-integration.ts";
+const autonomousSourcingAutoStartIntegrationModule =
+  "./apps/workflows/testkit/verify-autonomous-sourcing-auto-start-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
@@ -91,11 +102,14 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
     ["admit-linkedin-candidates-v1", 2],
+    ["advance-autonomous-sourcing-personas-v1", 2],
     ["advance-autonomous-sourcing-v1", 1],
     ["backfill-market-headcount-v1", 2],
     ["backfill-market-headcount-v1-failure", 1],
     ["build-autonomous-sourcing-target-list-v1", 1],
     ["build-autonomous-sourcing-target-list-v1-failure", 1],
+    ["build-context-brain-v1", 3],
+    ["build-context-brain-v1-failure", 1],
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
@@ -115,6 +129,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
+    ["enrol-autonomous-sourcing-roles-v1", 1],
     ["evaluate-sourcing-run-v1", 1],
     ["evaluate-sourcing-run-v1-failure", 1],
     ["execute-provider-command-v1", 1],
@@ -123,6 +138,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["execute-sourcing-run-v1-failure", 1],
     ["execute-sourcing-scan-v1", 1],
     ["execute-sourcing-scan-v1-failure", 1],
+    ["extract-context-item-v1", 1],
+    ["extract-context-item-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
     ["generate-message-draft-v1", 1],
@@ -142,11 +159,12 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["notify-calcom-booking-v1", 2],
     ["notify-interested-reply-v1", 2],
     ["notify-interested-reply-v1-failure", 1],
+    ["notify-landing-search-request-v1", 2],
     ["observe-linkedin-delivery-v1", 1],
     ["poll-linkedin-inbox-v1", 1],
     ["post-submission-card-v1", 2],
-    ["process-calcom-inbox-v1", 2],
     ["prepare-linkedin-stage-v1", 2],
+    ["process-calcom-inbox-v1", 2],
     ["process-linkedin-controls-v1", 1],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
@@ -160,12 +178,15 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],
     ["redact-agent-transcripts-v1", 1],
+    ["redact-context-items-v1", 1],
     ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["refresh-market-company-v1", 1],
     ["refresh-market-company-v1-failure", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1", 1],
+    ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],
     ["replay-autonomous-sourcing-judgement-v1", 1],
     ["replay-autonomous-sourcing-judgement-v1-failure", 1],
     ["request-linkedin-enrollment-stage-v1", 2],
@@ -177,11 +198,14 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["respond-sourcing-chat-v1-failure", 1],
     ["run-autonomous-sourcing-cycle-v1", 1],
     ["run-autonomous-sourcing-cycle-v1-failure", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1", 1],
+    ["run-autonomous-sourcing-persona-cycle-v1-failure", 1],
     ["send-linkedin-reply-v1", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
     ["setup-calcom-connection-v1", 2],
     ["stop-enrollment-v1", 2],
+    ["sweep-context-requests-v1", 1],
     ["sweep-linkedin-replies-v1", 1],
     ["sync-slack-threads-v1", 1],
     ["track-market-company-v1", 1],
@@ -189,6 +213,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["update-autonomous-sourcing-learnings-v1", 1],
     ["update-autonomous-sourcing-learnings-v1-failure", 1],
     ["update-submission-card-v1", 1],
+    ["write-autonomous-sourcing-personas-v1", 1],
+    ["write-autonomous-sourcing-personas-v1-failure", 1],
   ]);
 
 interface DispatchFixture {
@@ -315,11 +341,14 @@ function parseJson(output: string): Record<string, unknown> | undefined {
   }
 }
 
-function startPnpm(arguments_: readonly string[]): ChildProcess {
+function startPnpm(
+  arguments_: readonly string[],
+  environmentOverride: Readonly<Record<string, string>> = {},
+): ChildProcess {
   return spawn(pnpmCommand, arguments_, {
     cwd: repositoryRoot,
     detached: process.platform !== "win32",
-    env: providerFreeTestEnvironment(),
+    env: { ...providerFreeTestEnvironment(), ...environmentOverride },
     stdio: "inherit",
   });
 }
@@ -440,11 +469,41 @@ async function runInngestApi(
   }
 }
 
+/**
+ * Inngest caps one page of the functions listing at 100 entries, so a larger
+ * registry is read by following `page.cursor` until `page.hasMore` clears.
+ */
+export async function registeredFunctionEntries(
+  readPage: (
+    pathname: string,
+  ) => Promise<Record<string, unknown> | undefined> = runInngestApi,
+): Promise<readonly unknown[] | undefined> {
+  const entries: unknown[] = [];
+  let cursor: string | undefined;
+  for (let pageNumber = 0; pageNumber < maximumFunctionPages; pageNumber += 1) {
+    const query = new URLSearchParams({ limit: String(functionsPageLimit) });
+    if (cursor !== undefined) query.set("cursor", cursor);
+    const response = await readPage(
+      `/apps/${encodeURIComponent(workflowsAppId)}/functions?${query.toString()}`,
+    );
+    if (response === undefined || !Array.isArray(response.data)) {
+      return undefined;
+    }
+    entries.push(...(response.data as unknown[]));
+    const page = asRecord(response.page);
+    if (page?.hasMore !== true) return entries;
+    if (typeof page.cursor !== "string" || page.cursor === "") {
+      return undefined;
+    }
+    cursor = page.cursor;
+  }
+  return undefined;
+}
+
 function registeredFunctions(
-  response: Record<string, unknown> | undefined,
+  data: readonly unknown[] | undefined,
 ): readonly (readonly [string, number])[] | undefined {
-  const data = response?.data;
-  if (!Array.isArray(data)) return undefined;
+  if (data === undefined) return undefined;
   const functions: (readonly [string, number])[] = [];
   for (const entry of data) {
     const record = asRecord(entry);
@@ -472,11 +531,7 @@ function registeredFunctions(
 async function verifyRegisteredFunctions(): Promise<void> {
   const deadline = Date.now() + startupTimeoutMilliseconds;
   while (Date.now() < deadline) {
-    const functions = registeredFunctions(
-      await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=${workflowRuntimeExpectedFunctions.length}`,
-      ),
-    );
+    const functions = registeredFunctions(await registeredFunctionEntries());
     if (
       functions !== undefined &&
       JSON.stringify(functions) ===
@@ -1381,6 +1436,59 @@ async function verifyRoleBrainDiff(): Promise<void> {
   );
 }
 
+/** Run extracted client facts and web research through the real build function and the
+ * publication door with a fake model. */
+async function verifyContextBrainBuild(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "context-brain-build",
+    integrationModuleArguments(
+      contextBrainBuildIntegrationModule,
+      "verifyContextBrainBuildIntegration",
+    ),
+  );
+}
+
+/**
+ * Run the simulated client assistant through the connector's real OAuth routes and tools over HTTP,
+ * for two connections of one Company. The provider-free policy keeps the connector's gate closed, so
+ * this check starts its own workflows server with the gate on and stops it before the main server
+ * starts; no other check or server sees the gate open.
+ */
+async function verifySimulatedAssistant(): Promise<void> {
+  await runWorkflowRuntimeCheck("simulated-assistant", async () => {
+    const workflows = startPnpm(["--filter", "@provena/workflows", "start"], {
+      MCP_CONNECT_ENABLED: "1",
+    });
+    try {
+      await waitForJson(
+        "http://127.0.0.1:3001/api/health",
+        (body, response) => response.status === 200 && body.status === "ok",
+        workflows,
+      );
+      // The discovery document answers only with the gate on, so this also proves the override took.
+      await waitForJson(
+        "http://127.0.0.1:3001/.well-known/oauth-authorization-server",
+        (body, response) =>
+          response.status === 200 && typeof body.issuer === "string",
+        workflows,
+      );
+      await runWorkflowRuntimeIntegrationChild(
+        "simulated-assistant",
+        integrationModuleArguments(
+          simulatedAssistantIntegrationModule,
+          "verifySimulatedAssistantIntegration",
+        ),
+        {
+          timeoutMilliseconds: simulatedAssistantIntegrationTimeoutMilliseconds,
+        },
+      );
+    } finally {
+      await stopChild(workflows);
+    }
+    await waitForAvailableLocalPorts([3_001], portReleaseTimeoutMilliseconds);
+  });
+}
+
 /** Run persisted chat turns through the real dispatcher and worker with a fake
  * agent and fake tool ports. */
 async function verifySourcingChat(): Promise<void> {
@@ -1401,6 +1509,30 @@ async function verifySourcingRun(): Promise<void> {
     integrationModuleArguments(
       sourcingRunIntegrationModule,
       "verifySourcingRunIntegration",
+    ),
+  );
+}
+
+/** Run a role_personas round from its start command to stored results awaiting judgement, through
+ * the real dispatcher and doors with fake providers. */
+async function verifyAutonomousSourcingPersonaCycle(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "autonomous-sourcing-persona-cycle",
+    integrationModuleArguments(
+      autonomousSourcingPersonaCycleIntegrationModule,
+      "verifyAutonomousSourcingPersonaCycleIntegration",
+    ),
+  );
+}
+
+/** Start a Role by itself from the go-live date, through the cron function, the real dispatcher and
+ * doors, and open its first persona round with fake providers. */
+async function verifyAutonomousSourcingAutoStart(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "autonomous-sourcing-auto-start",
+    integrationModuleArguments(
+      autonomousSourcingAutoStartIntegrationModule,
+      "verifyAutonomousSourcingAutoStartIntegration",
     ),
   );
 }
@@ -1651,6 +1783,10 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyCompanyBrainRetryDispatch();
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
+    await verifyContextBrainBuild();
+    // Both servers listen on port 3001 and only this one opens the connector's gate, so it runs and
+    // stops before the main workflows server starts.
+    await verifySimulatedAssistant();
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();
@@ -1669,6 +1805,11 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     // assertions first in line, unaffected by the wall-clock time this
     // check's own worker attempt spends.
     await verifySourcingRun();
+    // After verifySourcingRun, which also removes the shared Exa connection and gate row: this check
+    // creates and removes the same two.
+    await verifyAutonomousSourcingPersonaCycle();
+    // After the persona round check, which removes the same shared Exa connection and gate row.
+    await verifyAutonomousSourcingAutoStart();
     const reconcileFixture = await runWorkflowRuntimeCheck(
       "provider-reconcile-preflight",
       openProviderReconcileFixture,

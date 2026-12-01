@@ -17,13 +17,16 @@ export type AutonomousSourcingPolicyValueView =
         | "count"
         | "percent"
         | "days"
+        | "hours"
         | "credits"
         | "fadeMonths"
         | "weight";
       /** US dollars for money, a fraction for a percent, the stored number otherwise. */
       value: number;
     }>
-  | Readonly<{ kind: "noFade" }>;
+  /** A calendar day as `YYYY-MM-DD`, shown as written so no time zone can move it. */
+  | Readonly<{ kind: "date"; value: string }>
+  | Readonly<{ kind: "noFade" | "on" | "off" | "unset" }>;
 
 export type AutonomousSourcingPolicyRowView = Readonly<{
   id: AutonomousSourcingPolicyItemId;
@@ -46,6 +49,8 @@ export type AutonomousSourcingPolicyView = Readonly<{
   /** The operator's plain-text reason; null for the seeded version. */
   reason: string | null;
   groups: readonly AutonomousSourcingPolicyGroupView[];
+  /** The IANA time zone the approval weeks of the weekly target run on: the sending policy's. */
+  weekTimeZone: string;
 }>;
 
 /** An unreadable policy is never drawn as empty or default values. */

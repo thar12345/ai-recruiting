@@ -17,8 +17,9 @@ cleared together and `succeeded` to coincide with `published_at`. The trigger
 Producers are `private.*` doors that insert the row in the same transaction as
 the state change. Examples are `private.request_sourcing_run`,
 `private.request_campaign_copy_draft`, `private.setup_role_sending`,
-`private.record_reply`, `private.accept_webhook_event` and
-`private.request_autonomous_sourcing_cycle`.
+`private.record_reply`, `private.accept_webhook_event`,
+`private.accept_context_item_part`, `private.store_member_context_item`,
+`private.remove_member_context_item` and `private.request_autonomous_sourcing_cycle`.
 
 ### Envelope and registry
 
@@ -231,5 +232,9 @@ dispatch and provider reconcile. See
 - `provena/outbox.scan.requested.v1` is registered in lane `recovery` and
   listed in `genericOutboxEventNames`. No SQL door writes it as an outbox row.
   It is only sent directly as a wake.
+- `provena/context-request.queued.v1` is registered in lane `interactive` and
+  listed in `genericOutboxEventNames`. `private.queue_context_request` writes it
+  for every queued request. No Inngest function consumes it, so the dispatcher
+  publishes it and nothing listens. See [client-context.md](client-context.md).
 - Code comments cite "ADR 0005" for the retry schedule. No ADR file exists in
   the repository.
