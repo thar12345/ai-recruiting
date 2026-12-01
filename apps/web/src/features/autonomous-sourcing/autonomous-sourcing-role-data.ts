@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   loadAutonomousSourcingAdvance,
+  loadAutonomousSourcingPersonaModes,
   loadAutonomousSourcingRole,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -32,6 +33,7 @@ export const loadAutonomousSourcingRoleData = cache(
     let database: Database | undefined;
     let result: Awaited<ReturnType<typeof loadAutonomousSourcingRole>>;
     let advance: Awaited<ReturnType<typeof loadAutonomousSourcingAdvance>>;
+    let modes: Awaited<ReturnType<typeof loadAutonomousSourcingPersonaModes>>;
     try {
       database = createDatabase(loadWebServerConfig().databaseUrl, {
         runtime: "web",
@@ -50,6 +52,9 @@ export const loadAutonomousSourcingRoleData = cache(
         member,
         parsedRoleId.data,
       );
+      modes = await loadAutonomousSourcingPersonaModes(database, member, [
+        parsedRoleId.data,
+      ]);
     } catch {
       return Object.freeze({ status: "unavailable" });
     } finally {
@@ -58,7 +63,8 @@ export const loadAutonomousSourcingRoleData = cache(
 
     if (
       result.outcome === "actor_forbidden" ||
-      advance.outcome === "actor_forbidden"
+      advance.outcome === "actor_forbidden" ||
+      modes.outcome === "actor_forbidden"
     ) {
       redirect("/not-authorized");
     }
@@ -68,9 +74,21 @@ export const loadAutonomousSourcingRoleData = cache(
     ) {
       return Object.freeze({ status: "not_found" });
     }
+    // A Role without a mode is never drawn as a per-company Role: its controls would start work the
+    // other engine owns.
+    if (modes.outcome !== "loaded") {
+      return Object.freeze({ status: "unavailable" });
+    }
+    const personaMode = modes.modes.get(parsedRoleId.data);
+    if (personaMode === undefined)
+      return Object.freeze({ status: "unavailable" });
     return Object.freeze({
       status: "ready",
-      view: toAutonomousSourcingRoleView(result.view, advance.view),
+      view: toAutonomousSourcingRoleView(
+        result.view,
+        advance.view,
+        personaMode,
+      ),
     });
   },
 );

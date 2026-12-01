@@ -8,7 +8,7 @@ import {
 } from "@/features/v2/sample-data/chat/sourcing-settings";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { SourcingSettingsPart } from "./sourcing-settings-part";
 
 const copy = englishMessages.V2.Chat.parts.sourcingSettings;
