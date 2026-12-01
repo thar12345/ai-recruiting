@@ -514,21 +514,22 @@ test("request validation admits both bootstrap modes and refuses malformed reque
         `${releaseSha}\n${bootstrapFoundation}\nfalse\n`,
       );
     }
-    for (const outreachContractBridge of [true, false]) {
+    for (const linkedInProductionBridge of [true, false]) {
       const result = execute({
         releaseSha,
         bootstrapFoundation: false,
-        outreachContractBridge,
+        linkedInProductionBridge,
       });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(
         result.stdout,
-        `${releaseSha}\nfalse\n${outreachContractBridge}\n`,
+        `${releaseSha}\nfalse\n${linkedInProductionBridge}\n`,
       );
     }
     for (const retiredKey of [
       "sourcingContractBridge",
       "candidateReviewContractBridge",
+      "outreachContractBridge",
     ]) {
       assert.equal(
         execute({ releaseSha, bootstrapFoundation: false, [retiredKey]: false })
@@ -542,6 +543,19 @@ test("request validation admits both bootstrap modes and refuses malformed reque
         releaseSha,
         bootstrapFoundation: false,
         candidateReviewContractBridge: true,
+      },
+      { releaseSha, bootstrapFoundation: false, outreachContractBridge: true },
+      { releaseSha, bootstrapFoundation: true, linkedInProductionBridge: true },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        linkedInProductionBridge: "true",
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        linkedInProductionBridge: true,
+        outreachContractBridge: false,
       },
       { releaseSha, bootstrapFoundation: true, outreachContractBridge: true },
       {
@@ -1136,7 +1150,11 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /[.]errors\[\] \|/u);
   assert.match(sync, /\.data[.]functionCount == 100/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=100/u);
+  assert.match(
+    sync,
+    /read-inngest-functions\.sh provena-workflows "\$\{functions_file\}"/u,
+  );
+  assert.doesNotMatch(sync, /functions\?limit=/u);
   assert.match(sync, /\([.]data \| length\) == 100/u);
   assert.match(sync, /"execute-provider-command-v1-failure"/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
@@ -1322,9 +1340,11 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(inngestPreflight, /v2\/apps\/provena-workflows/u);
   assert.match(inngestPreflight, /test "\$\{http_status\}" = "200"/u);
   assert.match(inngestPreflight, /[.]data[.]id == "provena-workflows"/u);
-  assert.match(inngestPreflight, /functions\?limit=100/u);
-  assert.match(inngestPreflight, /functions_status.*!= "200"/u);
-  assert.match(inngestPreflight, /[.]errors\[\]\?/u);
+  assert.match(
+    inngestPreflight,
+    /read-inngest-functions\.sh provena-workflows "\$\{functions_file\}"/u,
+  );
+  assert.doesNotMatch(inngestPreflight, /functions\?limit=/u);
   assert.ok(
     workflow.indexOf("- name: Preflight production Inngest API") <
       workflow.indexOf("- name: Deploy production workflow candidate"),
@@ -1436,7 +1456,12 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     preflight,
     /previous_function_count="\$\(jq[\s\S]*\| [.]function_count/u,
   );
-  assert.match(preflight, /functions[?]limit=\$\{previous_function_count\}/u);
+  assert.match(
+    preflight,
+    /read-inngest-functions\.sh provena-workflows "\$\{functions_file\}"/u,
+  );
+  assert.doesNotMatch(preflight, /functions[?]limit=/u);
+  assert.match(preflight, /\. > 0 and \. <= 200 and floor == \./u);
   assert.match(
     preflight,
     /previous_registry_manifest="\$\(jq[\s\S]*\[[.]data\[\] \| \[[.]id, \([.]triggers \| length\)\]\] \| sort/u,
@@ -1557,8 +1582,9 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   );
   assert.match(
     verification,
-    /functions[?]limit=\$\{recovered_workflow_function_count\}/u,
+    /read-inngest-functions\.sh provena-workflows "\$\{functions_file\}"/u,
   );
+  assert.doesNotMatch(verification, /functions[?]limit=/u);
   assert.match(
     verification,
     /--argjson expected_manifest "\$\{recovered_workflow_registry_manifest\}"/u,
@@ -1897,18 +1923,18 @@ test("rollback admits supported web readiness formats and refuses invalid eviden
 
 test("production applies exactly one provisioning path after its read-only maintenance preflight", () => {
   const preview = step(
-    "Verify exact Outreach maintenance boundary",
+    "Verify exact LinkedIn maintenance boundary",
     "Build production web candidate",
   );
-  assert.match(preview, /--verify-outreach-contract-bridge/u);
-  assert.doesNotMatch(preview, /--apply-outreach-contract-bridge/u);
+  assert.match(preview, /--verify-linkedin-production-bridge/u);
+  assert.doesNotMatch(preview, /--apply-linkedin-production-bridge/u);
   const apply = step(
     "Provision hosted database",
     "Recheck serving web deployment after migration",
   );
   assert.match(
     apply,
-    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyOutreachProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-outreach-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyLinkedInProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-linkedin-production-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
   );
 });
 

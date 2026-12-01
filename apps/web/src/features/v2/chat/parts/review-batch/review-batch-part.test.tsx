@@ -5,7 +5,7 @@ import englishMessages from "../../../../../../messages/en.json";
 import { reviewBatchSample } from "@/features/v2/sample-data/chat/review-batch";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { recordingV2ChatPartActions } from "../recording-actions";
+import { recordingV2ChatPartActions } from "../action-recorder";
 import { ReviewBatchPart } from "./review-batch-part";
 import { reviewBatchSchema } from "./schema";
 
