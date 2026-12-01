@@ -11,7 +11,8 @@ profile and quotes, and an answer that is invalid twice leaves the result
 `not_judged`. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
 the searches that store the profiles in
 [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md) and the tables
-in [autonomous-sourcing.md](autonomous-sourcing.md).
+in [autonomous-sourcing.md](autonomous-sourcing.md). A `role_personas` round judges one profile a call with the fit
+judge instead, see [autonomous-sourcing-fit-judge.md](autonomous-sourcing-fit-judge.md).
 
 ## Flow
 

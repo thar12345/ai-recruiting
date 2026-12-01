@@ -41,9 +41,14 @@ describe("web authorization inventory", () => {
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
-    // The sample-data UI preview under /v2 reads no database. The proxy still
-    // gates it behind a verified Member session, so these pages must stay free
-    // of the Member allowlist read and of every backend import.
+    // /v2 pages are sample-data previews unless they are listed here. The proxy
+    // gates every /v2 page behind a verified Member session. A listed page
+    // reads real data through a features/v2/<area>/<name>-data.ts loader, so it
+    // must also carry the page-level Member guard. An unlisted page stays free
+    // of the Member allowlist read and of every backend import. No /v2 screen
+    // is wired yet.
+    const wiredV2Pages = new Set<string>([]);
+    const v2LoaderImport = /from\s*["']@\/features\/v2\/[^"']*-data["']/u;
     const backendImports = [
       "requireMember",
       "@/lib/auth",
@@ -54,13 +59,32 @@ describe("web authorization inventory", () => {
 
     expect(pages).toContain("(auth)/login/page.tsx");
     expect(pages).toContain("v2/page.tsx");
+    for (const wired of wiredV2Pages) {
+      expect(pages, `${wired} is listed as wired but does not exist`).toContain(
+        wired,
+      );
+    }
     for (const page of pages) {
       const source = readFileSync(path.join(appDirectory, page), "utf8");
       if (page.startsWith("v2/")) {
-        for (const forbidden of backendImports) {
-          expect(source, `${page} must not use ${forbidden}`).not.toContain(
-            forbidden,
+        if (wiredV2Pages.has(page)) {
+          expect(source, `${page} must load through a -data loader`).toMatch(
+            v2LoaderImport,
           );
+          expect(source, page).toContain(
+            'import { requireMember } from "@/lib/auth/require-member";',
+          );
+          expect(source, page).toContain("await requireMember();");
+        } else {
+          expect(
+            source,
+            `${page} imports a -data loader but is not in wiredV2Pages`,
+          ).not.toMatch(v2LoaderImport);
+          for (const forbidden of backendImports) {
+            expect(source, `${page} must not use ${forbidden}`).not.toContain(
+              forbidden,
+            );
+          }
         }
       } else if (publicOrTransitionPages.has(page)) {
         expect(source, page).not.toContain("requireMember");
@@ -98,6 +122,7 @@ describe("web authorization inventory", () => {
       "api/roles/[roleId]/candidates/detail/route.ts",
       "api/roles/[roleId]/role-brain/status/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
+      "api/search-requests/route.ts",
       "api/sending-domain-suggestions/route.ts",
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
@@ -454,10 +479,13 @@ describe("web authorization inventory", () => {
       "features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-company-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-decision-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-exclusion-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-persona-mode-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-role-personas-start-actions.ts",
       "features/calcom/calcom-actions.ts",
       "features/calcom/public-calcom-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
@@ -526,10 +554,13 @@ describe("web authorization inventory", () => {
       "features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-company-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-decision-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-exclusion-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-persona-mode-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-role-personas-start-actions.ts",
       "features/calcom/calcom-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",

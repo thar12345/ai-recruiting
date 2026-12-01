@@ -631,7 +631,8 @@ select is((select pg_catalog.string_agg(attribute_row.attname || ':'
     and attribute_row.attname not in ('market_news_industry_limit', 'market_news_lookback_days',
       'market_news_dedupe_days', 'market_news_confirmations_per_task',
       'market_targets_per_cycle', 'market_targets_max', 'market_fit_min_headcount',
-      'market_fit_headcount_max_age_days')),
+      'market_fit_headcount_max_age_days', 'market_searches_per_persona',
+      'market_spend_share_max_percent')),
   'market_backfill_daily_limit_micro_usd:bigint:40000000,market_backfill_reserve_credits:smallint:2,market_credit_price_micro_usd:bigint:300000,market_daily_cap_micro_usd:bigint:50000000,market_dormant_after_days:smallint:90,market_lookup_reserve_micro_usd:bigint:7000,market_news_reserve_micro_usd:bigint:500000,market_top_companies:smallint:50',
   'the seven market numbers and the backfill''s daily limit are not null columns with their defaults');
 select is((select pg_catalog.count(*)::integer from app.autonomous_sourcing_policy_versions),
