@@ -27,7 +27,7 @@ test("advance race proof requires the fixed local port and disposable-state ackn
     );
 });
 
-test("the lane runs the advance races and the cap door races, each in both orders", () => {
+test("the lane runs the advance races, the cap door races and the persona round races, the automatic start races and the next round races, each in both orders", () => {
   assert.deepEqual(
     [...autonomousSourcingAdvanceConcurrencyRaces],
     [
@@ -40,6 +40,19 @@ test("the lane runs the advance races and the cap door races, each in both order
       "capAgainstPaidCalls",
       "capAgainstMemberCommands",
       "capAgainstSuggestionSweep",
+      "personaOpenAgainstPersonaOpen",
+      "personaOpenAgainstSwitchOff",
+      "personaOpenAgainstSourcingRun",
+      "oldClaimAgainstPersonaClaim",
+      "twoPersonaClaims",
+      "enrolAgainstMemberStart",
+      "enrolAgainstMove",
+      "twoStartRecords",
+      "pauseAgainstNextPersonaCycle",
+      "pauseAgainstPerCompanyVisit",
+      "extraRoundAgainstPersonaVisit",
+      "targetAgainstPersonaVisit",
+      "twoResumesOfOneKey",
     ],
   );
 });

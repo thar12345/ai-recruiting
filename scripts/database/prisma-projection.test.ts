@@ -168,6 +168,27 @@ model company_brain_versions {
   @@schema("app")
 }
 
+model context_brain_versions {
+  context_brains_context_brains_current_version_id_idTocontext_brain_versions context_brains?
+  context_brain_builds_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions context_brain_builds?
+  context_brain_builds_context_brain_builds_version_id_brain_idTocontext_brain_versions context_brain_builds?
+
+  @@schema("app")
+}
+
+model context_brains {
+  context_brain_builds_context_brain_builds_brain_id_company_id_scopeTocontext_brains context_brain_builds?
+  context_brain_builds_context_brain_builds_brain_id_role_idTocontext_brains context_brain_builds?
+
+  @@schema("app")
+}
+
+model context_items {
+  context_item_extractions context_item_extractions?
+
+  @@schema("app")
+}
+
 model person_profile_snapshots {
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people?
 
@@ -390,9 +411,33 @@ test("normalizes every reviewed many-side relation including historical sourcing
   );
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
+  assert.match(
+    sanitized,
+    /context_brains_context_brains_current_version_id_idTocontext_brain_versions\s+context_brains\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /context_item_extractions\s+context_item_extractions\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /context_brain_builds_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions\s+context_brain_builds\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /context_brain_builds_context_brain_builds_version_id_brain_idTocontext_brain_versions\s+context_brain_builds\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /context_brain_builds_context_brain_builds_brain_id_company_id_scopeTocontext_brains\s+context_brain_builds\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /context_brain_builds_context_brain_builds_brain_id_role_idTocontext_brains\s+context_brain_builds\[\]/u,
+  );
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    32,
+    38,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));

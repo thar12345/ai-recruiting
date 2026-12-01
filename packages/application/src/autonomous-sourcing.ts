@@ -1,3 +1,7 @@
+import type { AutonomousSourcingPauseReason } from "@provena/domain";
+
+export type { AutonomousSourcingPauseReason };
+
 export type AutonomousSourcingActor = Readonly<{
   actorAuthUserId: string;
   actorMemberId: string;
@@ -19,14 +23,6 @@ export type AutonomousSourcingReadiness =
   | "role_brain_not_approved"
   | "company_brain_missing"
   | "seniority_band_missing";
-
-export type AutonomousSourcingPauseReason =
-  | "queue_full"
-  | "targets_exhausted"
-  | "low_approval"
-  | "monthly_cap_reached"
-  | "role_inactive"
-  | "role_brain_not_approved";
 
 export type AutonomousSourcingHomeRole = Readonly<{
   roleId: string;

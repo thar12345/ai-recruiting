@@ -298,7 +298,7 @@ const unavailableCodes: ReadonlySet<SourcingRunSearchErrorCode> = new Set([
 ]);
 
 /** The cost to record: the provider's, else none so the door charges the reserve. */
-function reportedCost(
+export function reportedCost(
   reported: number | null,
 ): Readonly<{ costMicroUsd: number | null; costReported: boolean }> {
   if (reported !== null && Number.isFinite(reported) && reported >= 0) {
@@ -310,14 +310,17 @@ function reportedCost(
   return Object.freeze({ costMicroUsd: null, costReported: false });
 }
 
-type GateAdmission =
+export type GateAdmission =
   | Readonly<{ outcome: "admitted" }>
   | Readonly<{ outcome: "yield"; retryAt: Date }>
   | Readonly<{ outcome: "unavailable" }>;
 
 /** Waits for the shared gate for a few short intervals, or says when to come back. */
-async function admitThroughGate(
-  dependencies: AutonomousSourcingSearchStepDependencies,
+export async function admitThroughGate(
+  dependencies: Pick<
+    AutonomousSourcingSearchStepDependencies,
+    "gate" | "sleep"
+  >,
   searchId: string,
   now: () => Date,
   latestWaitEnd: Date,

@@ -46,3 +46,27 @@ test("the learnings lane starts the learning prompt inactive and leaves it as th
     /select applied_at from app\.schema_revisions where revision='20261123161238'/u,
   );
 });
+
+test("the learnings lane drives the doors the worker calls under the persona-aware prompt", () => {
+  const source = readFileSync(
+    new URL(
+      "./verify-autonomous-sourcing-learnings-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /from private\.begin_autonomous_sourcing_learning_attempt_v4\(/u,
+  );
+  assert.match(
+    source,
+    /from private\.complete_autonomous_sourcing_learning_run_v2\(/u,
+  );
+  // Only the second prompt version is switched on, and the first goes back as migrated.
+  assert.match(
+    source,
+    /active: \{ first: "null::timestamptz", second: "pg_catalog\.now\(\)" \}/u,
+  );
+  assert.doesNotMatch(source, /examplesFilled/u);
+});

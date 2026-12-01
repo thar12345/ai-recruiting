@@ -47,6 +47,8 @@ function integerValue(
       return percent.format(stored / 100);
     case "days":
       return counted(stored, "day", "days");
+    case "hours":
+      return counted(stored, "hour", "hours");
     case "credits":
       return counted(stored, "credit", "credits");
     case "count":
@@ -73,6 +75,28 @@ export function expectedSeedRows(
             appliesAt,
             label: items[setting.key] ?? "",
             value: integerValue(setting, stored),
+          },
+        ];
+      }
+      if (setting.kind === "switch") {
+        const stored = autonomousSourcingPolicyDefaults[setting.key];
+        if (typeof stored !== "boolean") throw new Error("Not a switch.");
+        return [
+          {
+            appliesAt,
+            label: items[setting.key] ?? "",
+            value: stored ? copy.values.on : copy.values.off,
+          },
+        ];
+      }
+      if (setting.kind === "date") {
+        const stored = autonomousSourcingPolicyDefaults[setting.key];
+        if (stored !== null) throw new Error("The go-live date starts unset.");
+        return [
+          {
+            appliesAt,
+            label: items[setting.key] ?? "",
+            value: copy.values.unset,
           },
         ];
       }

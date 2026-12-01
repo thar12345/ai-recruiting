@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadAutonomousSourcingAdvance: vi.fn(),
+  loadAutonomousSourcingPersonaModes: vi.fn(),
   loadAutonomousSourcingRole: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
@@ -63,7 +64,13 @@ describe("loadAutonomousSourcingRoleData", () => {
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
       loadAutonomousSourcingAdvance: mocks.loadAutonomousSourcingAdvance,
+      loadAutonomousSourcingPersonaModes:
+        mocks.loadAutonomousSourcingPersonaModes,
       loadAutonomousSourcingRole: mocks.loadAutonomousSourcingRole,
+    });
+    mocks.loadAutonomousSourcingPersonaModes.mockResolvedValue({
+      modes: new Map([[roleId, "per_company"]]),
+      outcome: "loaded",
     });
     mocks.loadAutonomousSourcingAdvance.mockResolvedValue({
       outcome: "loaded",
@@ -88,6 +95,7 @@ describe("loadAutonomousSourcingRoleData", () => {
         companyName: "Alpha Co",
         cycle: null,
         enabled: true,
+        personaMode: "per_company",
         roleId,
         roleTitle: "Staff Engineer",
         spend: { monthUsd: 0, monthlyCapUsd: 500 },
@@ -105,9 +113,64 @@ describe("loadAutonomousSourcingRoleData", () => {
       member,
       roleId,
     );
+    expect(
+      mocks.loadAutonomousSourcingPersonaModes,
+    ).toHaveBeenCalledExactlyOnceWith(member, [roleId]);
     expect(mocks.createDatabase).toHaveBeenCalledExactlyOnceWith(
       "postgresql://synthetic-only",
       { runtime: "web" },
+    );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reads the persona mode of a Role that runs on the new sourcing", async () => {
+    mocks.loadAutonomousSourcingRole.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingPersonaModes.mockResolvedValue({
+      modes: new Map([[roleId, "role_personas"]]),
+      outcome: "loaded",
+    });
+
+    await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toMatchObject(
+      { status: "ready", view: { personaMode: "role_personas" } },
+    );
+  });
+
+  it("never draws a Role whose mode the read did not answer as a per-company Role", async () => {
+    mocks.loadAutonomousSourcingRole.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    for (const answer of [
+      { modes: new Map(), outcome: "loaded" },
+      { outcome: "invalid_request" },
+    ]) {
+      mocks.loadAutonomousSourcingPersonaModes.mockResolvedValueOnce(answer);
+      await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toEqual({
+        status: "unavailable",
+      });
+    }
+    mocks.loadAutonomousSourcingPersonaModes.mockRejectedValueOnce(
+      new Error("down"),
+    );
+    await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toEqual({
+      status: "unavailable",
+    });
+  });
+
+  it("redirects a Member the persona mode read refuses", async () => {
+    mocks.loadAutonomousSourcingRole.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingPersonaModes.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await expect(loadAutonomousSourcingRoleData(roleId)).rejects.toThrow(
+      "REDIRECT:/not-authorized",
     );
     expect(mocks.close).toHaveBeenCalledOnce();
   });

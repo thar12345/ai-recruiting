@@ -88,7 +88,7 @@ Read `references/staging-rehearsal.md`. Never skip it for a production bridge. T
 
 1. Staging: dispatch `deploy-staging.yml` from `main` with the single bridge input (**REQUIRES APPROVAL**).
 2. Production: a reviewed `production-release` request, approved by a second person (**REQUIRES APPROVAL**).
-3. After success, restore the recorded Auth and provider settings. Deploy the same code through the ordinary path with the bridge input absent or false. Verify readiness shows the restored gates. The bridge creates no Sending proof or authority.
+3. After success, restore the recorded Auth and provider settings: set each recorded gate back to `1`. A gate that was closed stays unset; never write `0`, which deploy preflight rejects. Deploy the same code through the ordinary path with the bridge input absent or false. Verify readiness shows the restored gates. The bridge creates no Sending proof or authority.
 4. Record the run, the immutable deployment identities and the schema windows in the PR.
 
 ## Stage 5: retire
