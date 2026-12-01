@@ -29,6 +29,7 @@ const settings = copy.settings;
 const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const shell = englishMessages.Product.Shell;
 const route = "/beta/autonomous-sourcing";
+const homeCompanyNamePrefix = "A0 Sourcing Home";
 
 const test = authenticatedTest.extend<{
   bandFixture: Awaited<ReturnType<typeof createSeniorityBandFixture>>;
@@ -36,12 +37,18 @@ const test = authenticatedTest.extend<{
 }>({
   bandFixture: async ({ syntheticSession }, provide) => {
     await provide(
-      await createSeniorityBandFixture(syntheticSession.ids.memberId),
+      await createSeniorityBandFixture(
+        syntheticSession.ids.memberId,
+        homeCompanyNamePrefix,
+      ),
     );
   },
   fixture: async ({ syntheticSession }, provide) => {
     await provide(
-      await createAutonomousSourcingFixture(syntheticSession.ids.memberId),
+      await createAutonomousSourcingFixture(
+        syntheticSession.ids.memberId,
+        homeCompanyNamePrefix,
+      ),
     );
   },
 });
