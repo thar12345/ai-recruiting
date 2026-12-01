@@ -141,7 +141,7 @@ test("production preparation, snapshot and explicit bridge retain source and rel
   );
   assert.match(
     deploy,
-    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=linkedin bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
+    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE="\$\{REVIEWED_SOURCE_PROFILE\}" bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
   );
   assert.match(deploy, /\.head_sha == \$sha and \.head_branch == \$branch/u);
   assert.match(deploy, /--arg branch "\$\{GITHUB_REF#refs\/heads\/\}"/u);

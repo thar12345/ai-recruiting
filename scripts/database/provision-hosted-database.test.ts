@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 import { Client } from "pg";
@@ -4719,7 +4719,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge|--verify-linkedin-staging-bridge|--apply-linkedin-staging-bridge|--verify-linkedin-production-bridge|--apply-linkedin-production-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge|--verify-linkedin-staging-bridge|--apply-linkedin-staging-bridge|--verify-linkedin-production-bridge|--apply-linkedin-production-bridge|--verify-runtime-contract-bridge|--apply-runtime-contract-bridge]",
     ),
   ]);
 });
@@ -5995,4 +5995,186 @@ test("the LinkedIn production CLI verifies and applies only in production", asyn
     "db push",
     "provision",
   ]);
+});
+
+test("the runtime bridge admits only the reviewed projects and every committed restart boundary", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261129093717";
+  let floor = "20261127081500";
+  let connects = 0;
+  Object.defineProperties(Client.prototype, {
+    connect: {
+      configurable: true,
+      value: async () => {
+        connects += 1;
+      },
+    },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: true,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        assert.ok(
+          [
+            "begin transaction read only",
+            "set local role provena_migrator",
+            "commit",
+            "rollback",
+          ].includes(sql),
+          "the compatibility preview must not write",
+        );
+        return { rows: [] };
+      },
+    },
+  });
+  const targets: HostedDatabaseProvisioningConfig[] = [
+    { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
+    {
+      ...config,
+      environment: "production",
+      projectRef: "rnhlaavrhzcjalzhsomi",
+    },
+  ];
+  const verify = (
+    target: HostedDatabaseProvisioningConfig,
+    oldBridge = false,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      oldBridge,
+      false,
+      true,
+    );
+  try {
+    const pairs: [string, string][] = [[revision, floor]];
+    for (const migration of inventory.filter(
+      (item) => item.version > "20261129093717",
+    )) {
+      const sql = readFileSync(
+        new URL(
+          "../../supabase/migrations/" + migration.filename,
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const match =
+        /insert into app[.]schema_revisions[\s\S]+?values\s*\(\s*'(\d{14})'\s*,\s*'(\d{14})'/iu.exec(
+          sql,
+        );
+      assert.ok(match);
+      pairs.push([match[1]!, match[2]!]);
+    }
+    assert.equal(pairs.length, 50);
+    for (const target of targets) {
+      for (const [head, minimum] of pairs) {
+        revision = head;
+        floor = minimum;
+        await verify(target);
+        floor = "20261117030958";
+        await assert.rejects(verify(target));
+      }
+      revision = "20261127080900";
+      floor = "20261117030958";
+      await assert.rejects(verify(target));
+      revision = MAX_SCHEMA_REVISION;
+      floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+      const previousConnects = connects;
+      await assert.rejects(verify({ ...target, projectRef }));
+      await assert.rejects(verify(target, true));
+      assert.equal(
+        connects,
+        previousConnects,
+        "invalid admission fails before database access",
+      );
+    }
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("runtime bridge CLI preview selects one bridge and never provisions", async () => {
+  for (const environment of ["staging", "production"] as const) {
+    const target = {
+      ...config,
+      environment,
+      projectRef:
+        environment === "staging"
+          ? "awlmdhtbmdygijyshhyp"
+          : "rnhlaavrhzcjalzhsomi",
+    };
+    let verified = false;
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(
+        [environment, "--verify-runtime-contract-bridge"],
+        {
+          loadConfig: () => target,
+          nowMilliseconds: () => 0,
+          provisionAndVerify: async () => {
+            assert.fail("preview must not provision");
+          },
+          readInventory: async () => inventory,
+          runSupabase: (args) => {
+            assert.deepEqual(args, ["projects", "list", "--output", "json"]);
+            return {
+              status: 0,
+              stdout: projectOutput({ id: target.projectRef }),
+            };
+          },
+          stderr: (message) => {
+            assert.fail(message);
+          },
+          stdout: () => undefined,
+          verifyReleaseCompatibility: async (
+            received,
+            receivedInventory,
+            ...flags
+          ) => {
+            assert.equal(received, target);
+            assert.equal(receivedInventory, inventory);
+            assert.deepEqual(flags, [
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              true,
+            ]);
+            verified = true;
+          },
+          waitForSsl: async () => {
+            assert.fail("preview must not alter SSL");
+          },
+        },
+      ),
+      0,
+    );
+    assert.equal(verified, true);
+  }
 });

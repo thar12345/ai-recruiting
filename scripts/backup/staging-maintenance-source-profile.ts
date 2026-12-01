@@ -78,6 +78,12 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261116101100",
     workerMinimum: "20261116100100",
   },
+  runtime_20261129: {
+    head: "20261129093717",
+    floor: "20261127081500",
+    webMinimum: "20261129093717",
+    workerMinimum: "20261129093717",
+  },
   linkedin: {
     head: "20261127080900",
     floor: "20261117030958",
@@ -133,7 +139,7 @@ export function maintenanceEnvironmentMatches(
   projectRef: string | undefined,
   sourceSha?: string,
 ): boolean {
-  if (profile === "linkedin") {
+  if (profile === "linkedin" || profile === "runtime_20261129") {
     // One LinkedIn source window serves both environments: staging from main,
     // production from the exact release branch.
     return (
