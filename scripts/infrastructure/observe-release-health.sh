@@ -326,6 +326,7 @@ run_id="$(jq --exit-status --raw-output '
 printf 'Release canary: run_id=%s\n' "$run_id"
 run_file="$RUNNER_TEMP/staging-inngest-canary-run.json"
 completed=false
+# Inngest's run lookup can report a finished run as queued for over a minute.
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
   run_http_status="$(curl --silent --show-error \
     --retry 3 \
@@ -338,7 +339,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25
     --write-out "%{http_code}" \
     "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
   if [[ "${run_http_status}" == "404" ]]; then
-    if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+    if [[ "${attempt}" != "30" ]]; then sleep 10; fi
     continue
   fi
   test "${run_http_status}" = "200"
@@ -365,7 +366,7 @@ case "$run_status" in
   COMPLETED|RUNNING|QUEUED) ;;
   *) printf 'Release canary failed: reason=unexpected_status\n' >&2; exit 1 ;;
 esac
-  if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+  if [[ "${attempt}" != "30" ]]; then sleep 10; fi
 done
 if [[ "$completed" != true ]]; then
   printf 'Release canary failed: reason=completion_not_observed\n' >&2

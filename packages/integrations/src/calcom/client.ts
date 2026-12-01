@@ -95,7 +95,10 @@ async function call<T>(
   }
   if (response.status === 401 || response.status === 403) {
     await response.body?.cancel().catch(() => undefined);
-    return Object.freeze({ outcome: "unauthorized" });
+    return Object.freeze({
+      outcome: "unauthorized",
+      status: response.status === 403 ? 403 : 401,
+    });
   }
   if (response.status === 404 && request.method === "DELETE") {
     await response.body?.cancel().catch(() => undefined);
@@ -162,14 +165,16 @@ export function createCalcomApi(options: CalcomApiOptions): CalcomApiPort {
     return Object.freeze({ outcome: "ok", value: tokens(result.value, now()) });
   }
   const port: CalcomApiPort = {
-    exchangeAuthorizationCode(code: string, verifier: string | null) {
-      const form = new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: options.oauth?.redirectUri ?? "",
-      });
-      if (verifier !== null) form.set("code_verifier", verifier);
-      return tokenGrant(form);
+    // cal.com's confidential grant refuses any `code_verifier`, so the
+    // recorded verifier is not sent; see calcomAuthorizationUrl.
+    exchangeAuthorizationCode(code: string) {
+      return tokenGrant(
+        new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: options.oauth?.redirectUri ?? "",
+        }),
+      );
     },
     refreshAccessToken(refreshToken: string) {
       return tokenGrant(
