@@ -5,11 +5,11 @@
 // them the same way. The switch itself is never written here: a story reaches
 // it through the page, and the fixture only reads what the door stored.
 //
-// Every Company is new per call. Company names start with "Aaa" so the page's
-// Company-then-title order lists these Roles first however many Roles other
-// stories have left active. Settings, audit and idempotency rows are history a
-// test must not remove, and local and CI databases are rebuilt by
-// `pnpm local:setup`.
+// Every Company is new per call. Early company names keep these Roles near the
+// top of the capped, Company-then-title list. A spec that opens the list can
+// use a separate prefix to stay ahead of fixtures from earlier specs.
+// Keep settings, audit and idempotency history. `pnpm local:setup` rebuilds
+// local and CI databases.
 
 import { randomUUID } from "node:crypto";
 
@@ -103,10 +103,11 @@ export async function insertCompany(
   owner: Client,
   memberId: string,
   withCompanyBrain: boolean,
+  namePrefix = "Aaa Autonomous",
 ): Promise<Readonly<{ companyId: string; companyName: string }>> {
   const suffix = randomUUID().slice(0, 8);
   const companyId = randomUUID();
-  const companyName = `Aaa Autonomous ${suffix}`;
+  const companyName = `${namePrefix} ${suffix}`;
   await owner.query(
     `insert into app.companies (id, name, slug, time_zone, created_by_member_id)
      values ($1::uuid, $2::text, $3::text, 'America/New_York', $4::uuid)`,
@@ -226,10 +227,11 @@ export async function insertRole(
 /** A Company with a Company Brain, and a second Company without one. */
 export async function createAutonomousSourcingFixture(
   memberId: string,
+  namePrefix?: string,
 ): Promise<AutonomousSourcingFixture> {
   return withMigrator(async (owner) => {
-    const company = await insertCompany(owner, memberId, true);
-    const bare = await insertCompany(owner, memberId, false);
+    const company = await insertCompany(owner, memberId, true, namePrefix);
+    const bare = await insertCompany(owner, memberId, false, namePrefix);
     return Object.freeze({
       companyId: company.companyId,
       companyName: company.companyName,
@@ -282,14 +284,17 @@ export async function createAutonomousSourcingFixture(
  * band and one that has a band, in a single Company with a Company Brain. The Role Brains
  * record complete coverage, so the Role page can open them.
  */
-export async function createSeniorityBandFixture(memberId: string): Promise<
+export async function createSeniorityBandFixture(
+  memberId: string,
+  namePrefix?: string,
+): Promise<
   Readonly<{
     noBandRole: AutonomousSourcingRole;
     readyRole: AutonomousSourcingRole;
   }>
 > {
   return withMigrator(async (owner) => {
-    const company = await insertCompany(owner, memberId, true);
+    const company = await insertCompany(owner, memberId, true, namePrefix);
     return Object.freeze({
       noBandRole: await insertRole(
         owner,
