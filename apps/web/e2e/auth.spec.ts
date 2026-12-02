@@ -167,6 +167,77 @@ for (const viewport of viewports) {
 }
 
 anonymousTest(
+  "opens and closes the public home closing search CTA",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await expect(page.getByRole("main")).toBeVisible();
+
+    const start = page
+      .getByRole("region")
+      .and(page.locator('[aria-labelledby="search-cta-title"]'))
+      .getByRole("button");
+    await start.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(start).toBeFocused();
+    await expectNoHorizontalOverflow(page, 390);
+  },
+);
+
+anonymousTest(
+  "matches the public home hero artwork to the next section on scroll",
+  async ({ page }) => {
+    const viewport = { width: 390, height: 844 };
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 1 }),
+    ).toBeVisible();
+
+    const art = page.locator(".hero-art");
+    const destination = page.locator(".introduction-art");
+    const initial = await art.boundingBox();
+    expect(initial).toMatchObject({ x: 0, y: 0, width: viewport.width });
+    expect(initial?.height).toBeGreaterThanOrEqual(viewport.height);
+    await expect(destination).toBeVisible();
+
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.mouse.wheel(0, viewport.height / 2);
+    await expect
+      .poll(async () => (await art.boundingBox())?.width)
+      .toBeLessThan(viewport.width);
+    await page
+      .locator("#intel")
+      .evaluate((section) => section.scrollIntoView());
+    await expect
+      .poll(async () => {
+        const [image, slot] = await Promise.all([
+          art.boundingBox(),
+          destination.boundingBox(),
+        ]);
+        if (!image || !slot) return Infinity;
+        return Math.max(
+          Math.abs(image.x - slot.x),
+          Math.abs(image.y - slot.y),
+          Math.abs(image.width - slot.width),
+          Math.abs(image.height - slot.height),
+        );
+      })
+      .toBeLessThan(1);
+    await expectNoHorizontalOverflow(page, viewport.width);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(destination).toBeHidden();
+    await expect(art).toHaveCSS("transform", "none");
+  },
+);
+
+anonymousTest(
   "submits a search request from the public home",
   async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

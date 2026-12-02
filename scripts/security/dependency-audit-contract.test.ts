@@ -50,18 +50,18 @@ test("the minimatch advisory exception cannot hide an affected modern version", 
   }
 });
 
+test("terser versions include the fix for GHSA-6jpm-p5cq-9q44", () => {
+  for (const version of lockedVersions("terser")) {
+    assert.ok(atLeast(version, [5, 51, 3]), version);
+  }
+});
+
 test("glob versions with AbortSignal support include the cancellation fix", () => {
   for (const version of lockedVersions("glob")) {
     assert.ok(
       Number(version.split(".")[0]) < 9 || atLeast(version, [14, 0, 2]),
       version,
     );
-  }
-});
-
-test("Terser includes the input source map content disclosure fix", () => {
-  for (const version of lockedVersions("terser")) {
-    assert.ok(atLeast(version, [5, 51, 3]), version);
   }
 });
 

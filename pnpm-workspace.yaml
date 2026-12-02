@@ -77,8 +77,8 @@ overrides:
   "glob@>=9.0.0 <14.0.6": "14.0.6"
   # Keep modern minimatch patched for optimizer amplification, quadratic
   # compilation (GHSA-cf2h-pxjq-68xw), and escaping (GHSA-c859-jr93-m5j4).
-  "minimatch@>=9.0.0 <11.0.9": "11.0.9"
-  # GHSA-6jpm-p5cq-9q44 prevents input source contents leaking into output maps.
+  "minimatch@>=7.4.0 <11.0.9": "11.0.9"
+  # Vite pulls in Terser below the fix for GHSA-6jpm-p5cq-9q44.
   "terser@>=5.0.0 <5.51.3": "5.51.3"
   # GHSA-ghv9-86vm-4v8m fixes Windows batch argument escaping.
   "cross-spawn@>=7.0.0 <7.1.0": "7.1.0"
