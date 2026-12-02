@@ -1,8 +1,9 @@
-import { expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
-import { test } from "./authenticated-test";
+import { expect, test } from "./authenticated-test";
+import { workspaceMain } from "./landmarks";
 
 const copy = englishMessages.V2.Sourcing;
 const pauseCopy = englishMessages.Product.AutonomousSourcing.role.pause;
@@ -262,7 +263,9 @@ test.describe("v2 sourcing on desktop", () => {
     page,
   }) => {
     await openSourcing(page, "?state=loading");
-    await expect(page.getByText(copy.view.loading)).toBeAttached();
+    await expect(
+      workspaceMain(page).getByText(copy.view.loading, { exact: true }),
+    ).toBeAttached();
     await expect(cardNames(page)).toHaveCount(0);
 
     await openSourcing(page, "?state=unavailable&view=targets");
