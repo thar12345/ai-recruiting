@@ -61,12 +61,9 @@
     />
     <link
       rel="stylesheet"
-      href="/landing-assets/styles.css?v=provena-select-picker"
+      href="/landing-assets/styles.css?v=provena-header-cta"
     />
-    <script
-      src="/landing-assets/site.js?v=provena-direct-intake"
-      defer
-    ></script>
+    <script src="/landing-assets/site.js?v=provena-header-cta" defer></script>
   </head>
   <body id="top">
     <a class="skip-link" href="#main">Skip to content</a>
@@ -80,107 +77,136 @@
         />
         <span>Provena</span>
       </a>
-      <nav aria-label="Main navigation">
-        <button
-          class="button"
-          type="button"
-          aria-haspopup="dialog"
-          aria-controls="start"
-          data-open-search
-          disabled
-        >
-          Start a search
-        </button>
-      </nav>
+      <button
+        class="button"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="start"
+        data-open-search
+        disabled
+      >
+        Start a search
+      </button>
     </header>
     <main id="main">
-      <section class="inset hero" aria-labelledby="hero-title">
-        <div class="hero-panel">
+      <div class="hero-story">
+        <div class="hero-art" aria-hidden="true">
           <div class="hero-light" aria-hidden="true"></div>
           <div class="hero-vignette" aria-hidden="true"></div>
-
-          <p class="eyebrow hero-kicker">AI native search firm</p>
-          <h1 id="hero-title">Surface talent.<br />Predict the move.</h1>
-          <p class="hero-description">
-            We track who performs, where they are and when they’re ready to
-            move. Then we bring you the people who want to talk.
-          </p>
-          <p class="backed-by">
-            Backed by angels from <strong>Anthropic</strong>,
-            <strong>Google</strong> and <strong>Robinhood</strong>
-          </p>
         </div>
-      </section>
+        <section class="inset hero" aria-labelledby="hero-title">
+          <div class="hero-panel">
+            <h1 id="hero-title">Illuminate talent.<br />Capture the move.</h1>
+          </div>
+        </section>
 
-      <section class="introduction" id="intel" aria-labelledby="intel-title">
-        <p class="introduction-kicker">Introducing</p>
-        <h2 id="intel-title">Signal Search</h2>
-        <p class="introduction-description">
-          A managed recruiting service built around timing. Tell us who you
-          need. We find people with the right experience, look for signs they’re
-          ready to move, and reach out to them for you in your voice.
-        </p>
-        <button
-          class="button"
-          type="button"
-          aria-haspopup="dialog"
-          aria-controls="start"
-          data-open-search
-          disabled
-        >
-          Start a search
-        </button>
-      </section>
+        <section class="introduction" id="intel" aria-labelledby="intel-title">
+          <div class="introduction-art" aria-hidden="true"></div>
+          <p class="introduction-kicker">Introducing</p>
+          <h2 id="intel-title">Signal Search</h2>
+          <p class="introduction-description">
+            A managed recruiting service built around timing. Tell us who you
+            need. We find people with the right experience, look for signs
+            they’re ready to move, and reach out to them for you in your voice.
+          </p>
+          <button
+            class="button"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="start"
+            data-open-search
+            disabled
+          >
+            Start a search
+          </button>
+        </section>
+      </div>
 
       <section class="capabilities" aria-label="Capabilities">
         <div class="capability-track">
           <ul class="capability-cards">
             <li class="capability-card">
-              <p class="eyebrow">Surface</p>
+              <p class="eyebrow">Sourcing</p>
               <div>
-                <h3>The people behind the titles</h3>
-                <p>Ranked by how their teams performed, not by logo.</p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Tracking</p>
-              <div>
-                <h3>Who’s ready to move</h3>
+                <h3>Find talent by what they’ve built</h3>
                 <p>
-                  New managers, flat rounds, tender offers and vesting cliffs.
+                  Search career histories with a plain-language hiring brief.
                 </p>
               </div>
             </li>
             <li class="capability-card">
-              <p class="eyebrow">Workforce</p>
+              <p class="eyebrow">Move signals</p>
               <div>
-                <h3>How every team is built</h3>
-                <p>Headcount, structure, tenure and where people go next.</p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Context</p>
-              <div>
-                <h3>Every title, in context</h3>
+                <h3>Spot who might be ready to move</h3>
                 <p>
-                  An AE at 30 people and at 3,000 people are different jobs.
+                  Track leadership changes, hiring shifts, and funding rounds.
                 </p>
               </div>
             </li>
             <li class="capability-card">
-              <p class="eyebrow">Evidence</p>
+              <p class="eyebrow">Outreach</p>
               <div>
-                <h3>Why each person fits</h3>
+                <h3>Reach out in your voice</h3>
                 <p>
-                  Quoted from their profile, with what still needs checking.
+                  Review tailored emails and LinkedIn messages before they go
+                  out.
                 </p>
+              </div>
+            </li>
+            <li class="capability-card">
+              <p class="eyebrow">MCP Connect</p>
+              <div>
+                <h3>Bring hiring context from Claude</h3>
+                <p>
+                  Connect by invitation and share the role and team context you
+                  choose.
+                </p>
+              </div>
+            </li>
+            <li class="capability-card">
+              <p class="eyebrow">Company research</p>
+              <div>
+                <h3>See how teams were built</h3>
+                <p>Compare headcount, tenure, and hiring trends over time.</p>
+              </div>
+            </li>
+            <li class="capability-card">
+              <p class="eyebrow">Candidate review</p>
+              <div>
+                <h3>See why each candidate fits</h3>
+                <p>
+                  Check evidence from their profile against your hiring brief.
+                </p>
+              </div>
+            </li>
+            <li class="capability-card">
+              <p class="eyebrow">Slack Connect</p>
+              <div>
+                <h3>Review candidates in Slack</h3>
+                <p>Approve or pass on candidates from your shared channel.</p>
+              </div>
+            </li>
+            <li class="capability-card">
+              <p class="eyebrow">Inbox</p>
+              <div>
+                <h3>Track candidate replies</h3>
+                <p>
+                  See who’s interested and which conversations need a follow-up.
+                </p>
+              </div>
+            </li>
+            <li class="capability-card">
+              <p class="eyebrow">Scheduling</p>
+              <div>
+                <h3>See when interviews are booked</h3>
+                <p>Track candidate bookings with your team through Cal.com.</p>
               </div>
             </li>
             <li class="capability-card">
               <p class="eyebrow">Learning</p>
               <div>
-                <h3>Sharper every search</h3>
-                <p>Each approval, pass and hire feeds the next round.</p>
+                <h3>Sharpen the next shortlist</h3>
+                <p>Put feedback from passes, interviews, and hires to work.</p>
               </div>
             </li>
           </ul>
@@ -196,9 +222,7 @@
           <div class="search-method-copy">
             <h2 id="intelligence-title">Talent Intelligence</h2>
             <p class="section-description">
-              Find people based on what they’ve done, spot signals that they
-              might be ready to move, and see how their teams were built and how
-              they performed. Together, that tells us who to approach and when.
+              We find proven performers ready to move.
             </p>
             <div class="signal-carousel">
               <div class="signal-track">
@@ -260,9 +284,8 @@
           <div class="search-method-copy">
             <h2 id="recruiting-model-title">Custom Trained Model</h2>
             <p class="section-description">
-              Our recruiting model learns from real hiring decisions. It weighs
-              role fit, willingness to move, and compensation together, so we
-              can reach the right people at the right time.
+              We train a model to rank candidates by fit, timing, and
+              compensation.
             </p>
           </div>
           <div class="search-method-art method-signals" aria-hidden="true">
@@ -279,9 +302,7 @@
           <div class="search-method-copy">
             <h2 id="learning-loop-title">Self Learning Loop</h2>
             <p class="section-description">
-              Each pass, interview, and hire tells us what to look for next. We
-              use your feedback to refine the shortlist and carry what we learn
-              into future searches.
+              We use your feedback to sharpen each search.
             </p>
           </div>
           <div class="search-method-art method-feedback" aria-hidden="true">
@@ -315,230 +336,56 @@
 
       <section class="facts" aria-labelledby="facts-title">
         <div class="facts-content">
-          <h2 id="facts-title">What powers Provena</h2>
-          <p class="facts-caption">
-            We connect career histories, public posts, and company changes to
-            find people worth speaking to.
-          </p>
-          <div class="facts-layout">
-            <div>
-              <dl class="search-counts">
-                <div>
-                  <dt>Searchable professional profiles</dt>
-                  <dd>100M+</dd>
-                </div>
-                <div>
-                  <dt>U.S. startups indexed</dt>
-                  <dd>93K</dd>
-                </div>
-              </dl>
-            </div>
-            <div class="facts-charts">
-              <div
-                class="facts-chart-controls"
-                role="group"
-                aria-label="Chart views"
-                hidden
-              >
-                <button
-                  type="button"
-                  aria-controls="facts-chart-coverage"
-                  aria-pressed="true"
-                >
-                  Coverage
-                </button>
-                <button
-                  type="button"
-                  aria-controls="facts-chart-depth"
-                  aria-pressed="false"
-                >
-                  Record depth
-                </button>
-                <button
-                  type="button"
-                  aria-controls="facts-chart-filters"
-                  aria-pressed="false"
-                >
-                  Filters
-                </button>
-                <button
-                  type="button"
-                  class="facts-chart-rotation"
-                  aria-label="Pause chart rotation"
-                >
-                  Pause
-                </button>
-              </div>
-              <div class="facts-chart-stage">
-                <figure class="facts-chart" id="facts-chart-coverage">
-                  <figcaption>Searchable records</figcaption>
-                  <div class="facts-chart-plot">
-                    <div class="facts-chart-axis" aria-hidden="true">
-                      <span>100M</span><span>75M</span><span>50M</span>
-                      <span>25M</span><span>0</span>
-                    </div>
-                    <ul class="facts-chart-bars" role="list">
-                      <li style="--value: 60%">
-                        <span>Company profiles</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="60 million or more"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: 100%">
-                        <span>Professional profiles</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="100 million or more"
-                          ></div>
-                        </div>
-                      </li>
-                    </ul>
-                  </div>
-                </figure>
-                <figure
-                  class="facts-chart"
-                  id="facts-chart-depth"
-                  style="--grid-step: 20%"
-                >
-                  <figcaption>Data points per record</figcaption>
-                  <div class="facts-chart-plot">
-                    <div class="facts-chart-axis" aria-hidden="true">
-                      <span>250</span><span>200</span><span>150</span>
-                      <span>100</span><span>50</span><span>0</span>
-                    </div>
-                    <ul class="facts-chart-bars" role="list">
-                      <li style="--value: 4%">
-                        <span>Social posts</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="10 or more"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: 12%">
-                        <span>Job listings</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="30 or more"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: 36%">
-                        <span>People</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="90 or more"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: 100%">
-                        <span>Companies</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="250 or more"
-                          ></div>
-                        </div>
-                      </li>
-                    </ul>
-                  </div>
-                </figure>
-                <figure
-                  class="facts-chart"
-                  id="facts-chart-filters"
-                  style="--grid-step: calc(100% / 6)"
-                >
-                  <figcaption>Search brief criteria</figcaption>
-                  <div class="facts-chart-plot">
-                    <span class="facts-chart-axis-title"
-                      >Filters per category</span
-                    >
-                    <div class="facts-chart-axis" aria-hidden="true">
-                      <span>6</span><span>5</span><span>4</span><span>3</span>
-                      <span>2</span><span>1</span><span>0</span>
-                    </div>
-                    <ul class="facts-chart-bars" role="list">
-                      <li style="--value: calc(100% / 6)">
-                        <span>Pay</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="One criterion: compensation range"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: calc(100% / 6)">
-                        <span>Must-haves</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="One criterion: role-specific requirements"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: 50%">
-                        <span>Seniority</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="Three criteria: level, years of experience and team leadership"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: 50%">
-                        <span>Education</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="Three criteria: degree, field of study and schools"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: calc(200% / 3)">
-                        <span>Location</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="Four criteria: country, city or region, work arrangement and relocation"
-                          ></div>
-                        </div>
-                      </li>
-                      <li style="--value: 100%">
-                        <span>Company</span>
-                        <div class="facts-chart-track">
-                          <div
-                            class="facts-chart-bar"
-                            role="img"
-                            aria-label="Six criteria: target employers, excluded employers, industry, funding stage, funding raised and growth"
-                          ></div>
-                        </div>
-                      </li>
-                    </ul>
-                  </div>
-                </figure>
-              </div>
-            </div>
+          <h2 id="facts-title">What it’s like to work with Provena</h2>
+          <div class="metric-grid">
+            <dl class="metric-card">
+              <dt>Searchable professional profiles</dt>
+              <dd class="metric-value">100M+</dd>
+            </dl>
+            <dl class="metric-card">
+              <dt>U.S. startups indexed</dt>
+              <dd class="metric-value">93K</dd>
+            </dl>
+            <dl class="metric-card">
+              <dt>Time to first candidate</dt>
+              <dd class="metric-value">24 hours</dd>
+            </dl>
+            <dl class="metric-card">
+              <dt>Positive reply rate</dt>
+              <dd class="metric-value">24%</dd>
+            </dl>
+            <dl class="metric-card">
+              <dt>Cheaper than traditional recruiting agencies</dt>
+              <dd class="metric-value">50%</dd>
+            </dl>
           </div>
         </div>
       </section>
+      <div class="closing">
+        <div class="closing-content">
+          <section class="search-cta" aria-labelledby="search-cta-title">
+            <div>
+              <h2 id="search-cta-title">
+                Meet the people who can build the future.
+              </h2>
+              <p class="section-description">
+                Share what you need and we’ll walk you through Signal Search on
+                a short call.
+              </p>
+            </div>
+            <button
+              class="button"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="start"
+              data-open-search
+              disabled
+            >
+              Start a search
+            </button>
+          </section>
+        </div>
+      </div>
     </main>
 
     <dialog

@@ -1,5 +1,60 @@
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
 
+function mountHeroMatchCut(story) {
+  const hero = story.querySelector(".hero");
+  const art = story.querySelector(".hero-art");
+  const destination = story.querySelector(".introduction-art");
+  let frame = 0;
+
+  function render() {
+    frame = 0;
+    if (motionPreference.matches) return;
+
+    const heroBounds = hero.getBoundingClientRect();
+    const destinationBounds = destination.getBoundingClientRect();
+    const scroll = Math.min(heroBounds.height, Math.max(0, -heroBounds.top));
+    const progress = scroll / heroBounds.height;
+    const eased = progress * progress * (3 - 2 * progress);
+    const x = (destinationBounds.left - heroBounds.left) * eased;
+    const landingInset = destinationBounds.top - heroBounds.bottom;
+    const y = scroll + landingInset * eased;
+    const width =
+      heroBounds.width + (destinationBounds.width - heroBounds.width) * eased;
+    const height =
+      heroBounds.height +
+      (destinationBounds.height - heroBounds.height) * eased;
+
+    art.style.setProperty("--hero-art-x", `${x}px`);
+    art.style.setProperty("--hero-art-y", `${y}px`);
+    art.style.setProperty("--hero-art-width", `${width}px`);
+    art.style.setProperty("--hero-art-height", `${height}px`);
+    art.style.setProperty("--hero-match-cut-progress", eased);
+    hero.style.setProperty(
+      "--hero-copy-opacity",
+      Math.max(0, 1 - 3 * progress),
+    );
+  }
+
+  function scheduleRender() {
+    if (!motionPreference.matches && !frame)
+      frame = requestAnimationFrame(render);
+  }
+
+  function syncMotion() {
+    story.classList.toggle("is-match-cut", !motionPreference.matches);
+    scheduleRender();
+  }
+
+  const resizeObserver = new ResizeObserver(scheduleRender);
+  resizeObserver.observe(hero);
+  resizeObserver.observe(destination);
+  document.addEventListener("scroll", scheduleRender, { passive: true });
+  motionPreference.addEventListener("change", syncMotion);
+  syncMotion();
+}
+
+mountHeroMatchCut(document.querySelector(".hero-story"));
+
 function mountMarquee(viewport) {
   const track = viewport.firstElementChild;
   const duplicate = track.firstElementChild.cloneNode(true);
@@ -317,78 +372,6 @@ function mountRoleMemory(card) {
 }
 
 mountRoleMemory(document.querySelector(".method-feedback"));
-
-function mountFactsChart(chartGroup) {
-  const controls = chartGroup.querySelector(".facts-chart-controls");
-  const rotation = controls.querySelector(".facts-chart-rotation");
-  const views = Array.from(
-    controls.querySelectorAll("button[aria-controls]"),
-    (button) => ({
-      button,
-      figure: document.getElementById(button.getAttribute("aria-controls")),
-    }),
-  );
-  let activeIndex = 0;
-  let visible = false;
-  let paused = false;
-  let timer;
-
-  function showView(index) {
-    activeIndex = index;
-    views.forEach(({ button, figure }, viewIndex) => {
-      const active = viewIndex === index;
-      button.setAttribute("aria-pressed", String(active));
-      figure.classList.toggle("is-active", active);
-      figure.setAttribute("aria-hidden", String(!active));
-    });
-  }
-
-  function syncRotation() {
-    clearTimeout(timer);
-    if (paused || !visible || document.hidden || motionPreference.matches)
-      return;
-    timer = setTimeout(() => {
-      showView((activeIndex + 1) % views.length);
-      syncRotation();
-    }, 7000);
-  }
-
-  function syncControls() {
-    rotation.hidden = motionPreference.matches;
-    const action = paused ? "Play" : "Pause";
-    rotation.textContent = action;
-    rotation.setAttribute("aria-label", `${action} chart rotation`);
-    syncRotation();
-  }
-
-  views.forEach(({ button }, index) => {
-    button.addEventListener("click", () => {
-      paused = true;
-      showView(index);
-      syncControls();
-    });
-  });
-  rotation.addEventListener("click", () => {
-    paused = !paused;
-    syncControls();
-  });
-  new IntersectionObserver(
-    ([entry]) => {
-      visible = entry.intersectionRatio >= 0.5;
-      syncRotation();
-    },
-    { threshold: 0.5 },
-  ).observe(chartGroup);
-  document.addEventListener("visibilitychange", syncRotation);
-  motionPreference.addEventListener("change", syncControls);
-
-  showView(0);
-  chartGroup.classList.add("is-interactive");
-  syncControls();
-  controls.hidden = false;
-}
-
-mountFactsChart(document.querySelector(".facts-charts"));
 
 const searchDialog = document.querySelector(".search-dialog");
 const searchForm = searchDialog.querySelector(".search-form");
