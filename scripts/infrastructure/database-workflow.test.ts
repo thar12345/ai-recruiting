@@ -113,7 +113,7 @@ test("the full regression retains recovery, integration and later concurrency in
   assert.match(regressionWorkflow, /schedule:[\s\S]*workflow_dispatch:/u);
 });
 
-test("full browser regression runs two isolated lanes without cancelling the other on failure", () => {
+test("full browser regression partitions production across isolated runners and retains every gate suite", () => {
   const browser = regressionWorkflow.slice(
     regressionWorkflow.indexOf("  browser:"),
   );
@@ -121,15 +121,28 @@ test("full browser regression runs two isolated lanes without cancelling the oth
   assert.match(browser, /timeout-minutes: 75/u);
   assert.match(
     browser,
-    /strategy:\n {6}fail-fast: false\n {6}max-parallel: 2\n {6}matrix:\n {8}lane: \[production, gates\]/u,
+    /strategy:\n {6}fail-fast: false\n {6}max-parallel: 2\n {6}matrix:\n {8}include:/u,
+  );
+  assert.deepEqual(
+    [
+      ...browser.matchAll(
+        /- lane: (production|gates)\n {12}shard: (\S+)\n {12}arguments: ([^\n]+)\n {12}report: (\S+)/gu,
+      ),
+    ].map((match) => match.slice(1)),
+    [
+      ["production", "1/3", "--shard=1/3", "production-1-of-3"],
+      ["production", "2/3", "--shard=2/3", "production-2-of-3"],
+      ["production", "3/3", "--shard=3/3", "production-3-of-3"],
+      ["gates", "all", '""', "gates"],
+    ],
   );
   assert.match(
     browser,
-    /- run: pnpm local:setup\n {6}- run: pnpm test:e2e:install\n {6}- run: pnpm test:e2e:ci:\$\{\{ matrix\.lane \}\}/u,
+    /- run: pnpm local:setup\n {6}- run: pnpm test:e2e:install\n {6}- run: pnpm test:e2e:ci:\$\{\{ matrix\.lane \}\} \$\{\{ matrix\.arguments \}\}/u,
   );
   assert.match(
     browser,
-    /if: always\(\)[\s\S]*name: regression-browser-\$\{\{ matrix\.lane \}\}-\$\{\{ github\.run_attempt \}\}/u,
+    /if: always\(\)[\s\S]*name: regression-browser-\$\{\{ matrix\.report \}\}-\$\{\{ github\.run_attempt \}\}/u,
   );
 });
 

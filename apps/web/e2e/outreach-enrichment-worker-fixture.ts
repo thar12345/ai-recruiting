@@ -1,34 +1,62 @@
-import {
-  InngestTestEngine,
-  mockCtx,
-} from "../../workflows/node_modules/@inngest/test/dist/index.js";
-import { createEnrichCampaignMember } from "../../workflows/src/inngest/enrich-campaign-member.js";
-import { createEnrichPublication } from "../../workflows/src/inngest/enrich-publication.js";
-import { createOutboxDispatcher } from "../../workflows/src/inngest/outbox-dispatcher.js";
-import { inngestCheckpoints } from "../../workflows/src/test/inngest-checkpoints.js";
-
-import {
-  runSyntheticEnrichmentWorkerInChild,
-  seedSyntheticPreviousEnrichmentGlobals,
-  type SyntheticWorkerComposition,
-  type SyntheticWorkerProcessFixtureMode,
+import type {
+  SyntheticEnrichmentScenario,
+  SyntheticWorkerComposition,
+  SyntheticWorkerProcessFixtureMode,
 } from "./outreach-members-fixture";
 
-const composition = {
-  InngestTestEngine,
-  createChild: createEnrichCampaignMember,
-  createCheckpointRun: inngestCheckpoints,
-  createDispatcher: createOutboxDispatcher,
-  createParent: createEnrichPublication,
-  mockCtx,
-} as unknown as SyntheticWorkerComposition;
+async function runWorker(
+  roleId: string,
+  scenario: SyntheticEnrichmentScenario,
+  targetName?: string,
+) {
+  // Process-only probes have a two-second deadline and do not need the worker graph.
+  const [engine, child, parent, dispatcher, checkpoints, fixture] =
+    await Promise.all([
+      import("../../workflows/node_modules/@inngest/test/dist/index.js"),
+      import("../../workflows/src/inngest/enrich-campaign-member.js"),
+      import("../../workflows/src/inngest/enrich-publication.js"),
+      import("../../workflows/src/inngest/outbox-dispatcher.js"),
+      import("../../workflows/src/test/inngest-checkpoints.js"),
+      import("./outreach-members-fixture"),
+    ]);
+  const composition = {
+    InngestTestEngine: engine.InngestTestEngine,
+    createChild: child.createEnrichCampaignMember,
+    createCheckpointRun: checkpoints.inngestCheckpoints,
+    createDispatcher: dispatcher.createOutboxDispatcher,
+    createParent: parent.createEnrichPublication,
+    mockCtx: engine.mockCtx,
+  } as unknown as SyntheticWorkerComposition;
+
+  return fixture.runSyntheticEnrichmentWorkerInChild(
+    roleId,
+    scenario,
+    composition,
+    targetName,
+  );
+}
 
 function sendChildResult(message: unknown, exitCode: number): void {
   if (process.send === undefined) process.exit(1);
   process.send(message, (error) => process.exit(error === null ? exitCode : 1));
 }
 
-function runProcessFixture(mode: SyntheticWorkerProcessFixtureMode): void {
+function sendChildError(error: unknown): void {
+  sendChildResult(
+    {
+      kind: "error",
+      message:
+        error instanceof Error
+          ? error.message.slice(0, 500)
+          : "unknown worker failure",
+    },
+    1,
+  );
+}
+
+async function runProcessFixture(
+  mode: SyntheticWorkerProcessFixtureMode,
+): Promise<void> {
   if (mode === "exit-code") {
     console.log("fixture-exit-stdout");
     console.error("fixture-exit-stderr");
@@ -56,6 +84,8 @@ function runProcessFixture(mode: SyntheticWorkerProcessFixtureMode): void {
     setTimeout(() => process.exit(9), 20);
     return;
   }
+  const { seedSyntheticPreviousEnrichmentGlobals } =
+    await import("./outreach-members-fixture");
   process.once("SIGTERM", () => {
     void seedSyntheticPreviousEnrichmentGlobals("mutated").then(
       () => {
@@ -83,7 +113,7 @@ process.once("message", (message: unknown) => {
       request.mode === "signal" ||
       request.mode === "timeout-late-write")
   ) {
-    runProcessFixture(request.mode);
+    void runProcessFixture(request.mode).catch(sendChildError);
     return;
   }
   if (
@@ -99,23 +129,12 @@ process.once("message", (message: unknown) => {
     sendChildResult({ kind: "error", message: "invalid child request" }, 1);
     return;
   }
-  void runSyntheticEnrichmentWorkerInChild(
+  void runWorker(
     request.roleId,
     request.scenario,
-    composition,
     typeof request.targetName === "string" ? request.targetName : undefined,
   ).then(
     (result) => sendChildResult({ kind: "settled", ...result }, 0),
-    (error: unknown) =>
-      sendChildResult(
-        {
-          kind: "error",
-          message:
-            error instanceof Error
-              ? error.message.slice(0, 500)
-              : "unknown worker failure",
-        },
-        1,
-      ),
+    sendChildError,
   );
 });
