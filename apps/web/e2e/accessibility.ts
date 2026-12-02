@@ -82,9 +82,13 @@ export async function expectNoAccessibilityViolations({
     ]);
   }, animationSettleTimeoutMs);
 
-  const builder = new AxeBuilder({ page }).withTags(
-    ruleGroup === undefined ? wcagTags : accessibilityRuleGroups[ruleGroup],
-  );
+  // Passing-node selectors are expensive on long pages; every violation keeps
+  // its complete node details while all selected rules still run.
+  const builder = new AxeBuilder({ page })
+    .options({ resultTypes: ["violations"] })
+    .withTags(
+      ruleGroup === undefined ? wcagTags : accessibilityRuleGroups[ruleGroup],
+    );
 
   if (allowPageWithoutHeading) {
     builder.disableRules(["page-has-heading-one"]);
