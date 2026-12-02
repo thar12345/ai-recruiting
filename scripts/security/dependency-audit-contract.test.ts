@@ -46,7 +46,13 @@ test("the audit guard rejects unreviewed prereleases instead of omitting them", 
 
 test("the minimatch advisory exception cannot hide an affected modern version", () => {
   for (const version of lockedVersions("minimatch")) {
-    assert.ok(version === "3.1.5" || atLeast(version, [11, 0, 1]), version);
+    assert.ok(version === "3.1.5" || atLeast(version, [11, 0, 8]), version);
+  }
+});
+
+test("terser versions include the fix for GHSA-6jpm-p5cq-9q44", () => {
+  for (const version of lockedVersions("terser")) {
+    assert.ok(atLeast(version, [5, 51, 3]), version);
   }
 });
 
