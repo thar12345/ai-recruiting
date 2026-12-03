@@ -236,6 +236,10 @@ button:focus-visible,
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .hero-story {
+    overflow-anchor: none;
+  }
+
   .hero-portal.is-ready {
     transition: opacity 300ms ease-out;
   }
@@ -270,7 +274,8 @@ button:focus-visible,
   pointer-events: auto;
 }
 
-.hero-more::after {
+.hero-more::after,
+.introduction-back::before {
   width: 8px;
   height: 8px;
   border-right: 2px solid;
@@ -371,6 +376,10 @@ button:focus-visible,
 
 .has-hero-reveal .introduction {
   padding-block: 0;
+}
+
+.introduction-back {
+  display: none;
 }
 
 .introduction-kicker {
@@ -756,6 +765,33 @@ button:focus-visible,
 }
 
 @media (max-width: 680px) {
+  .introduction {
+    padding-block-start: 0;
+  }
+
+  .introduction-back {
+    display: grid;
+    width: fit-content;
+    min-height: 44px;
+    place-content: center;
+    justify-items: center;
+    gap: 4px;
+    margin: 16px auto 24px;
+    padding-inline: 12px;
+    color: var(--muted-ink);
+    font-size: 15px;
+    text-decoration: none;
+  }
+
+  .introduction-back::before {
+    transform: rotate(225deg);
+  }
+
+  .introduction-back:hover,
+  .introduction-back:focus-visible {
+    color: var(--accent-hover);
+  }
+
   .intelligence-display {
     grid-template-columns: 1fr;
     gap: 16px;
@@ -1639,7 +1675,8 @@ button:focus-visible,
 }
 
 .search-cta h2 {
-  margin: 0 0 16px;
+  flex: 1 1 320px;
+  margin: 0;
   font-size: clamp(34px, 4vw, 54px);
   font-weight: 400;
   line-height: 1.1;
@@ -1671,14 +1708,6 @@ button:focus-visible,
     var(--panel-surface) 75%
   );
   color: var(--panel-ink);
-}
-
-.search-cta .section-description {
-  color: var(--panel-muted);
-}
-
-.search-cta > div {
-  flex: 1 1 320px;
 }
 
 .search-cta .button {

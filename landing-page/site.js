@@ -364,6 +364,7 @@ function mountHeroReveal(story) {
         ? Math.min(1, from + distance)
         : Math.max(0, from - distance);
       render();
+      if (!open && progress === 0) scrollTo({ top: 0, behavior: "instant" });
       frame = progress === open ? 0 : requestAnimationFrame(advance);
     }
     frame = requestAnimationFrame(advance);

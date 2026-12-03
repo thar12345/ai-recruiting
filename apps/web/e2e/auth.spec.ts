@@ -306,7 +306,7 @@ anonymousTest(
       .getByRole("region", { name: landing.closingTitle })
       .getByRole("button", { name: landing.joinWaitlist });
     await expect(page.getByRole("contentinfo")).toContainText(
-      "Talent intelligence for recruiting agents.",
+      landing.footerTagline,
     );
     await start.press("Enter");
     const dialog = page.getByRole("dialog", { name: landing.joinWaitlist });
@@ -463,6 +463,35 @@ anonymousTest(
   },
 );
 
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  anonymousTest(
+    `returns to the public home hero from the mobile introduction with motion preference ${reducedMotion}`,
+    async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/");
+      const main = page.getByRole("main");
+      const heading = main.getByRole("heading", { level: 1 });
+      const more = main.getByRole("link", { name: "See more", exact: true });
+      const back = main.getByRole("link", {
+        name: landing.goBack,
+        exact: true,
+      });
+
+      await expect(heading).toBeInViewport();
+      await more.click();
+      await expect(page).toHaveURL(/#intel$/);
+      await expect(back).toBeInViewport();
+      await back.click();
+      await expect(page).toHaveURL(/#top$/);
+      await expect(heading).toBeInViewport();
+      await expect(more).toBeInViewport();
+      await expect(more).toHaveCSS("opacity", "1");
+      await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    },
+  );
+}
+
 anonymousTest(
   "shows a static Talent Intelligence introduction on the public home",
   async ({ page }) => {
@@ -472,6 +501,18 @@ anonymousTest(
     const introduction = page.locator("#intel");
     const copy = introduction.locator(".introduction-copy");
     const heading = copy.getByRole("heading", { level: 2 });
+    const back = introduction.getByRole("link", {
+      name: landing.goBack,
+      exact: true,
+    });
+    await expect(back).toBeInViewport();
+    const backBottom = await back.evaluate(
+      (el) => el.getBoundingClientRect().bottom,
+    );
+    const kickerTop = await copy
+      .getByText("Introducing", { exact: true })
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(backBottom).toBeLessThanOrEqual(kickerTop);
     await expect(heading).toBeInViewport();
     await expect(heading).toHaveAccessibleName("Talent Intelligence");
     await expect(copy.getByRole("paragraph")).toHaveText([
@@ -490,6 +531,9 @@ anonymousTest(
       page.getByRole("region", { name: "Capabilities" }),
     ).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 320);
+    await page.setViewportSize({ width: 1_440, height: 900 });
+    await expect(heading).toBeInViewport();
+    await expect(back).toBeHidden();
   },
 );
 

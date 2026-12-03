@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0e1c2a" />
-    <title>Provena | The intelligence layer for talent</title>
+    <title>Provena | The AI search firm with talent intelligence</title>
     <meta
       name="description"
-      content="Explore career histories, company growth, compensation, and hiring outcomes in one connected talent graph."
+      content="Provena finds the people behind the titles, tracks the signals that suggest they’re ready to move, and brings you candidates who want to talk."
     />
     <link rel="canonical" href="https://useprovena.ai/" />
     <meta property="og:type" content="website" />
@@ -19,7 +19,7 @@
     />
     <meta
       property="og:description"
-      content="Explore career histories, company growth, compensation, and hiring outcomes in one connected talent graph."
+      content="The AI search firm with talent intelligence. Meet candidates who want to meet you."
     />
     <meta
       property="og:image"
@@ -59,8 +59,8 @@
       href="/landing-assets/assets/portal-night-still.webp"
       as="image"
     />
-    <link rel="stylesheet" href="/landing-assets/styles.css?v=waitlist" />
-    <script src="/landing-assets/site.js?v=waitlist-name" defer></script>
+    <link rel="stylesheet" href="/landing-assets/styles.css?v=mobile-back" />
+    <script src="/landing-assets/site.js?v=mobile-back" defer></script>
   </head>
   <body id="top">
     <a class="skip-link" href="#main">Skip to content</a>
@@ -105,6 +105,7 @@
             aria-labelledby="intel-title"
             tabindex="-1"
           >
+            <a class="introduction-back" href="#top">{{goBack}}</a>
             <div class="introduction-copy">
               <p class="introduction-kicker">Introducing</p>
               <h2 id="intel-title">Talent Intelligence</h2>
@@ -903,10 +904,7 @@
       <div class="closing">
         <div class="closing-content">
           <section class="search-cta" aria-labelledby="search-cta-title">
-            <div>
-              <h2 id="search-cta-title">{{closingTitle}}</h2>
-              <p class="section-description">{{closingDescription}}</p>
-            </div>
+            <h2 id="search-cta-title">{{closingTitle}}</h2>
             <button
               class="button"
               type="button"
@@ -985,9 +983,7 @@
       <div class="footer-content">
         <div class="footer-top">
           <div>
-            <p class="footer-tagline">
-              Talent intelligence for recruiting agents.
-            </p>
+            <p class="footer-tagline">{{footerTagline}}</p>
             <small>© 2026 Provena</small>
           </div>
           <a class="footer-sign-in" href="/login">{{accountLabel}}</a>
