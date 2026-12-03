@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
-    <title>Provena | The AI search firm with talent intelligence</title>
+    <meta name="theme-color" content="#0e1c2a" />
+    <title>Provena | The intelligence layer for talent</title>
     <meta
       name="description"
-      content="Provena finds the people behind the titles, tracks the signals that suggest they’re ready to move, and brings you candidates who want to talk."
+      content="Explore career histories, company growth, compensation, and hiring outcomes in one connected talent graph."
     />
     <link rel="canonical" href="https://useprovena.ai/" />
     <meta property="og:type" content="website" />
@@ -15,22 +15,22 @@
     <meta property="og:url" content="https://useprovena.ai/" />
     <meta
       property="og:title"
-      content="Provena | Surface talent. Predict the move."
+      content="Provena | Illuminate talent. Predict the move."
     />
     <meta
       property="og:description"
-      content="The AI search firm with talent intelligence. Meet candidates who want to meet you."
+      content="Explore career histories, company growth, compensation, and hiring outcomes in one connected talent graph."
     />
     <meta
       property="og:image"
-      content="https://useprovena.ai/landing-assets/assets/talent-intelligence-share.jpg"
+      content="https://useprovena.ai/landing-assets/assets/night-sky-share.jpg"
     />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Provena. Surface talent. Predict the move."
+      content="Provena. Illuminate talent. Predict the move."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link
@@ -56,14 +56,11 @@
     />
     <link
       rel="preload"
-      href="/landing-assets/assets/talent-intelligence-hero.jpg"
+      href="/landing-assets/assets/portal-night-still.webp"
       as="image"
     />
-    <link
-      rel="stylesheet"
-      href="/landing-assets/styles.css?v=provena-header-cta"
-    />
-    <script src="/landing-assets/site.js?v=provena-header-cta" defer></script>
+    <link rel="stylesheet" href="/landing-assets/styles.css?v=waitlist" />
+    <script src="/landing-assets/site.js?v=waitlist-name" defer></script>
   </head>
   <body id="top">
     <a class="skip-link" href="#main">Skip to content</a>
@@ -85,293 +82,830 @@
         data-open-search
         disabled
       >
-        Start a search
+        {{joinWaitlist}}
       </button>
     </header>
     <main id="main">
       <div class="hero-story">
-        <div class="hero-art" aria-hidden="true">
-          <div class="hero-light" aria-hidden="true"></div>
-          <div class="hero-vignette" aria-hidden="true"></div>
-        </div>
         <section class="inset hero" aria-labelledby="hero-title">
-          <div class="hero-panel">
-            <h1 id="hero-title">Illuminate talent.<br />Capture the move.</h1>
+          <div class="hero-art" aria-hidden="true">
+            <canvas class="hero-portal"></canvas>
           </div>
+          <div class="hero-panel">
+            <h1 id="hero-title">Illuminate talent.<br />Predict the move.</h1>
+            <p class="hero-subtitle">The intelligence layer for talent</p>
+          </div>
+          <a class="hero-more" href="#intel">See more</a>
         </section>
 
-        <section class="introduction" id="intel" aria-labelledby="intel-title">
-          <div class="introduction-art" aria-hidden="true"></div>
-          <p class="introduction-kicker">Introducing</p>
-          <h2 id="intel-title">Signal Search</h2>
-          <p class="introduction-description">
-            A managed recruiting service built around timing. Tell us who you
-            need. We find people with the right experience, look for signs
-            they’re ready to move, and reach out to them for you in your voice.
-          </p>
-          <button
-            class="button"
-            type="button"
-            aria-haspopup="dialog"
-            aria-controls="start"
-            data-open-search
-            disabled
+        <div class="hero-destination">
+          <section
+            class="introduction"
+            id="intel"
+            aria-labelledby="intel-title"
+            tabindex="-1"
           >
-            Start a search
-          </button>
-        </section>
+            <div class="introduction-copy">
+              <p class="introduction-kicker">Introducing</p>
+              <h2 id="intel-title">Talent Intelligence</h2>
+              <p class="introduction-description">
+                {{introductionDescription}}
+              </p>
+            </div>
+            <div class="intelligence-display">
+              <button
+                class="intelligence-globe"
+                hidden
+                type="button"
+                aria-label="Talent intelligence globe"
+                aria-description="Drag left or right to turn the globe. Use the left and right arrow keys to select a card, or press Space to pause or resume rotation."
+                aria-controls="globe-cards"
+                aria-pressed="false"
+              >
+                <canvas aria-hidden="true"></canvas>
+              </button>
+              <div
+                class="intelligence-cards"
+                id="globe-cards"
+                role="group"
+                aria-label="Talent intelligence cards"
+                tabindex="0"
+              >
+                <div class="intelligence-card-controls" hidden>
+                  <svg
+                    class="intelligence-card-progress"
+                    viewBox="0 0 36 36"
+                    role="progressbar"
+                    aria-label="Current card display time"
+                    aria-valuemin="0"
+                    aria-valuenow="0"
+                    focusable="false"
+                  >
+                    <circle
+                      class="intelligence-card-progress-fill"
+                      cx="18"
+                      cy="18"
+                      r="16"
+                      pathLength="1"
+                      stroke-dasharray="1"
+                      stroke-dashoffset="1"
+                    ></circle>
+                  </svg>
+                  <button
+                    class="intelligence-card-playback"
+                    type="button"
+                    aria-label="Pause card rotation"
+                    aria-controls="globe-cards"
+                  ></button>
+                </div>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">Talent Discovery</h3>
+                  <p class="intelligence-card-metric">100M+</p>
+                  <p class="intelligence-card-description">
+                    Professional profiles connected by experience, skills and
+                    career context.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /search</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Talent Discovery request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "query": "Early-stage AEs who built outbound sales"
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Company Intelligence
+                  </h3>
+                  <p class="intelligence-card-metric">93K+</p>
+                  <p class="intelligence-card-description">
+                    Startups mapped across organizational structures, growth and
+                    workforce composition.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /companies</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Company Intelligence request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "company": "Ramp",
+  "include": ["headcount", "teams", "growth"]
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">Talent Flows</h3>
+                  <p class="intelligence-card-metric">50M+</p>
+                  <p class="intelligence-card-description">
+                    Career transitions connecting people, companies and
+                    industries.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /flows</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Talent Flows request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "source": "Stripe",
+  "role": "Engineering",
+  "direction": "outbound"
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Career Intelligence
+                  </h3>
+                  <p class="intelligence-card-metric">250M+</p>
+                  <p class="intelligence-card-description">
+                    Career events revealing professional progression, promotions
+                    and tenure.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /careers</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Career Intelligence request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "company": "Ramp",
+  "transition": "SDR to AE",
+  "include": ["tenure", "promotion_time"]
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">Role Intelligence</h3>
+                  <p class="intelligence-card-metric">10M+</p>
+                  <p class="intelligence-card-description">
+                    Historical job descriptions revealing the experience behind
+                    every role.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /roles</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Role Intelligence request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "company": "Stripe",
+  "title": "Account Executive",
+  "as_of": "2024-01-01"
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">Market Signals</h3>
+                  <p class="intelligence-card-metric">24/7</p>
+                  <p class="intelligence-card-description">
+                    Continuous intelligence on the events reshaping the
+                    workforce.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /signals</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Market Signals request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "industry": "AI Infrastructure",
+  "signals": ["hiring", "funding", "leadership"],
+  "period": "7d"
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Compensation Intelligence
+                  </h3>
+                  <p class="intelligence-card-metric">5M+</p>
+                  <p class="intelligence-card-description">
+                    Compensation observations illuminating the economics of
+                    talent.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /compensation</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Compensation Intelligence request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "role": "Founding Account Executive",
+  "location": "New York",
+  "stage": "Series A"
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Historical Intelligence
+                  </h3>
+                  <p class="intelligence-card-metric">10+ years</p>
+                  <p class="intelligence-card-description">
+                    Historical workforce intelligence connecting past decisions
+                    with emerging trends.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /history</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Historical Intelligence request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "company": "Datadog",
+  "from": "2018-01-01",
+  "to": "2026-01-01",
+  "metric": "engineering_headcount"
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Outcome Intelligence
+                  </h3>
+                  <p class="intelligence-card-metric">100K+</p>
+                  <p class="intelligence-card-description">
+                    Hiring outcomes connecting professional experience with
+                    real-world decisions.
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /outcomes</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="Copy Outcome Intelligence request JSON"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "role": "Founding AE",
+  "stage": "Series A",
+  "group_by": "previous_employer",
+  "metric": "offer_rate"
+}</code></pre>
+                  </div>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    {{insightsCategory}}
+                  </h3>
+                  <p class="intelligence-card-metric">{{insightsMetric}}</p>
+                  <p class="intelligence-card-description">
+                    {{insightsDescription}}
+                  </p>
+                  <div class="intelligence-request">
+                    <div class="intelligence-request-header">
+                      <span class="intelligence-request-endpoint"
+                        >POST /insights</span
+                      >
+                      <button
+                        class="intelligence-request-copy"
+                        type="button"
+                        hidden
+                        aria-label="{{insightsCopyRequest}}"
+                      >
+                        <span aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <pre><code>{
+  "query": "Where should a Series A fintech startup recruit its first enterprise account executive, and why?"
+}</code></pre>
+                  </div>
+                </article>
+                <div
+                  class="intelligence-card-dots"
+                  role="group"
+                  aria-label="Choose a talent intelligence card"
+                  hidden
+                ></div>
+              </div>
+              <p class="intelligence-copy-status" role="status"></p>
+            </div>
+          </section>
+        </div>
       </div>
 
-      <section class="capabilities" aria-label="Capabilities">
-        <div class="capability-track">
-          <ul class="capability-cards">
-            <li class="capability-card">
-              <p class="eyebrow">Sourcing</p>
-              <div>
-                <h3>Find talent by what they’ve built</h3>
-                <p>
-                  Search career histories with a plain-language hiring brief.
+      <section
+        id="agent-demo"
+        class="agent-demo"
+        aria-labelledby="agent-demo-title"
+      >
+        <div class="agent-demo-intro">
+          <h2 id="agent-demo-title">Built for agents.</h2>
+          <p>
+            Give your agents a deeper understanding of the world's talent, with
+            intelligence they can access, interpret and act on.
+          </p>
+        </div>
+        <div class="agent-demo-console">
+          <div class="agent-demo-clients">
+            <span id="agent-client-label">Try it with</span>
+            <ul aria-labelledby="agent-client-label" role="list">
+              <li>
+                <img
+                  src="/landing-assets/assets/claude-logo.svg"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Claude
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/chatgpt-logo.svg"
+                  width="20"
+                  height="20"
+                  alt=""
+                />ChatGPT
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/grok-mark.svg"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Grok
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/deepseek-logo.svg"
+                  width="18"
+                  height="18"
+                  alt=""
+                />DeepSeek
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/gemini-logo.svg"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Gemini
+              </li>
+              <li class="agent-demo-more">and more</li>
+            </ul>
+          </div>
+          <div class="agent-demo-panel">
+            <div class="agent-demo-examples">
+              <article
+                class="agent-demo-example"
+                id="agent-demo-search"
+                data-method="POST"
+                data-endpoint="/search"
+                data-category="Talent Discovery"
+                aria-label="Talent Discovery"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">
+                    Find account executives who built outbound sales from
+                    scratch at fintech startups.
+                  </p>
+                </div>
+                <p class="agent-demo-status">Called Provena · POST /search</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >POST /search</span
+                    >
+                    <span>JSON</span>
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="JSON response for /search"
+                  ><code class="agent-demo-response">{
+  "results": [
+    {
+      "name": "Alex Morgan",
+      "role": "Founding Account Executive",
+      "experience": [
+        "outbound",
+        "full-cycle"
+      ],
+      "company_stage": "Series A"
+    }
+  ]
+}</code><span class="agent-demo-note">Alex has outbound and full-cycle sales experience at a Series A company.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-companies"
+                data-method="POST"
+                data-endpoint="/companies"
+                data-category="Company Intelligence"
+                aria-label="Company Intelligence"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">
+                    How has Northline's sales organization evolved over the past
+                    three years?
+                  </p>
+                </div>
+                <p class="agent-demo-status">
+                  Called Provena · POST /companies
                 </p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Move signals</p>
-              <div>
-                <h3>Spot who might be ready to move</h3>
-                <p>
-                  Track leadership changes, hiring shifts, and funding rounds.
-                </p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Outreach</p>
-              <div>
-                <h3>Reach out in your voice</h3>
-                <p>
-                  Review tailored emails and LinkedIn messages before they go
-                  out.
-                </p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">MCP Connect</p>
-              <div>
-                <h3>Bring hiring context from Claude</h3>
-                <p>
-                  Connect by invitation and share the role and team context you
-                  choose.
-                </p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Company research</p>
-              <div>
-                <h3>See how teams were built</h3>
-                <p>Compare headcount, tenure, and hiring trends over time.</p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Candidate review</p>
-              <div>
-                <h3>See why each candidate fits</h3>
-                <p>
-                  Check evidence from their profile against your hiring brief.
-                </p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Slack Connect</p>
-              <div>
-                <h3>Review candidates in Slack</h3>
-                <p>Approve or pass on candidates from your shared channel.</p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Inbox</p>
-              <div>
-                <h3>Track candidate replies</h3>
-                <p>
-                  See who’s interested and which conversations need a follow-up.
-                </p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Scheduling</p>
-              <div>
-                <h3>See when interviews are booked</h3>
-                <p>Track candidate bookings with your team through Cal.com.</p>
-              </div>
-            </li>
-            <li class="capability-card">
-              <p class="eyebrow">Learning</p>
-              <div>
-                <h3>Sharpen the next shortlist</h3>
-                <p>Put feedback from passes, interviews, and hires to work.</p>
-              </div>
-            </li>
-          </ul>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >POST /companies</span
+                    >
+                    <span>JSON</span>
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="JSON response for /companies"
+                  ><code class="agent-demo-response">{
+  "company": "Northline",
+  "sales_headcount": [
+    18,
+    37,
+    64
+  ],
+  "median_tenure_months": 22,
+  "customer_segments": [
+    "SMB",
+    "Enterprise"
+  ]
+}</code><span class="agent-demo-note">Northline’s sales headcount grew from 18 to 64.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-flows"
+                data-method="POST"
+                data-endpoint="/flows"
+                data-category="Talent Flows"
+                aria-label="Talent Flows"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">
+                    Where do former SDRs at Northline go after leaving the
+                    company?
+                  </p>
+                </div>
+                <p class="agent-demo-status">Called Provena · POST /flows</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >POST /flows</span
+                    >
+                    <span>JSON</span>
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="JSON response for /flows"
+                  ><code class="agent-demo-response">{
+  "source": "Northline",
+  "observed_transitions": 240,
+  "destinations": [
+    { "market": "Early-stage fintech", "share": 0.45 },
+    { "market": "Enterprise SaaS", "share": 0.35 },
+    { "market": "Other", "share": 0.20 }
+  ]
+}</code><span class="agent-demo-note">Early-stage fintech accounted for 45% of the observed moves.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-roles"
+                data-method="POST"
+                data-endpoint="/roles"
+                data-category="Role Intelligence"
+                aria-label="Role Intelligence"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">
+                    What did an account executive at Northline actually do in
+                    2024?
+                  </p>
+                </div>
+                <p class="agent-demo-status">Called Provena · POST /roles</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >POST /roles</span
+                    >
+                    <span>JSON</span>
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="JSON response for /roles"
+                  ><code class="agent-demo-response">{
+  "company": "Northline",
+  "role": "Account Executive",
+  "year": 2024,
+  "responsibilities": [
+    "Self-generated pipeline",
+    "Full-cycle sales",
+    "Enterprise prospecting"
+  ],
+  "source": "Archived job description"
+}</code><span class="agent-demo-note">Northline’s AEs generated their own pipeline and ran full-cycle sales.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-signals"
+                data-method="POST"
+                data-endpoint="/signals"
+                data-category="Market Signals"
+                aria-label="Market Signals"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">
+                    What workforce changes are happening across AI
+                    infrastructure companies?
+                  </p>
+                </div>
+                <p class="agent-demo-status">Called Provena · POST /signals</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >POST /signals</span
+                    >
+                    <span>JSON</span>
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="JSON response for /signals"
+                  ><code class="agent-demo-response">{
+  "signals": [
+    {
+      "company": "Alder Systems",
+      "event": "Engineering team expansion"
+    },
+    {
+      "company": "Fieldwork Labs",
+      "event": "New infrastructure leadership"
+    }
+  ]
+}</code><span class="agent-demo-note">Alder expanded engineering. Fieldwork added infrastructure leadership.</span></pre>
+                </div>
+              </article>
+            </div>
+            <div class="agent-demo-footer">
+              <p class="agent-demo-disclaimer">Illustrative response</p>
+              <button class="agent-demo-playback" type="button" hidden>
+                Pause
+              </button>
+            </div>
+          </div>
+          <nav class="agent-demo-selectors" aria-label="Agent demo examples">
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-search"
+              aria-label="/search, Talent Discovery"
+            >
+              <span class="agent-demo-path">/search</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-companies"
+              aria-label="/companies, Company Intelligence"
+            >
+              <span class="agent-demo-path">/companies</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-flows"
+              aria-label="/flows, Talent Flows"
+            >
+              <span class="agent-demo-path">/flows</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-roles"
+              aria-label="/roles, Role Intelligence"
+            >
+              <span class="agent-demo-path">/roles</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-signals"
+              aria-label="/signals, Market Signals"
+            >
+              <span class="agent-demo-path">/signals</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+          </nav>
         </div>
       </section>
 
-      <div class="search-method" id="search-method">
-        <section
-          class="search-method-section"
-          id="surface"
-          aria-labelledby="intelligence-title"
-        >
-          <div class="search-method-copy">
-            <h2 id="intelligence-title">Talent Intelligence</h2>
-            <p class="section-description">
-              We find proven performers ready to move.
-            </p>
-            <div class="signal-carousel">
-              <div class="signal-track">
-                <ul class="signal-list" aria-label="Examples of move signals">
-                  <li>New manager</li>
-                  <li>Layoffs or freeze</li>
-                  <li>Flat or down round</li>
-                  <li>Tender offer paid out</li>
-                  <li>Vesting cliff ahead</li>
-                  <li>Teammates leaving</li>
-                  <li>Passed over for promotion</li>
-                  <li>Tenure above team average</li>
-                </ul>
+      <section
+        class="intelligence-engine"
+        id="intelligence-engine"
+        aria-labelledby="engine-title"
+      >
+        <div class="engine-copy">
+          <h2 id="engine-title">Greater than the sum of its parts.</h2>
+          <p class="section-description">{{engineDescription}}</p>
+        </div>
+        <div class="engine-visual" data-view="sources">
+          <div class="engine-faces">
+            <div class="engine-diagram">
+              <ul
+                class="engine-sources"
+                aria-label="Data sources for the graph"
+              >
+                <li><span>People</span><code>/search</code></li>
+                <li><span>Companies</span><code>/companies</code></li>
+                <li><span>Talent flows</span><code>/flows</code></li>
+                <li><span>Careers</span><code>/careers</code></li>
+                <li><span>Roles</span><code>/roles</code></li>
+                <li><span>Signals</span><code>/signals</code></li>
+                <li><span>Compensation</span><code>/compensation</code></li>
+                <li><span>History</span><code>/history</code></li>
+                <li><span>Outcomes</span><code>/outcomes</code></li>
+              </ul>
+              <svg
+                class="engine-wires"
+                viewBox="0 0 1000 64"
+                preserveAspectRatio="none"
+                fill="none"
+                stroke="currentColor"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  id="engine-path-left"
+                  pathLength="100"
+                  d="M166.67 0v12q0 32 333.33 32v20"
+                />
+                <path id="engine-path-center" pathLength="100" d="M500 0v64" />
+                <path
+                  id="engine-path-right"
+                  pathLength="100"
+                  d="M833.33 0v12q0 32-333.33 32v20"
+                />
+                <use class="engine-flow-pulse" href="#engine-path-left" />
+                <use class="engine-flow-pulse" href="#engine-path-center" />
+                <use class="engine-flow-pulse" href="#engine-path-right" />
+              </svg>
+              <div class="engine-graph">
+                <h3>Provena Intelligence</h3>
+                <p><code>/insights</code></p>
               </div>
             </div>
-          </div>
-          <div class="search-method-art method-intelligence" aria-hidden="true">
-            <div class="intelligence-terminal">
-              <div class="intelligence-terminal-bar">
-                <span class="intelligence-terminal-lights"></span>
-                Talent search
+            <div class="engine-terminal intelligence-terminal" inert>
+              <div class="intelligence-terminal-bar agent-demo-endpoint">
+                <span
+                  class="intelligence-terminal-lights"
+                  aria-hidden="true"
+                ></span>
+                <span>Provena Intelligence</span>
               </div>
               <div class="intelligence-terminal-body">
+                <p class="engine-endpoint">POST /insights</p>
+                <p class="engine-terminal-label">Request</p>
                 <p class="intelligence-command">
-                  <span>›</span> search("Founding AE", near: "New York")
+                  Where should a Series A fintech startup recruit its first
+                  enterprise account executive, and why?
                 </p>
-                <ul class="method-steps">
-                  <li>
-                    <span>✓</span>
-                    <div>
-                      <strong>Talent Surface</strong>
-                      <p>Find reps who built pipeline.</p>
-                    </div>
-                  </li>
-                  <li>
-                    <span>✓</span>
-                    <div>
-                      <strong>Talent Tracking</strong>
-                      <p>Read leadership and vesting signals.</p>
-                    </div>
-                  </li>
-                  <li>
-                    <span>✓</span>
-                    <div>
-                      <strong>Workforce Intelligence</strong>
-                      <p>Compare growth and team structure.</p>
-                    </div>
-                  </li>
+                <p class="engine-terminal-label" id="engine-steps-label">
+                  Synthesizing intelligence
+                </p>
+                <ul class="engine-steps" aria-labelledby="engine-steps-label">
+                  <li>Analyzing past roles</li>
+                  <li>Tracing career paths</li>
+                  <li>Mapping talent flows</li>
+                  <li>Benchmarking pay</li>
+                  <li>Evaluating hiring outcomes</li>
                 </ul>
+                <p class="engine-terminal-label">Response · JSON</p>
+                <pre
+                  class="engine-response"
+                ><code><span class="engine-json-line">{</span>
+<span class="engine-json-line">  <span class="agent-json-key">"target_pool"</span>: <span class="agent-json-string">"High-growth fintech"</span>,</span>
+<span class="engine-json-line">  <span class="agent-json-key">"target_companies"</span>: [<span class="agent-json-string">"Ramp"</span>, <span class="agent-json-string">"Mercury"</span>],</span>
+<span class="engine-json-line">  <span class="agent-json-key">"experience"</span>: <span class="agent-json-string">"Full-cycle enterprise sales"</span>,</span>
+<span class="engine-json-line">  <span class="agent-json-key">"rationale"</span>: <span class="agent-json-string">"Built outbound pipeline from zero"</span>,</span>
+<span class="engine-json-line">  <span class="agent-json-key">"ote_usd"</span>: [<span class="agent-json-number">180000</span>, <span class="agent-json-number">240000</span>]</span>
+<span class="engine-json-line">}</span></code></pre>
+                <p class="engine-disclaimer">Illustrative response</p>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section
-          class="search-method-section"
-          aria-labelledby="recruiting-model-title"
-        >
-          <div class="search-method-copy">
-            <h2 id="recruiting-model-title">Custom Trained Model</h2>
-            <p class="section-description">
-              We train a model to rank candidates by fit, timing, and
-              compensation.
-            </p>
-          </div>
-          <div class="search-method-art method-signals" aria-hidden="true">
-            <div class="method-signal-map">
-              <canvas class="method-signal-cloud"></canvas>
-            </div>
-          </div>
-        </section>
-
-        <section
-          class="search-method-section"
-          aria-labelledby="learning-loop-title"
-        >
-          <div class="search-method-copy">
-            <h2 id="learning-loop-title">Self Learning Loop</h2>
-            <p class="section-description">
-              We use your feedback to sharpen each search.
-            </p>
-          </div>
-          <div class="search-method-art method-feedback" aria-hidden="true">
-            <div class="method-example">
-              <p class="method-note">
-                <span class="method-note-arrow">↳</span>
-                <span class="method-feedback-reason"
-                  >Pass. We need someone who built the platform.</span
-                >
-              </p>
-              <div class="method-memory">
-                <p>
-                  Role memory
-                  <span class="method-memory-status">✓ Updated</span>
-                </p>
-                <dl>
-                  <div>
-                    <dt>Prioritize</dt>
-                    <dd>Hands-on ownership</dd>
-                  </div>
-                  <div>
-                    <dt>Look for</dt>
-                    <dd>First platform hires</dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <section class="facts" aria-labelledby="facts-title">
-        <div class="facts-content">
-          <h2 id="facts-title">What it’s like to work with Provena</h2>
-          <div class="metric-grid">
-            <dl class="metric-card">
-              <dt>Searchable professional profiles</dt>
-              <dd class="metric-value">100M+</dd>
-            </dl>
-            <dl class="metric-card">
-              <dt>U.S. startups indexed</dt>
-              <dd class="metric-value">93K</dd>
-            </dl>
-            <dl class="metric-card">
-              <dt>Time to first candidate</dt>
-              <dd class="metric-value">24 hours</dd>
-            </dl>
-            <dl class="metric-card">
-              <dt>Positive reply rate</dt>
-              <dd class="metric-value">24%</dd>
-            </dl>
-            <dl class="metric-card">
-              <dt>Cheaper than traditional recruiting agencies</dt>
-              <dd class="metric-value">50%</dd>
-            </dl>
           </div>
         </div>
       </section>
+
       <div class="closing">
         <div class="closing-content">
           <section class="search-cta" aria-labelledby="search-cta-title">
             <div>
-              <h2 id="search-cta-title">
-                Meet the people who can build the future.
-              </h2>
-              <p class="section-description">
-                Share what you need and we’ll walk you through Signal Search on
-                a short call.
-              </p>
+              <h2 id="search-cta-title">{{closingTitle}}</h2>
+              <p class="section-description">{{closingDescription}}</p>
             </div>
             <button
               class="button"
@@ -381,33 +915,23 @@
               data-open-search
               disabled
             >
-              Start a search
+              {{joinWaitlist}}
             </button>
           </section>
         </div>
       </div>
     </main>
 
-    <dialog
-      class="search-dialog"
-      id="start"
-      aria-labelledby="search-title"
-      aria-describedby="search-description"
-    >
+    <dialog class="search-dialog" id="start" aria-labelledby="search-title">
       <button
         class="search-dialog-close"
         type="button"
-        aria-label="Close search request"
+        aria-label="{{closeWaitlist}}"
         data-close-search
-        autofocus
       >
         ×
       </button>
-      <h2 id="search-title">Start a search</h2>
-      <p class="search-dialog-description" id="search-description">
-        Tell us about the role. We’ll walk you through how it works on a short
-        call.
-      </p>
+      <h2 id="search-title">{{joinWaitlist}}</h2>
       <form
         class="search-form"
         method="post"
@@ -415,11 +939,16 @@
         hidden
       >
         <label
-          >Full name
-          <input name="name" autocomplete="name" maxlength="100" required
+          >{{waitlistName}}
+          <input
+            name="name"
+            autocomplete="name"
+            maxlength="100"
+            required
+            autofocus
         /></label>
         <label
-          >Work email
+          >{{waitlistEmail}}
           <input
             name="email"
             type="email"
@@ -428,15 +957,7 @@
             required
         /></label>
         <label
-          >Company
-          <input
-            name="company"
-            autocomplete="organization"
-            maxlength="120"
-            required
-        /></label>
-        <label
-          >Company website
+          >{{waitlistWebsite}}
           <input
             name="website"
             type="url"
@@ -444,50 +965,17 @@
             placeholder="https://"
             maxlength="250"
         /></label>
-        <label class="span-form"
-          >Role you’re hiring for
-          <input
-            name="role"
-            placeholder="e.g. Founding Account Executive"
-            maxlength="120"
-            required
-        /></label>
-        <label
-          >Company stage
-          <select name="stage">
-            <option>Pre-seed / Seed</option>
-            <option>Series A</option>
-            <option>Series B</option>
-            <option>Series C+</option>
-          </select>
-        </label>
-        <label
-          >When do you need them?
-          <select name="timing">
-            <option>As soon as possible</option>
-            <option>In 1–3 months</option>
-            <option>In 3+ months</option>
-          </select>
-        </label>
-        <label class="span-form"
-          >Location
-          <input name="location" placeholder="City, or remote" maxlength="120"
-        /></label>
-        <label class="span-form"
-          >Anything we should know?
-          <textarea name="notes" rows="3" maxlength="800"></textarea>
-        </label>
-        <button class="button request-button span-form" type="submit">
-          Request a search
+        <button class="button request-button" type="submit">
+          {{joinWaitlist}}
         </button>
         <p
-          class="search-request-status span-form"
+          class="search-request-status"
           role="status"
-          data-submitting="{{searchRequestSubmitting}}"
-          data-received="{{searchRequestReceived}}"
-          data-invalid="{{searchRequestInvalid}}"
-          data-rate-limited="{{searchRequestRateLimited}}"
-          data-unavailable="{{searchRequestUnavailable}}"
+          data-submitting="{{waitlistSubmitting}}"
+          data-received="{{waitlistReceived}}"
+          data-invalid="{{waitlistInvalid}}"
+          data-rate-limited="{{waitlistRateLimited}}"
+          data-unavailable="{{waitlistUnavailable}}"
         ></p>
       </form>
     </dialog>
@@ -497,7 +985,9 @@
       <div class="footer-content">
         <div class="footer-top">
           <div>
-            <p class="footer-tagline">AI native search firm</p>
+            <p class="footer-tagline">
+              Talent intelligence for recruiting agents.
+            </p>
             <small>© 2026 Provena</small>
           </div>
           <a class="footer-sign-in" href="/login">{{accountLabel}}</a>
@@ -505,11 +995,10 @@
         <div class="footer-brand">
           <img
             src="/brand/provena-logo-black.svg"
-            alt=""
+            alt="Provena"
             width="38"
             height="38"
           />
-          <span>Provena</span>
         </div>
         <div class="footer-bottom">
           <div class="footer-wordmark" aria-hidden="true">Provena</div>

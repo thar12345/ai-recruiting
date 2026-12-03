@@ -1382,7 +1382,9 @@ describe("schema compatibility", () => {
     // Member doors have no caller yet, and the eleven defaulted policy columns, the four tables, the outcome
     // index, the helpers and the replaced limits body and study companies read are additive, so the web
     // minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261130143747");
+    // Both runtimes need the waitlist migration for the smaller payload and the worker's new claim
+    // signature. The stored floor stays in place because older workers only claim full search briefs.
+    expect(MAX_SCHEMA_REVISION).toBe("20261203043659");
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
@@ -1582,8 +1584,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261130133904");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261130143747");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261203043659");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261203043659");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
