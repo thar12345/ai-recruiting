@@ -14,6 +14,7 @@ export async function GET(): Promise<Response> {
   ]);
   const messages = {
     accountLabel: t("memberSignIn"),
+    goBack: t("goBack"),
     introductionDescription: t("introductionDescription"),
     insightsCategory: t("insightsCategory"),
     insightsMetric: t("insightsMetric"),
@@ -21,7 +22,7 @@ export async function GET(): Promise<Response> {
     insightsCopyRequest: t("insightsCopyRequest"),
     engineDescription: t("engineDescription"),
     closingTitle: t("closingTitle"),
-    closingDescription: t("closingDescription"),
+    footerTagline: t("footerTagline"),
     joinWaitlist: t("joinWaitlist"),
     closeWaitlist: t("closeWaitlist"),
     waitlistName: t("waitlistName"),

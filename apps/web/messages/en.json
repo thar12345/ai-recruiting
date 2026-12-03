@@ -1229,14 +1229,15 @@
       "tasksOpen": "My Tasks, {count, number} open"
     },
     "Landing": {
+      "goBack": "Go back",
       "introductionDescription": "Provena connects billions of scattered talent signals in one graph of people, companies, and careers. Explore the graph through our API, or connect your AI assistant through MCP to share what you’re hiring for.",
       "insightsCategory": "Talent Insights",
       "insightsMetric": "1B+",
       "insightsDescription": "Billions of interconnected data points synthesized into actionable intelligence, revealing patterns and opportunities beyond any individual dataset.",
       "insightsCopyRequest": "Copy Talent Insights request JSON",
-      "engineDescription": "Each data point tells part of the story. A promotion means more when you can see how the team grew and which responsibilities the person took on.",
+      "engineDescription": "Each data point tells part of the story. Together, career paths, hiring outcomes, and pay benchmarks show you where to look, which experience matters, and what to offer.",
       "closingTitle": "Get access to the full talent graph.",
-      "closingDescription": "Explore career histories, company growth, compensation, and hiring outcomes in one place. See where talent moves and how markets change.",
+      "footerTagline": "Talent intelligence for agents.",
       "joinWaitlist": "Join the waitlist",
       "closeWaitlist": "Close waitlist",
       "waitlistName": "Name",
