@@ -253,17 +253,18 @@ test("LinkedIn production maintenance refuses a head past its reviewed target", 
   }
 });
 
-test("the runtime production bridge checks its project, immutable source and closed gates before platform access", async () => {
+test("the runtime production bridge refuses the newer release even with its project, immutable source and closed gates", async () => {
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  let checks = 0;
-  await verifyRuntimeProductionMaintenance(candidate, async () => {
-    checks += 1;
-  });
-  assert.equal(checks, 1);
+  await assert.rejects(
+    verifyRuntimeProductionMaintenance(candidate, async () => {
+      assert.fail("an unreviewed release must refuse before platform access");
+    }),
+    /runtime_production_maintenance_preflight_failed/u,
+  );
   for (const patch of [
     { APP_ENV: "staging" },
     { APP_VERSION: "b".repeat(40) },

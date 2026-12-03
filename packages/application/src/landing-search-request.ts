@@ -55,20 +55,33 @@ function composeRequest(
   requestId: string,
   request: LandingSearchRequest,
 ): string {
-  const fields = [
-    ["Name", request.name],
-    ["Work email", request.email],
-    ["Company", request.company],
-    ["Website", request.website],
-    ["Role", request.role],
-    ["Company stage", request.stage],
-    ["Timeline", request.timing],
-    ["Location", request.location],
-    ["Notes", request.notes],
-  ];
+  const message =
+    "role" in request
+      ? {
+          title: "New Provena search request",
+          fields: [
+            ["Name", request.name],
+            ["Work email", request.email],
+            ["Company", request.company],
+            ["Website", request.website],
+            ["Role", request.role],
+            ["Company stage", request.stage],
+            ["Timeline", request.timing],
+            ["Location", request.location],
+            ["Notes", request.notes],
+          ],
+        }
+      : {
+          title: "New Provena waitlist signup",
+          fields: [
+            ["Name", request.name ?? ""],
+            ["Email", request.email],
+            ["Company website", request.website ?? ""],
+          ],
+        };
   return [
-    "New Provena search request",
-    ...fields
+    message.title,
+    ...message.fields
       .filter(([, value]) => value !== "")
       .map(([label, value]) => label + ": " + value),
     "Request ID: " + requestId,

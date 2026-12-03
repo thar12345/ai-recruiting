@@ -3637,6 +3637,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 556"]),
     version: "20261130143747",
   }),
+  Object.freeze({
+    filename: "20261203043659_landing_waitlist_intake.sql",
+    name: "landing_waitlist_intake",
+    statements: Object.freeze(["select 557"]),
+    version: "20261203043659",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5525,7 +5531,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261130143747");
+    assert.equal(MAX_SCHEMA_REVISION, "20261203043659");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
@@ -5997,7 +6003,7 @@ test("the LinkedIn production CLI verifies and applies only in production", asyn
   ]);
 });
 
-test("the runtime bridge admits only the reviewed projects and every committed restart boundary", async () => {
+test("the runtime bridge refuses every reviewed restart boundary after its pinned release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261129093717";
   let floor = "20261127081500";
@@ -6071,7 +6077,8 @@ test("the runtime bridge admits only the reviewed projects and every committed r
   try {
     const pairs: [string, string][] = [[revision, floor]];
     for (const migration of inventory.filter(
-      (item) => item.version > "20261129093717",
+      (item) =>
+        item.version > "20261129093717" && item.version <= "20261130143747",
     )) {
       const sql = readFileSync(
         new URL(
@@ -6092,7 +6099,7 @@ test("the runtime bridge admits only the reviewed projects and every committed r
       for (const [head, minimum] of pairs) {
         revision = head;
         floor = minimum;
-        await verify(target);
+        await assert.rejects(verify(target));
         floor = "20261117030958";
         await assert.rejects(verify(target));
       }
@@ -6101,13 +6108,13 @@ test("the runtime bridge admits only the reviewed projects and every committed r
       await assert.rejects(verify(target));
       revision = MAX_SCHEMA_REVISION;
       floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
-      const previousConnects = connects;
+      await assert.rejects(verify(target));
       await assert.rejects(verify({ ...target, projectRef }));
       await assert.rejects(verify(target, true));
       assert.equal(
         connects,
-        previousConnects,
-        "invalid admission fails before database access",
+        0,
+        "the newer release cannot open a connection through the old bridge",
       );
     }
   } finally {

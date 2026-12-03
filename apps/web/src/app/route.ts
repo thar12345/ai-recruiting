@@ -14,11 +14,24 @@ export async function GET(): Promise<Response> {
   ]);
   const messages = {
     accountLabel: t("memberSignIn"),
-    searchRequestSubmitting: t("searchRequestSubmitting"),
-    searchRequestReceived: t("searchRequestReceived"),
-    searchRequestInvalid: t("searchRequestInvalid"),
-    searchRequestRateLimited: t("searchRequestRateLimited"),
-    searchRequestUnavailable: t("searchRequestUnavailable"),
+    introductionDescription: t("introductionDescription"),
+    insightsCategory: t("insightsCategory"),
+    insightsMetric: t("insightsMetric"),
+    insightsDescription: t("insightsDescription"),
+    insightsCopyRequest: t("insightsCopyRequest"),
+    engineDescription: t("engineDescription"),
+    closingTitle: t("closingTitle"),
+    closingDescription: t("closingDescription"),
+    joinWaitlist: t("joinWaitlist"),
+    closeWaitlist: t("closeWaitlist"),
+    waitlistName: t("waitlistName"),
+    waitlistEmail: t("waitlistEmail"),
+    waitlistWebsite: t("waitlistWebsite"),
+    waitlistSubmitting: t("waitlistSubmitting"),
+    waitlistReceived: t("waitlistReceived"),
+    waitlistInvalid: t("waitlistInvalid"),
+    waitlistRateLimited: t("waitlistRateLimited"),
+    waitlistUnavailable: t("waitlistUnavailable"),
   };
   let html = template;
   for (const [key, message] of Object.entries(messages)) {

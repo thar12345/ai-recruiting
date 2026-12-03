@@ -9,7 +9,7 @@ and `OPENAI_API_KEY`.
 
 | Path                                                 | File under `apps/web/src/app/`                             | Purpose                                                                                                                                                                                                                  |
 | ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`                                                  | `route.ts`                                                 | Public marketing page with search intake and a shared Member sign-in link.                                                                                                                                               |
+| `/`                                                  | `route.ts`                                                 | Public marketing page with a waitlist form and a shared Member sign-in link.                                                                                                                                             |
 | `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx`  | Google sign-in form and denial copy.                                                                                                                                                                                     |
 | `/auth/callback`                                     | `auth/callback/route.ts`                                   | OAuth code exchange, Member binding, redirect.                                                                                                                                                                           |
 | `/dashboard`                                         | `dashboard/page.tsx`                                       | Requires a Member. Opens `/chat` for every active Member.                                                                                                                                                                |
@@ -46,7 +46,7 @@ and `OPENAI_API_KEY`.
 | `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                  | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md).                                                             |
 | `/api/shell/badges`                                  | `api/shell/badges/route.ts`                                | Triage and Tasks badge counts for the shell.                                                                                                                                                                             |
 | `/api/slack/events`                                  | `api/slack/events/`                                        | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                                                                                                                                                 |
-| `/api/search-requests`                               | `api/search-requests/`                                     | Public POST from the landing-page search form. See [Search request intake](#search-request-intake).                                                                                                                      |
+| `/api/search-requests`                               | `api/search-requests/`                                     | Public POST for waitlist signups and full search requests. See [Search request intake](#search-request-intake).                                                                                                          |
 
 Chat:
 
@@ -176,9 +176,8 @@ check. The authoritative Member check runs on the server.
   The footer sign-in link points to `/login` for every visitor. The public
   home response is private and uncached and contains no Member data.
   The login route handles the redirect for signed-in Members.
-- The public search form builds a draft in the visitor's email client. The
-  visitor sends it from there. The home route accepts only reads, and Provena
-  OS receives and stores none of the form data.
+- The waitlist accepts anonymous submissions through [search request intake](#search-request-intake).
+  Joining the waitlist does not grant Member access.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
   network call while the token's signing key is in the cache. With symmetric keys,
@@ -449,15 +448,19 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 
 ## Search request intake
 
-The public landing form posts JSON to `/api/search-requests`. It checks the
-request origin, bounds and validates the body, and renders the receipt or a retry
-notice in the dialog. The web database role can enqueue but cannot read submitted
-contact details. Repeating the same submission identifier and data returns the
-existing receipt. Intake applies an hourly total limit and a per-email limit.
-
-The enqueue door writes the request and its identifier-only outbox event in one
-transaction. The workflow claims the row, verifies the configured Slack channel
-is private and unshared, and posts plain text. It records Slack's receipt and
-does not replay a send with an uncertain outcome. The workflow's periodic sweep
-recovers due requests after an explicit rate limit or while configuration was
-missing. `SLACK_SEARCH_REQUEST_CHANNEL_ID` and the Slack bot token are worker-only.
+1. The public waitlist form posts a name, email address and optional company website
+   to `/api/search-requests`. The endpoint also accepts earlier email-only signups and full search briefs.
+   It checks the request origin, limits the body size and rejects fields outside
+   the submitted format. The dialog shows a receipt or an error.
+2. The web database role can enqueue submissions. Reading contact details for
+   delivery requires a worker claim. Both formats share the same hourly total
+   and per-email limits. Repeating a submission identifier with the same data
+   returns the existing receipt.
+3. The intake function writes the submission and an identifier-only outbox event
+   in one transaction. Workers declare whether they can read waitlist signups
+   when they claim a row. The legacy claim function selects only full search briefs.
+4. The workflow checks that the configured Slack channel is private and unshared
+   before posting the submitted fields as plain text. It records Slack's receipt.
+   An uncertain send is terminal. A periodic sweep picks up pending submissions
+   after a rate limit expires or a missing channel is configured.
+   `SLACK_SEARCH_REQUEST_CHANNEL_ID` and the Slack bot token are worker-only.
