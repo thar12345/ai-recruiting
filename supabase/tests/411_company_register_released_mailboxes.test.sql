@@ -17,7 +17,7 @@ select has_function('private', 'load_company_sending_infrastructure',
   array['uuid', 'uuid', 'uuid'], 'the register read keeps its signature');
 select ok(pg_catalog.pg_get_function_result(
     'private.load_company_sending_infrastructure(uuid,uuid,uuid)'::pg_catalog.regprocedure)
-  like '%holding_role_title text, inbox_released_at timestamp with time zone',
+  like '%holding_role_title text, inbox_released_at timestamp with time zone)',
   'the release time is the last column, after every column a deployed web build reads');
 select ok(pg_catalog.has_function_privilege('provena_web',
     'private.load_company_sending_infrastructure(uuid,uuid,uuid)', 'EXECUTE'),
