@@ -46,7 +46,7 @@ test("the audit guard rejects unreviewed prereleases instead of omitting them", 
 
 test("the minimatch advisory exception cannot hide an affected modern version", () => {
   for (const version of lockedVersions("minimatch")) {
-    assert.ok(version === "3.1.5" || atLeast(version, [11, 0, 9]), version);
+    assert.ok(version === "3.1.5" || atLeast(version, [11, 0, 10]), version);
   }
 });
 
