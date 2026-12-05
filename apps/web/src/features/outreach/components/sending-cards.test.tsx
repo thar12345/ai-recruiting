@@ -251,6 +251,7 @@ function pauseProgress(
       generation: confirmed,
       serializedVersion: true,
       authorizationWindow: false,
+      statusReadback: confirmed,
     },
     authorization: {
       state: known("blocked"),
@@ -1812,8 +1813,10 @@ describe("LaunchCard", () => {
 
   // The archive makes no provider call, so only Instantly's readback of
   // every mailbox campaign as Paused or Completed can confirm the stop.
+  // "unread" is a Completed row whose last mapped readback predates the newest
+  // pause, so it is not current evidence.
   function archivedProgress(
-    observed: readonly ("active" | "paused" | "stopped")[],
+    observed: readonly ("active" | "paused" | "stopped" | "unread")[],
   ): CampaignSendingStateView {
     const base = pauseProgress("paused");
     const template = base.providerCampaigns[0]!;
@@ -1826,7 +1829,7 @@ describe("LaunchCard", () => {
       observedAt: base.observedAt,
       sendingApprovalRecorded: false,
       providerCampaigns: observed.map((observedState, index) =>
-        observedState === "stopped"
+        observedState === "stopped" || observedState === "unread"
           ? {
               ...template,
               id: `77777777-7777-4777-8777-77777777777${index}`,
@@ -1838,6 +1841,7 @@ describe("LaunchCard", () => {
               currentEvidence: {
                 ...template.currentEvidence,
                 generation: false,
+                statusReadback: observedState === "stopped",
               },
               latestTransition: {
                 ...template.latestTransition!,
@@ -1881,16 +1885,22 @@ describe("LaunchCard", () => {
     ).toHaveTextContent(progress.launchStates.paused);
     expect(
       screen.getByText("completed-1@synthetic.example").closest("li"),
-    ).toHaveTextContent(progress.launchStates.stopped);
+    ).toHaveTextContent(progress.completed);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("keeps an archived Role waiting while any mailbox is read Active", () => {
+  it.each([
+    ["any mailbox is read Active", ["paused", "active"] as const],
+    [
+      "a Completed readback predates the newest pause",
+      ["paused", "unread"] as const,
+    ],
+  ])("keeps an archived Role waiting while %s", (_label, observed) => {
     renderWithIntl(
       <LaunchCard
         roleArchived
         view={view({ state: "stopped" })}
-        progress={archivedProgress(["paused", "active"])}
+        progress={archivedProgress(observed)}
       />,
     );
     const stopped = englishMessages.Product.Outreach.sending.launch.stopped;

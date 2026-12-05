@@ -70,7 +70,7 @@ admission and inactive provider preparation are in
 8. **Launch.** `launchCampaignAction` refuses unless `SENDING_RELEASE_ENABLED` is
    on for web (`campaign-runtime-availability.server.ts`). It also requires
    recorded sending approval from the active-Member-scoped
-   `private.load_campaign_sending_state_v2` projection before persisting intent.
+   `private.load_campaign_sending_state_v3` projection before persisting intent.
    The projection reports current, unrevoked general or scoped approval for a
    healthy connection. It does not replace credential-bound worker admission.
    Missing or unreadable approval disables Launch and direct submission fails
@@ -440,6 +440,19 @@ and is unavailable under scoped acceptance configuration.
   `packages/application/src/provision-role-sending.ts` return `blocked` with
   `role_archived` before any provider call, so an order queued before the
   archive is not bought afterwards.
+- An archived Role's stop is confirmed only by Instantly readback.
+  `private.record_provider_campaign_recovery` records the desired generation in
+  force in `provider_campaigns.status_readback_generation` when it stores a
+  mapped campaign status. Failed, unknown and missing reads leave it unchanged.
+  `private.load_campaign_sending_state_v3` reports `statusReadback` when that
+  generation equals the desired generation.
+  `observedProviderCampaignStop` in
+  `apps/web/src/features/outreach/campaign-sending-state-view-model.ts` confirms a
+  mailbox only when Instantly reads it Paused or Completed. Either the provider
+  confirmed the desired generation, or the newest intent is an unconfirmed
+  pause, stop or halt and `statusReadback` is true. A provider campaign that is
+  Active, draft, missing, unknown or ambiguous keeps the archived Role waiting
+  for confirmation.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.

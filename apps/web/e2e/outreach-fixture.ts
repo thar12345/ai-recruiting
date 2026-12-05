@@ -237,7 +237,7 @@ export async function readCampaignSendingProgress(
     try {
       await owner.query("set local role provena_migrator");
       const result = await owner.query<{ value: unknown }>(
-        "select private.load_campaign_sending_state_v2($1::uuid,$2::uuid,$3::uuid) as value",
+        "select private.load_campaign_sending_state_v3($1::uuid,$2::uuid,$3::uuid) as value",
         [query.actorMemberId, query.actorAuthUserId, query.roleId],
       );
       const state = parseCampaignSendingState(result.rows[0]?.value, query);

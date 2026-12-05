@@ -4330,7 +4330,7 @@
             "pendingTitle": "Waiting for provider stop confirmation",
             "pendingDescription": "The Role is archived and Provena has stopped adding candidates. Instantly may still send until every mailbox's stop is confirmed below.",
             "confirmedTitle": "Provider stop confirmed — role archived",
-            "confirmedDescription": "Provena's latest Instantly check shows every mailbox's sending campaign paused or completed. Archiving released this Role's mailboxes from it."
+            "confirmedDescription": "Instantly last reported every mailbox's sending campaign as paused or completed. Archiving released this Role's mailboxes from it."
           },
           "namesBlockedTitle": "Candidate names need attention",
           "namesBlockedDescription": "{count, plural, one {# email-eligible candidate needs a usable first name} other {# email-eligible candidates need usable first names}} before launch. Correct the candidate names, then refresh this page.",
@@ -4570,6 +4570,7 @@
           "safeAt": "Earliest send date {date}",
           "transition": "{step} · {state}",
           "waitingForConfirmation": "Waiting for confirmation",
+          "completed": "Completed",
           "launchStates": {
             "queued": "Waiting to create campaign",
             "creating": "Creating campaign",

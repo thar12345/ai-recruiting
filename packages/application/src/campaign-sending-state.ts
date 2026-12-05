@@ -100,6 +100,7 @@ export type ProviderCampaignLaunchProgress = Readonly<{
     generation: boolean;
     serializedVersion: boolean;
     authorizationWindow: boolean;
+    statusReadback: boolean;
   }>;
   authorization: Readonly<{
     state: KnownOrUnknown<(typeof authorizationStates)[number]>;
@@ -307,6 +308,7 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       "generation",
       "serializedVersion",
       "authorizationWindow",
+      "statusReadback",
     ]) ||
     !Object.values(currentEvidence).every(
       (value) => typeof value === "boolean",
@@ -389,6 +391,7 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       generation: currentEvidence.generation as boolean,
       serializedVersion: currentEvidence.serializedVersion as boolean,
       authorizationWindow: currentEvidence.authorizationWindow as boolean,
+      statusReadback: currentEvidence.statusReadback as boolean,
     }),
     authorization: Object.freeze({
       state: authState,

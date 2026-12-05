@@ -56,14 +56,25 @@ export function providerCampaignIsLive(row: ProviderCampaignLaunchProgress) {
   );
 }
 
-// A provider campaign exists and no activation is in flight. A failed launch
-// is excluded: recovery stops reading it back, so its observation goes stale.
+function hasUnknownVocabulary(row: ProviderCampaignLaunchProgress) {
+  return (
+    row.launchState.kind === "unknown" ||
+    row.desiredState.kind === "unknown" ||
+    row.observedState?.kind === "unknown" ||
+    row.authorization.state.kind === "unknown" ||
+    row.latestTransition?.kind.kind === "unknown" ||
+    row.latestTransition?.step.kind === "unknown" ||
+    row.latestTransition?.state.kind === "unknown"
+  );
+}
+
+// A provider campaign exists, recovery still reads it back, and no activation
+// is in flight. Recovery stops reading failed and stopped launches back.
 const stopObservableLaunchStates = new Set([
   "created",
   "live",
   "pausing",
   "paused",
-  "stopped",
 ]);
 const stopDirectionTransitionKinds = new Set(["pause", "stop", "halt"]);
 
@@ -71,14 +82,15 @@ const stopDirectionTransitionKinds = new Set(["pause", "stop", "halt"]);
  * Archiving a Role makes no provider call, so only Instantly's readback can
  * show that a mailbox's campaign cannot send: Paused, or Completed (stored as
  * `stopped`). `currentEvidence.generation` means the provider confirmed
- * Provena's newest intent; recovery readbacks refresh `observedState` and
- * `lastReconciledAt` without moving that generation. A row whose newest intent
- * is an unconfirmed pause therefore counts only when it was read back after
- * that intent was recorded. Returns the observed stop, or null.
+ * Provena's newest intent. Recovery readbacks refresh `observedState` without
+ * moving that generation, so a row whose newest intent is an unconfirmed pause
+ * counts only when `currentEvidence.statusReadback` shows a mapped readback was
+ * recorded at that generation. Returns the observed stop, or null.
  */
 export function observedProviderCampaignStop(
   row: ProviderCampaignLaunchProgress,
 ): "paused" | "stopped" | null {
+  if (hasUnknownVocabulary(row)) return null;
   const observedState = known(row.observedState);
   if (observedState !== "paused" && observedState !== "stopped") return null;
   if (!stopObservableLaunchStates.has(known(row.launchState) ?? ""))
@@ -86,17 +98,13 @@ export function observedProviderCampaignStop(
   const transition = row.latestTransition;
   if (transition === null)
     return row.currentEvidence.generation ? observedState : null;
-  const kind = known(transition.kind);
+  const kind = known(transition.kind) ?? "";
   const state = known(transition.state);
-  if (kind === null || state === null || state === "ambiguous") return null;
+  if (state === "ambiguous") return null;
   const stopping = stopDirectionTransitionKinds.has(kind);
   if (!stopping && (state === "pending" || state === "running")) return null;
   if (row.currentEvidence.generation) return observedState;
-  return stopping &&
-    row.lastReconciledAt !== null &&
-    Date.parse(row.lastReconciledAt) >= Date.parse(transition.createdAt)
-    ? observedState
-    : null;
+  return stopping && row.currentEvidence.statusReadback ? observedState : null;
 }
 
 export function aggregateCampaignSendingState(
@@ -110,19 +118,7 @@ export function aggregateCampaignSendingState(
     return rows.length === 0 ? "not_launched" : "unknown";
   if (rows.length === 0)
     return campaignStatus === "archived" ? "stopped" : "missing";
-  if (
-    rows.some(
-      (row) =>
-        row.launchState.kind === "unknown" ||
-        row.desiredState.kind === "unknown" ||
-        row.observedState?.kind === "unknown" ||
-        row.authorization.state.kind === "unknown" ||
-        row.latestTransition?.kind.kind === "unknown" ||
-        row.latestTransition?.step.kind === "unknown" ||
-        row.latestTransition?.state.kind === "unknown",
-    )
-  )
-    return "unknown";
+  if (rows.some(hasUnknownVocabulary)) return "unknown";
   if (
     rows.some(
       (row) => known(row.latestTransition?.state ?? null) === "ambiguous",

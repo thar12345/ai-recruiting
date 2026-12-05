@@ -276,6 +276,7 @@ describe("Role Outreach route", () => {
           generation: aggregateState === "stopped",
           serializedVersion: true,
           authorizationWindow: false,
+          statusReadback: aggregateState === "stopped",
         },
         authorization: {
           state: { kind: "known", value: "expired" },

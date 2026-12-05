@@ -23,6 +23,7 @@ const provider = {
     generation: true,
     serializedVersion: true,
     authorizationWindow: true,
+    statusReadback: true,
   },
   authorization: {
     state: "confirmed",
@@ -84,6 +85,45 @@ describe("campaign Sending state contract", () => {
         ],
       },
     });
+  });
+
+  it("carries whether a mapped status readback is current", () => {
+    const result = parseCampaignSendingState(
+      {
+        ...loaded,
+        providerCampaigns: [
+          {
+            ...provider,
+            currentEvidence: {
+              ...provider.currentEvidence,
+              statusReadback: false,
+            },
+          },
+        ],
+      },
+      query,
+    );
+    expect(result).toMatchObject({
+      kind: "available",
+      value: {
+        providerCampaigns: [{ currentEvidence: { statusReadback: false } }],
+      },
+    });
+  });
+
+  it.each([
+    [
+      "missing",
+      { generation: true, serializedVersion: true, authorizationWindow: true },
+    ],
+    ["not boolean", { ...provider.currentEvidence, statusReadback: "true" }],
+  ])("rejects %s status readback evidence", (_label, currentEvidence) => {
+    expect(
+      parseCampaignSendingState(
+        { ...loaded, providerCampaigns: [{ ...provider, currentEvidence }] },
+        query,
+      ).kind,
+    ).toBe("unavailable");
   });
 
   it("retains forward unknown states and explicit missing or ambiguous evidence", () => {

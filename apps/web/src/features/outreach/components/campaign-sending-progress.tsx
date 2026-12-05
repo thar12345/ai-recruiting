@@ -165,11 +165,13 @@ export function CampaignSendingProgress({
                 <Badge variant={transitionBadgeVariant(transitionState)}>
                   {launchState === null
                     ? t("unknown")
-                    : archivedStop !== null
-                      ? t(`launchStates.${archivedStop}`)
-                      : !hasCurrentStateEvidence
-                        ? t("waitingForConfirmation")
-                        : t(`launchStates.${launchState}`)}
+                    : archivedStop === "stopped"
+                      ? t("completed")
+                      : archivedStop === "paused"
+                        ? t("launchStates.paused")
+                        : !hasCurrentStateEvidence
+                          ? t("waitingForConfirmation")
+                          : t(`launchStates.${launchState}`)}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">

@@ -32,6 +32,7 @@ const row = (
     generation: observedState !== null,
     serializedVersion: true,
     authorizationWindow: false,
+    statusReadback: observedState !== null,
   },
   authorization: {
     state: known("unverified"),
@@ -83,6 +84,7 @@ describe("campaign Sending aggregate", () => {
         generation: true,
         serializedVersion: true,
         authorizationWindow: true,
+        statusReadback: true,
       },
     };
     expect(aggregateCampaignSendingState(state([live]))).toBe("live");
@@ -149,6 +151,7 @@ describe("campaign Sending aggregate", () => {
         generation: true,
         serializedVersion: false,
         authorizationWindow: true,
+        statusReadback: true,
       },
     };
     expect(aggregateCampaignSendingState(state([live]))).toBe("launching");
@@ -197,12 +200,14 @@ describe("archived campaign provider stop", () => {
       launch?: string;
       observed?: string | null;
       currentGeneration?: boolean;
+      readback?: boolean;
     } = {},
   ): ProviderCampaignLaunchProgress => {
     const {
       launch = "paused",
       observed = "paused",
       currentGeneration = true,
+      readback = currentGeneration,
       ...rest
     } = overrides;
     const base = row(launch, observed);
@@ -214,6 +219,7 @@ describe("archived campaign provider stop", () => {
       currentEvidence: {
         ...base.currentEvidence,
         generation: observed !== null && currentGeneration,
+        statusReadback: observed !== null && readback,
       },
       latestTransition: null,
       ...rest,
@@ -249,11 +255,12 @@ describe("archived campaign provider stop", () => {
       "stopped",
     ],
     [
-      "Instantly Completed read back after a newer unconfirmed pause",
+      "Instantly Completed read back at a newer unconfirmed pause's generation",
       provider({
         launch: "live",
         observed: "stopped",
         currentGeneration: false,
+        readback: true,
         latestTransition: transition("pause", "pending"),
       }),
       "stopped",
@@ -264,9 +271,36 @@ describe("archived campaign provider stop", () => {
         launch: "live",
         observed: "stopped",
         currentGeneration: false,
+        readback: true,
         latestTransition: transition("pause", "failed"),
       }),
       "stopped",
+    ],
+    [
+      "Instantly Paused read back while a mailbox halt waits",
+      provider({
+        launch: "pausing",
+        currentGeneration: false,
+        readback: true,
+        latestTransition: transition("halt", "running"),
+      }),
+      "paused",
+    ],
+    [
+      "Instantly Completed read back after a superseded stop",
+      provider({
+        launch: "live",
+        observed: "stopped",
+        currentGeneration: false,
+        readback: true,
+        latestTransition: transition("stop", "superseded"),
+      }),
+      "stopped",
+    ],
+    [
+      "Instantly Paused while a pause on the current generation is pending",
+      provider({ latestTransition: transition("pause", "pending") }),
+      "paused",
     ],
   ] as const)("confirms %s", (_label, item, expected) => {
     expect(observedProviderCampaignStop(item)).toBe(expected);
@@ -279,6 +313,7 @@ describe("archived campaign provider stop", () => {
       launch: "live",
       observed: "stopped",
       currentGeneration: false,
+      readback: true,
       latestTransition: transition("pause", "pending"),
     });
     expect(archived([paused, completed])).toBe("stopped");
@@ -298,6 +333,10 @@ describe("archived campaign provider stop", () => {
     [
       "a failed launch that recovery no longer reads",
       provider({ launch: "failed" }),
+    ],
+    [
+      "a stopped launch that recovery no longer reads",
+      provider({ launch: "stopped", observed: "stopped" }),
     ],
     [
       "an activation in flight",
@@ -329,26 +368,30 @@ describe("archived campaign provider stop", () => {
       "a stale generation whose newest intent could resume sending",
       provider({
         currentGeneration: false,
+        readback: true,
         latestTransition: transition("resume", "failed", "activate"),
       }),
     ],
     [
-      "a readback older than the newest pause",
+      "a readback recorded before the newest pause",
       provider({
         launch: "live",
         observed: "stopped",
         currentGeneration: false,
-        lastReconciledAt: "2026-12-05T09:55:00.000Z",
+        readback: false,
         latestTransition: transition("pause", "pending"),
       }),
     ],
     [
-      "a stale generation never read back",
+      // A failed read still advances lastReconciledAt; only a mapped readback
+      // at the current generation is evidence.
+      "a recent failed read after the newest pause",
       provider({
         launch: "live",
-        observed: "stopped",
+        observed: "paused",
         currentGeneration: false,
-        lastReconciledAt: null,
+        readback: false,
+        lastReconciledAt: "2026-12-05T10:30:00.000Z",
         latestTransition: transition("pause", "pending"),
       }),
     ],
@@ -368,10 +411,27 @@ describe("archived campaign provider stop", () => {
     expect(archived([item])).toBe("waiting_for_evidence");
   });
 
-  it("does not confirm unknown provider vocabulary", () => {
-    const item = provider({
-      observedState: { kind: "unknown", raw: "archived_by_provider" },
-    });
+  it.each([
+    [
+      "an unknown observed state",
+      provider({
+        observedState: { kind: "unknown", raw: "archived_by_provider" },
+      }),
+    ],
+    [
+      "an unknown desired state",
+      provider({ desiredState: { kind: "unknown", raw: "archived" } }),
+    ],
+    [
+      "an unknown transition step",
+      provider({
+        latestTransition: {
+          ...transition("pause", "done"),
+          step: { kind: "unknown", raw: "archive" },
+        },
+      }),
+    ],
+  ])("does not confirm %s", (_label, item) => {
     expect(observedProviderCampaignStop(item)).toBeNull();
     expect(archived([item])).toBe("unknown");
   });

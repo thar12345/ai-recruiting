@@ -40,6 +40,7 @@ function view(): CampaignSendingStateView {
       generation: true,
       serializedVersion: true,
       authorizationWindow: false,
+      statusReadback: true,
     },
     authorization: {
       state: known("unverified" as const),
@@ -263,6 +264,7 @@ describe("CampaignSendingProgress", () => {
         generation: true,
         serializedVersion: true,
         authorizationWindow: false,
+        statusReadback: true,
       },
     };
     renderWithIntl(
@@ -338,7 +340,11 @@ describe("CampaignSendingProgress", () => {
       observedGeneration: 1,
       observedState: known("stopped" as const),
       lastReconciledAt: "2026-09-10T12:00:00.000Z",
-      currentEvidence: { ...initial.currentEvidence, generation: false },
+      currentEvidence: {
+        ...initial.currentEvidence,
+        generation: false,
+        statusReadback: true,
+      },
       latestTransition: {
         ...initial.latestTransition!,
         kind: known("pause" as const),
@@ -381,7 +387,7 @@ describe("CampaignSendingProgress", () => {
     ).toHaveTextContent(sendingCopy.progress.launchStates.paused);
     expect(
       screen.getByText("completed@example.com").closest("li"),
-    ).toHaveTextContent(sendingCopy.progress.launchStates.stopped);
+    ).toHaveTextContent(sendingCopy.progress.completed);
     expect(mailboxes).not.toHaveTextContent(
       sendingCopy.progress.waitingForConfirmation,
     );
@@ -401,8 +407,14 @@ describe("CampaignSendingProgress", () => {
       }),
     ],
     [
-      "its readback predates the newest pause",
-      completedAfterPause({ lastReconciledAt: "2026-09-10T11:50:00.000Z" }),
+      "Instantly has not been read back since the newest pause",
+      completedAfterPause({
+        currentEvidence: {
+          ...view().providerCampaigns[0]!.currentEvidence,
+          generation: false,
+          statusReadback: false,
+        },
+      }),
     ],
   ])(
     "keeps an archived mailbox waiting for confirmation when %s",
@@ -418,7 +430,7 @@ describe("CampaignSendingProgress", () => {
         screen.getByText(sendingCopy.progress.waitingForConfirmation),
       ).toBeVisible();
       expect(
-        screen.queryByText(sendingCopy.progress.launchStates.stopped),
+        screen.queryByText(sendingCopy.progress.completed),
       ).not.toBeInTheDocument();
     },
   );
