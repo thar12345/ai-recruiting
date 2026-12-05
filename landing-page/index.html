@@ -59,8 +59,11 @@
       href="/landing-assets/assets/portal-night-still.webp"
       as="image"
     />
-    <link rel="stylesheet" href="/landing-assets/styles.css?v=mobile-back" />
-    <script src="/landing-assets/site.js?v=mobile-back" defer></script>
+    <link
+      rel="stylesheet"
+      href="/landing-assets/styles.css?v=prediction-prompt-arrow"
+    />
+    <script src="/landing-assets/site.js?v=prediction-flow" defer></script>
   </head>
   <body id="top">
     <a class="skip-link" href="#main">Skip to content</a>
@@ -810,94 +813,29 @@
         aria-labelledby="engine-title"
       >
         <div class="engine-copy">
-          <h2 id="engine-title">Greater than the sum of its parts.</h2>
+          <h2 id="engine-title">{{engineTitle}}</h2>
           <p class="section-description">{{engineDescription}}</p>
         </div>
-        <div class="engine-visual" data-view="sources">
-          <div class="engine-faces">
-            <div class="engine-diagram">
-              <ul
-                class="engine-sources"
-                aria-label="Data sources for the graph"
-              >
-                <li><span>People</span><code>/search</code></li>
-                <li><span>Companies</span><code>/companies</code></li>
-                <li><span>Talent flows</span><code>/flows</code></li>
-                <li><span>Careers</span><code>/careers</code></li>
-                <li><span>Roles</span><code>/roles</code></li>
-                <li><span>Signals</span><code>/signals</code></li>
-                <li><span>Compensation</span><code>/compensation</code></li>
-                <li><span>History</span><code>/history</code></li>
-                <li><span>Outcomes</span><code>/outcomes</code></li>
-              </ul>
-              <svg
-                class="engine-wires"
-                viewBox="0 0 1000 64"
-                preserveAspectRatio="none"
-                fill="none"
-                stroke="currentColor"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path
-                  id="engine-path-left"
-                  pathLength="100"
-                  d="M166.67 0v12q0 32 333.33 32v20"
-                />
-                <path id="engine-path-center" pathLength="100" d="M500 0v64" />
-                <path
-                  id="engine-path-right"
-                  pathLength="100"
-                  d="M833.33 0v12q0 32-333.33 32v20"
-                />
-                <use class="engine-flow-pulse" href="#engine-path-left" />
-                <use class="engine-flow-pulse" href="#engine-path-center" />
-                <use class="engine-flow-pulse" href="#engine-path-right" />
-              </svg>
-              <div class="engine-graph">
-                <h3>Provena Intelligence</h3>
-                <p><code>/insights</code></p>
-              </div>
-            </div>
-            <div class="engine-terminal intelligence-terminal" inert>
-              <div class="intelligence-terminal-bar agent-demo-endpoint">
-                <span
-                  class="intelligence-terminal-lights"
-                  aria-hidden="true"
-                ></span>
-                <span>Provena Intelligence</span>
-              </div>
-              <div class="intelligence-terminal-body">
-                <p class="engine-endpoint">POST /insights</p>
-                <p class="engine-terminal-label">Request</p>
-                <p class="intelligence-command">
-                  Where should a Series A fintech startup recruit its first
-                  enterprise account executive, and why?
-                </p>
-                <p class="engine-terminal-label" id="engine-steps-label">
-                  Synthesizing intelligence
-                </p>
-                <ul class="engine-steps" aria-labelledby="engine-steps-label">
-                  <li>Analyzing past roles</li>
-                  <li>Tracing career paths</li>
-                  <li>Mapping talent flows</li>
-                  <li>Benchmarking pay</li>
-                  <li>Evaluating hiring outcomes</li>
-                </ul>
-                <p class="engine-terminal-label">Response · JSON</p>
-                <pre
-                  class="engine-response"
-                ><code><span class="engine-json-line">{</span>
-<span class="engine-json-line">  <span class="agent-json-key">"target_pool"</span>: <span class="agent-json-string">"High-growth fintech"</span>,</span>
-<span class="engine-json-line">  <span class="agent-json-key">"target_companies"</span>: [<span class="agent-json-string">"Ramp"</span>, <span class="agent-json-string">"Mercury"</span>],</span>
-<span class="engine-json-line">  <span class="agent-json-key">"experience"</span>: <span class="agent-json-string">"Full-cycle enterprise sales"</span>,</span>
-<span class="engine-json-line">  <span class="agent-json-key">"rationale"</span>: <span class="agent-json-string">"Built outbound pipeline from zero"</span>,</span>
-<span class="engine-json-line">  <span class="agent-json-key">"ote_usd"</span>: [<span class="agent-json-number">180000</span>, <span class="agent-json-number">240000</span>]</span>
-<span class="engine-json-line">}</span></code></pre>
-                <p class="engine-disclaimer">Illustrative response</p>
-              </div>
-            </div>
+        <div class="engine-visual">
+          <ul class="engine-sources" aria-label="{{predictionInputs}}">
+            <li><span>{{predictionCareerPaths}}</span><code>/careers</code></li>
+            <li><span>{{predictionRoleContext}}</span><code>/roles</code></li>
+            <li><span>{{predictionTalentFlows}}</span><code>/flows</code></li>
+          </ul>
+          <div class="engine-wires" aria-hidden="true">
+            <span class="engine-wire-branches"></span>
+            <span class="engine-wire-arrow"></span>
           </div>
+          <div class="engine-graph">
+            <h3>{{predictionEngineTitle}}</h3>
+            <p><code>/insights</code></p>
+          </div>
+          <div class="engine-wires engine-wires-to-prompt" aria-hidden="true">
+            <span class="engine-wire-arrow"></span>
+          </div>
+          <p class="engine-prompt">
+            <span class="engine-prompt-text">{{predictionPrompt}}</span>
+          </p>
         </div>
       </section>
 

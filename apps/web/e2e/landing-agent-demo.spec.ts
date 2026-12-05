@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import englishMessages from "../messages/en.json";
+
 import { expectNoAccessibilityViolations } from "./accessibility";
+
+const landing = englishMessages.Product.Landing;
 
 const endpoints = [
   "/search",
@@ -205,133 +209,90 @@ async function openEngine(
   page: Page,
   reducedMotion: "no-preference" | "reduce",
 ) {
-  await page.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
-  await page.clock.pauseAt(new Date("2030-01-01T00:00:01Z"));
   await page.emulateMedia({ reducedMotion });
   await page.goto("/#intelligence-engine");
+  await page.evaluate(() => document.fonts.ready);
   const engine = page.getByRole("region", {
-    name: "Greater than the sum of its parts.",
+    name: landing.engineTitle,
     exact: true,
   });
   const card = engine.locator(".engine-visual");
+  const prompt = card.locator(".engine-prompt");
   await card.evaluate((el) =>
     el.scrollIntoView({ behavior: "instant", block: "center" }),
   );
-  await expect(card).toBeInViewport({ ratio: 0.25 });
-  await expect(card.locator(".engine-diagram")).toHaveClass(/is-flowing/);
-  return { engine, card };
+  await expect(prompt).toBeInViewport({ ratio: 0.5 });
+  return { engine, card, prompt };
 }
 
-test("automatically flips the public home intelligence card for six and twelve seconds", async ({
+test("reveals the public home prediction diagram from top to bottom before typing", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
-  const { card } = await openEngine(page, "no-preference");
-  const faces = card.locator(".engine-faces");
-  const sources = card.locator(".engine-diagram");
-  const insight = card.locator(".engine-terminal");
-  const sourceBox = await card.boundingBox();
-  expect(sourceBox).not.toBeNull();
-  await expect(card.getByRole("button", { includeHidden: true })).toHaveCount(
-    0,
-  );
-  await expect(
-    card.getByRole("progressbar", { includeHidden: true }),
-  ).toHaveCount(0);
-  await expect(sources).toHaveCSS("backface-visibility", "hidden");
-  await expect(insight).toHaveCSS("backface-visibility", "hidden");
-  await expect(faces).toHaveCSS("transform-style", "preserve-3d");
-  await expect(sources.locator(".engine-graph")).not.toHaveCSS(
-    "animation-name",
-    "none",
-  );
-  for (let cycle = 0; cycle < 2; cycle += 1) {
-    await expect(sources).toHaveJSProperty("inert", false);
-    await expect(insight).toHaveJSProperty("inert", true);
-    await page.clock.fastForward(5_999);
-    await expect(card).toHaveAttribute("data-view", "sources");
-    await page.clock.fastForward(1);
-    await expect(card).toHaveAttribute("data-view", "insight");
-    await expect(sources).toHaveJSProperty("inert", true);
-    await expect(insight).toHaveJSProperty("inert", false);
-    expect(await card.boundingBox()).toEqual(sourceBox);
-    await page.clock.fastForward(11_999);
-    await expect(card).toHaveAttribute("data-view", "insight");
-    await page.clock.fastForward(1);
-    await expect(card).toHaveAttribute("data-view", "sources");
-    expect(await card.boundingBox()).toEqual(sourceBox);
-  }
+  await page.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2030-01-01T00:00:01Z"));
+  const { card, prompt } = await openEngine(page, "no-preference");
+  const fullText = prompt.locator(".engine-prompt-text");
+  const typing = prompt.locator(".engine-prompt-typing");
+  const initialBox = await card.boundingBox();
+
+  await expect(card).toHaveClass(/is-flowing/);
+  const revealDelays = await card
+    .locator(
+      ".engine-sources, .engine-wire-branches, .engine-wire-arrow, .engine-graph, .engine-prompt",
+    )
+    .evaluateAll((elements) =>
+      elements.map((element) =>
+        parseFloat(getComputedStyle(element).animationDelay),
+      ),
+    );
+  expect(revealDelays).toHaveLength(6);
+  expect(
+    revealDelays.every(
+      (delay, index) => index === 0 || delay > revealDelays[index - 1]!,
+    ),
+  ).toBe(true);
+  await expect(fullText).toHaveText(landing.predictionPrompt);
+  await expect(typing).toHaveAttribute("aria-hidden", "true");
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(32);
+      return typing.textContent();
+    })
+    .not.toBe("");
+  const partialPrompt = (await typing.textContent()) ?? "";
+  expect(landing.predictionPrompt.startsWith(partialPrompt)).toBe(true);
+  expect(partialPrompt.length).toBeLessThan(landing.predictionPrompt.length);
+  expect(await card.boundingBox()).toEqual(initialBox);
+
+  await page.clock.runFor(2_650);
+  await expect(typing).toHaveCount(0);
+  await expect(fullText).toHaveCSS("opacity", "1");
+  await expect(fullText).toHaveText(landing.predictionPrompt);
+  expect(await card.boundingBox()).toEqual(initialBox);
 });
 
-test("shows the nine public home intelligence sources and their combined insight on a phone", async ({
+test("shows the prediction inputs and complete prompt on a phone with reduced motion", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  const { engine, card } = await openEngine(page, "reduce");
-  for (const path of [
-    "/search",
-    "/companies",
-    "/flows",
-    "/careers",
-    "/roles",
-    "/signals",
-    "/compensation",
-    "/history",
-    "/outcomes",
-  ]) {
-    await expect(engine.getByText(path, { exact: true })).toBeVisible();
+  const { engine, card, prompt } = await openEngine(page, "reduce");
+  await expect(engine.getByText(landing.engineDescription)).toBeVisible();
+  const inputs = card.getByRole("list", { name: landing.predictionInputs });
+  await expect(inputs.getByRole("listitem")).toHaveCount(3);
+  for (const path of ["/careers", "/roles", "/flows"]) {
+    await expect(inputs.getByText(path, { exact: true })).toBeVisible();
   }
   await expect(
-    engine.getByRole("heading", { name: "Provena Intelligence", exact: true }),
+    card.getByRole("heading", { name: landing.predictionEngineTitle }),
   ).toBeVisible();
-  await expect(engine.locator(".engine-graph code")).toHaveText("/insights");
-  await expect(card.locator(".engine-terminal")).toBeHidden();
-  await page.clock.fastForward(6_000);
-  await expect(card).toHaveAttribute("data-view", "insight");
-  await expect(card.locator(".engine-diagram")).toBeHidden();
-  await expect(card.locator(".engine-faces")).toHaveCSS("transform", "none");
-  await expect(
-    engine
-      .getByRole("list", { name: "Synthesizing intelligence" })
-      .getByRole("listitem"),
-  ).toHaveCount(5);
-  await expect(
-    engine.getByText("Illustrative response", { exact: true }),
-  ).toHaveCSS("opacity", "1");
-  await expect(engine.locator(".engine-response code")).toBeVisible();
-  const fullyRevealed = await card
-    .locator(".intelligence-command, .engine-steps li, .engine-json-line")
-    .evaluateAll((items) =>
-      items.every((item) => getComputedStyle(item).opacity === "1"),
-    );
-  expect(fullyRevealed).toBe(true);
-  expect(
-    JSON.parse(await engine.locator("pre code").innerText()),
-  ).toMatchObject({
-    target_pool: "High-growth fintech",
-    target_companies: ["Ramp", "Mercury"],
-    experience: "Full-cycle enterprise sales",
-    ote_usd: [180000, 240000],
-  });
-  const overflows = await engine
-    .locator(".engine-visual")
-    .evaluate((card) =>
-      [
-        card,
-        ...card.querySelectorAll(
-          ".engine-terminal, .intelligence-terminal-body, pre",
-        ),
-      ].some(
-        (el) =>
-          el.scrollHeight > el.clientHeight + 1 ||
-          el.scrollWidth > el.clientWidth + 1,
-      ),
-    );
-  expect(overflows).toBe(false);
+  await expect(card.getByText("/insights", { exact: true })).toBeVisible();
+  await expect(prompt).toHaveText(landing.predictionPrompt);
+  await expect(card).not.toContainText("Example prompt");
+  await expect(prompt.locator(".engine-prompt-typing")).toHaveCount(0);
   expect(await engine.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
     320,
   );
-  await page.clock.resume();
   await expectNoAccessibilityViolations({
     page,
     testInfo,

@@ -1022,39 +1022,67 @@ function mountAgentDemo(section) {
 
 mountAgentDemo(document.getElementById("agent-demo"));
 
-function mountIntelligenceEngine(card) {
-  const sources = card.querySelector(".engine-diagram");
-  const insight = card.querySelector(".engine-terminal");
-  let visible = false;
-  let timer;
+function mountPredictionEngine(card) {
+  if (!card || motionPreference.matches) return;
 
-  function show(view) {
-    clearTimeout(timer);
-    const showingSources = view === "sources";
-    card.dataset.view = view;
-    sources.inert = !showingSources;
-    insight.inert = showingSources;
-    const playing = visible && !document.hidden;
-    sources.classList.toggle("is-flowing", showingSources && playing);
-    if (playing) {
-      timer = setTimeout(
-        () => show(showingSources ? "insight" : "sources"),
-        showingSources ? 6000 : 12000,
-      );
-    }
+  const prompt = card.querySelector(".engine-prompt");
+  const text = prompt.textContent.trim();
+  const typed = document.createElement("span");
+  const duration = 2600;
+  let startedAt;
+  let frame = 0;
+
+  typed.className = "engine-prompt-typing";
+  typed.setAttribute("aria-hidden", "true");
+
+  function finish() {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    typed.remove();
+    card.classList.remove("is-sequencing", "is-flowing");
+    prompt.classList.remove("is-typing");
+    prompt.removeEventListener("animationend", observePrompt);
+    motionPreference.removeEventListener("change", finish);
   }
 
-  new IntersectionObserver(
+  function type(now) {
+    startedAt ??= now;
+    const count = Math.floor(((now - startedAt) / duration) * text.length);
+    if (count >= text.length) {
+      finish();
+      return;
+    }
+    const next = text.slice(0, count);
+    if (typed.textContent !== next) typed.textContent = next;
+    frame = requestAnimationFrame(type);
+  }
+
+  function observePrompt() {
+    observer.observe(prompt);
+  }
+
+  const observer = new IntersectionObserver(
     ([entry]) => {
-      visible = entry.intersectionRatio >= 0.25;
-      show("sources");
+      const isDiagram = entry.target === card;
+      if (entry.intersectionRatio < (isDiagram ? 0.25 : 0.5)) return;
+      observer.disconnect();
+      if (isDiagram) {
+        card.classList.add("is-flowing");
+      } else {
+        frame = requestAnimationFrame(type);
+      }
     },
-    { threshold: 0.25 },
-  ).observe(card);
-  document.addEventListener("visibilitychange", () => show("sources"));
+    { threshold: [0.25, 0.5] },
+  );
+  card.classList.add("is-sequencing");
+  prompt.append(typed);
+  prompt.classList.add("is-typing");
+  prompt.addEventListener("animationend", observePrompt, { once: true });
+  motionPreference.addEventListener("change", finish, { once: true });
+  observer.observe(card);
 }
 
-mountIntelligenceEngine(document.querySelector(".engine-visual"));
+mountPredictionEngine(document.querySelector(".engine-visual"));
 
 function createGlobeRenderer(context, markerCount, palette) {
   const count = 300;
