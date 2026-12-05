@@ -1384,7 +1384,10 @@ describe("schema compatibility", () => {
     // minimum and the ledger floor stay.
     // Both runtimes need the waitlist migration for the smaller payload and the worker's new claim
     // signature. The stored floor stays in place because older workers only claim full search briefs.
-    expect(MAX_SCHEMA_REVISION).toBe("20261203043659");
+    // Provider status readback: the web reads the new v3 sending-state door, so the web minimum moves.
+    // The nullable column and the recovery body keep the worker's signature and shape, and v2 stays for
+    // older web builds, so the worker minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261205044104");
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
@@ -1584,7 +1587,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261203043659");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261205044104");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261203043659");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });

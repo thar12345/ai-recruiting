@@ -8299,6 +8299,7 @@ model provider_campaigns {
   lock_version                                                                                                                        BigInt                               @default(0)
   created_at                                                                                                                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                                                                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  status_readback_generation                                                                                                          BigInt?
   enrollment_control_transitions                                                                                                      enrollment_control_transitions[]
   provider_campaign_control_requests                                                                                                  provider_campaign_control_requests[]
   provider_campaign_serializations                                                                                                    provider_campaign_serializations[]
