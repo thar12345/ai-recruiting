@@ -96,7 +96,10 @@ import type {
   OutreachInboxView,
   OutreachSendingView,
 } from "@/features/outreach/sending-view-model";
-import type { CampaignSendingStateView } from "@/features/outreach/campaign-sending-state-view-model";
+import {
+  toCampaignSendingStateView,
+  type CampaignSendingStateView,
+} from "@/features/outreach/campaign-sending-state-view-model";
 import type { CampaignControlTarget } from "@/features/outreach/sequence-view-model";
 
 const now = new Date("2026-09-04T12:00:00.000Z");
@@ -1805,6 +1808,101 @@ describe("LaunchCard", () => {
       screen.getByText("Provider stop confirmed — role archived"),
     ).toBeVisible();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  // The archive makes no provider call, so only Instantly's readback of
+  // every mailbox campaign as Paused or Completed can confirm the stop.
+  function archivedProgress(
+    observed: readonly ("active" | "paused" | "stopped")[],
+  ): CampaignSendingStateView {
+    const base = pauseProgress("paused");
+    const template = base.providerCampaigns[0]!;
+    return toCampaignSendingStateView({
+      roleId: base.roleId,
+      campaignId: base.campaignId,
+      campaignStatus: known("archived"),
+      currentVersionId: base.currentVersionId,
+      launchedVersionId: base.launchedVersionId,
+      observedAt: base.observedAt,
+      sendingApprovalRecorded: false,
+      providerCampaigns: observed.map((observedState, index) =>
+        observedState === "stopped"
+          ? {
+              ...template,
+              id: `77777777-7777-4777-8777-77777777777${index}`,
+              sendingInboxId: `11111111-1111-4111-8111-11111111111${index}`,
+              mailboxEmail: `completed-${index}@synthetic.example`,
+              launchState: known("live"),
+              observedGeneration: 1,
+              observedState: known("stopped"),
+              currentEvidence: {
+                ...template.currentEvidence,
+                generation: false,
+              },
+              latestTransition: {
+                ...template.latestTransition!,
+                state: known("pending"),
+                createdAt: new Date(now.valueOf() - 60_000).toISOString(),
+                settledAt: null,
+              },
+            }
+          : {
+              ...template,
+              id: `77777777-7777-4777-8777-77777777777${index}`,
+              sendingInboxId: `11111111-1111-4111-8111-11111111111${index}`,
+              mailboxEmail: `${observedState}-${index}@synthetic.example`,
+              launchState: known(
+                observedState === "paused" ? "paused" : "live",
+              ),
+              observedState: known(observedState),
+            },
+      ),
+    });
+  }
+
+  it("confirms an archived Role's stop once Instantly reads every mailbox Paused or Completed", () => {
+    renderWithIntl(
+      <LaunchCard
+        roleArchived
+        view={view({ state: "stopped" })}
+        progress={archivedProgress(["paused", "stopped"])}
+      />,
+    );
+    const stopped = englishMessages.Product.Outreach.sending.launch.stopped;
+    const progress = englishMessages.Product.Outreach.sending.progress;
+    expect(screen.getByText(stopped.confirmedTitle)).toBeVisible();
+    expect(screen.getByText(stopped.confirmedDescription)).toBeVisible();
+    expect(screen.queryByText(stopped.pendingTitle)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(progress.waitingForConfirmation),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("paused-0@synthetic.example").closest("li"),
+    ).toHaveTextContent(progress.launchStates.paused);
+    expect(
+      screen.getByText("completed-1@synthetic.example").closest("li"),
+    ).toHaveTextContent(progress.launchStates.stopped);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("keeps an archived Role waiting while any mailbox is read Active", () => {
+    renderWithIntl(
+      <LaunchCard
+        roleArchived
+        view={view({ state: "stopped" })}
+        progress={archivedProgress(["paused", "active"])}
+      />,
+    );
+    const stopped = englishMessages.Product.Outreach.sending.launch.stopped;
+    expect(screen.getByText(stopped.pendingTitle)).toBeVisible();
+    expect(screen.getByText(stopped.pendingDescription)).toBeVisible();
+    expect(screen.queryByText(stopped.confirmedTitle)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        englishMessages.Product.Outreach.sending.progress
+          .waitingForConfirmation,
+      ),
+    ).toBeVisible();
   });
 
   it("allows a pause request while explaining that provider confirmation is pending", () => {

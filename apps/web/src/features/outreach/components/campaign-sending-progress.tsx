@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
+  observedProviderCampaignStop,
   providerCampaignIsLive,
   type CampaignSendingStateView,
 } from "../campaign-sending-state-view-model";
@@ -37,6 +38,7 @@ export function CampaignSendingProgress({
   const halted = view.providerCampaigns.filter(
     (provider) => provider.mailboxHealthHalt !== null,
   );
+  const archived = known(view.campaignStatus) === "archived";
 
   return (
     <section
@@ -144,6 +146,9 @@ export function CampaignSendingProgress({
           );
           const transitionStep = known(provider.latestTransition?.step ?? null);
           const launchState = known(provider.launchState);
+          const archivedStop = archived
+            ? observedProviderCampaignStop(provider)
+            : null;
           const hasCurrentStateEvidence =
             launchState === "live"
               ? providerCampaignIsLive(provider)
@@ -160,9 +165,11 @@ export function CampaignSendingProgress({
                 <Badge variant={transitionBadgeVariant(transitionState)}>
                   {launchState === null
                     ? t("unknown")
-                    : !hasCurrentStateEvidence
-                      ? t("waitingForConfirmation")
-                      : t(`launchStates.${launchState}`)}
+                    : archivedStop !== null
+                      ? t(`launchStates.${archivedStop}`)
+                      : !hasCurrentStateEvidence
+                        ? t("waitingForConfirmation")
+                        : t(`launchStates.${launchState}`)}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">

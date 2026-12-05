@@ -313,6 +313,133 @@ describe("CampaignSendingProgress", () => {
     },
   );
 
+  function archivedView(
+    providers: readonly CampaignSendingStateView["providerCampaigns"][number][],
+  ): CampaignSendingStateView {
+    const initial = view();
+    return {
+      ...initial,
+      campaignStatus: known("archived" as const),
+      aggregateState: "pausing",
+      providerCampaigns: providers,
+      mailboxes: providers.map((value) => ({ kind: "provider", value })),
+    };
+  }
+
+  function completedAfterPause(
+    overrides: Partial<CampaignSendingStateView["providerCampaigns"][number]>,
+  ) {
+    const initial = view().providerCampaigns[0]!;
+    return {
+      ...initial,
+      mailboxHealthHalt: null,
+      launchState: known("live" as const),
+      desiredState: known("paused" as const),
+      observedGeneration: 1,
+      observedState: known("stopped" as const),
+      lastReconciledAt: "2026-09-10T12:00:00.000Z",
+      currentEvidence: { ...initial.currentEvidence, generation: false },
+      latestTransition: {
+        ...initial.latestTransition!,
+        kind: known("pause" as const),
+        state: known("pending" as const),
+        createdAt: "2026-09-10T11:55:00.000Z",
+        settledAt: null,
+      },
+      ...overrides,
+    };
+  }
+
+  it("names an archived mailbox's Instantly Paused or Completed readback instead of waiting", () => {
+    const initial = view().providerCampaigns[0]!;
+    const paused = {
+      ...initial,
+      id: id(11),
+      sendingInboxId: id(12),
+      mailboxEmail: "paused@example.com",
+      mailboxHealthHalt: null,
+      launchState: known("live" as const),
+      latestTransition: null,
+    };
+    const completed = completedAfterPause({
+      id: id(13),
+      sendingInboxId: id(14),
+      mailboxEmail: "completed@example.com",
+    });
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={archivedView([paused, completed])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    const mailboxes = screen.getByRole("list", {
+      name: sendingCopy.progress.mailboxesLabel,
+    });
+    expect(
+      screen.getByText("paused@example.com").closest("li"),
+    ).toHaveTextContent(sendingCopy.progress.launchStates.paused);
+    expect(
+      screen.getByText("completed@example.com").closest("li"),
+    ).toHaveTextContent(sendingCopy.progress.launchStates.stopped);
+    expect(mailboxes).not.toHaveTextContent(
+      sendingCopy.progress.waitingForConfirmation,
+    );
+  });
+
+  it.each([
+    [
+      "Instantly reads it Active",
+      completedAfterPause({
+        observedState: known("active" as const),
+        latestTransition: null,
+        currentEvidence: {
+          ...view().providerCampaigns[0]!.currentEvidence,
+          generation: true,
+        },
+        observedGeneration: 2,
+      }),
+    ],
+    [
+      "its readback predates the newest pause",
+      completedAfterPause({ lastReconciledAt: "2026-09-10T11:50:00.000Z" }),
+    ],
+  ])(
+    "keeps an archived mailbox waiting for confirmation when %s",
+    (_label, provider) => {
+      renderWithIntl(
+        <CampaignSendingProgress
+          view={archivedView([provider])}
+          runtimeAvailable={false}
+          readOnly
+        />,
+      );
+      expect(
+        screen.getByText(sendingCopy.progress.waitingForConfirmation),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(sendingCopy.progress.launchStates.stopped),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("does not read Completed as a stop for a campaign that is not archived", () => {
+    const provider = completedAfterPause({});
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={{
+          ...archivedView([provider]),
+          campaignStatus: known("launched" as const),
+          aggregateState: "pausing",
+        }}
+        runtimeAvailable={false}
+      />,
+    );
+    expect(
+      screen.getByText(sendingCopy.progress.waitingForConfirmation),
+    ).toBeVisible();
+  });
+
   it("shows mailbox health halt truth and a keyboard-reachable disabled reason", () => {
     renderWithIntl(
       <CampaignSendingProgress view={view()} runtimeAvailable={false} />,
