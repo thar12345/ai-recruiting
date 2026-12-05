@@ -119,6 +119,50 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
     body: await page.screenshot({ animations: "disabled" }),
     contentType: "image/png",
   });
+
+  // A released mailbox still exists with the provider, so the Company register
+  // keeps listing it and says it is released rather than ready.
+  const infrastructure = englishMessages.Product.Company.infrastructure;
+  const releasedCount = after.mailboxes.filter(
+    (mailbox) => mailbox.released,
+  ).length;
+  expect(releasedCount).toBeGreaterThan(0);
+  await page.goto(`/companies/${fixture.companySlug}`);
+  const register = workspaceMain(page)
+    .locator('[data-slot="card"]')
+    .filter({
+      has: page.getByText(infrastructure.title, { exact: true }),
+    });
+  await expect(
+    register.getByText(
+      infrastructure.releasedFrom.replace("{role}", "Senior SDR"),
+      { exact: true },
+    ),
+  ).toHaveCount(releasedCount);
+  await expect(
+    register.getByText(infrastructure.heldBy.replace("{role}", "Senior SDR"), {
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await expect(
+    register.getByText(infrastructure.mailboxStatuses.ready, { exact: true }),
+  ).toHaveCount(0);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await register.scrollIntoViewIfNeeded();
+    await expectNoAccessibilityViolations({
+      attachmentName: `archived-role-company-register-${width}-axe`,
+      page,
+      testInfo,
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await testInfo.attach(`archived-role-company-register-${width}`, {
+      body: await register.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  }
 });
 
 test("explains that outreach is still in flight and changes nothing", async ({

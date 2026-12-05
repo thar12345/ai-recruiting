@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import {
+  ArchiveIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
   CirclePauseIcon,
@@ -10,7 +11,10 @@ import {
   LoaderCircleIcon,
 } from "lucide-react";
 
-import type { CompanySendingDomainSnapshot } from "@provena/application";
+import type {
+  CompanySendingDomainSnapshot,
+  CompanySendingInboxSnapshot,
+} from "@provena/application";
 import {
   classifySendingFailure,
   deriveSendingDomainState,
@@ -43,6 +47,10 @@ import { Separator } from "@/components/ui/separator";
  * rows. The register has no readiness policy to evaluate the warm-up gate, so
  * "sendable" here is the stored warm-up status the sync writes; the tab's
  * gate is the authority when the two ever disagree.
+ *
+ * A mailbox its Role released on archive stays listed, because it still exists
+ * with the provider and still costs money. It reads as released rather than by
+ * its warm-up status, which a released mailbox keeps but no longer sends on.
  */
 
 const failureReasonKeys = Object.freeze({
@@ -56,14 +64,38 @@ const failureReasonKeys = Object.freeze({
   unknown: "unknown",
 } as const satisfies Readonly<Record<SendingFailureCode | "unknown", string>>);
 
+function isReleased(inbox: CompanySendingInboxSnapshot): boolean {
+  return inbox.releasedAt !== null;
+}
+
+// Archiving a Role releases every live mailbox on its domain at once, so a
+// domain is released when it has mailboxes and none is still held.
+function isDomainReleased(domain: CompanySendingDomainSnapshot): boolean {
+  return domain.inboxes.length > 0 && domain.inboxes.every(isReleased);
+}
+
+function ReleasedBadge({ label }: Readonly<{ label: string }>) {
+  return (
+    <Badge variant="secondary">
+      <ArchiveIcon data-icon="inline-start" aria-hidden="true" />
+      {label}
+    </Badge>
+  );
+}
+
 function DomainStateBadge({
   domain,
 }: Readonly<{ domain: CompanySendingDomainSnapshot }>) {
   const t = useTranslations("Product.Company.infrastructure");
+  if (isDomainReleased(domain)) {
+    return <ReleasedBadge label={t("states.released")} />;
+  }
+
+  const held = domain.inboxes.filter((inbox) => !isReleased(inbox));
   const state = deriveSendingDomainState({
-    anySendable: domain.inboxes.some((inbox) => inbox.warmupStatus === "ready"),
+    anySendable: held.some((inbox) => inbox.warmupStatus === "ready"),
     domainStatus: domain.status,
-    inboxCount: domain.inboxes.length,
+    inboxCount: held.length,
   });
 
   switch (state) {
@@ -225,7 +257,11 @@ export function CompanySendingRegister({
             </div>
             <DomainStateBadge domain={domain} />
           </div>
-          {domain.status === "failed" ? (
+          {/*
+            A released domain's Role is archived and orders nothing more, so a
+            failed order on it is no longer anyone's to fix.
+          */}
+          {domain.status === "failed" && !isDomainReleased(domain) ? (
             <DomainFailureAlert failureCode={domain.failureCode} />
           ) : null}
           {domain.inboxes.length === 0 ? null : <Separator />}
@@ -238,9 +274,11 @@ export function CompanySendingRegister({
                 <div className="flex flex-col gap-0.5">
                   <span className="font-medium">{inbox.email}</span>
                   <span className="text-xs text-muted-foreground">
-                    {t("heldBy", { role: inbox.holdingRoleTitle })}
+                    {isReleased(inbox)
+                      ? t("releasedFrom", { role: inbox.holdingRoleTitle })
+                      : t("heldBy", { role: inbox.holdingRoleTitle })}
                   </span>
-                  {inbox.safeToSendAt === null ? null : (
+                  {inbox.safeToSendAt === null || isReleased(inbox) ? null : (
                     <span className="text-xs text-muted-foreground">
                       {t("safeDate", {
                         date: format.dateTime(inbox.safeToSendAt, "shortDate"),
@@ -249,7 +287,11 @@ export function CompanySendingRegister({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <MailboxStatusBadge status={inbox.warmupStatus} />
+                  {isReleased(inbox) ? (
+                    <ReleasedBadge label={t("mailboxStatuses.released")} />
+                  ) : (
+                    <MailboxStatusBadge status={inbox.warmupStatus} />
+                  )}
                   {/*
                     The person, not a cap. Every mailbox sends the same number a
                     day under Provena's policy, so a per-mailbox cap badge here
