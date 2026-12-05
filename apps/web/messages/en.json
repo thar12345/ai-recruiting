@@ -1242,7 +1242,7 @@
       "predictionRoleContext": "Role context",
       "predictionTalentFlows": "Talent flows",
       "predictionEngineTitle": "Prediction Engine",
-      "predictionPrompt": "Where in New York can I find sellers doing what today’s enterprise account executives did two years before they stepped into the role?",
+      "predictionPrompt": "Find New York sellers who would excel at my company and have career paths similar to those of account executives at Ramp and Stripe.",
       "closingTitle": "Get access to the full talent graph.",
       "footerTagline": "Talent intelligence for agents.",
       "joinWaitlist": "Join the waitlist",
