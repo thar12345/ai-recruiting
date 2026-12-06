@@ -292,6 +292,10 @@ export function createReconcileSending(
       : bindSendingReleaseEffectAdmission(controlDatabase, releaseAdmission);
   return inngest.createFunction(
     {
+      // Provider status readback evidence (provider_campaigns.
+      // status_readback_generation) counts a read as fetched after a generation
+      // existed only because the previous mapped read was recorded at it. That
+      // holds while recovery runs one pass at a time.
       concurrency: 1,
       id: "reconcile-sending-v1",
       name: "Reconcile Sending history",
