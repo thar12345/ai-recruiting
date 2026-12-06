@@ -75,7 +75,7 @@ Treat the implementer's report as a claim. In its worktree:
 3. Read the full diff against the base. Check each acceptance criterion against code and tests. Read `.agents/skills/finishing-a-change/references/diff-review-checklist.md` while reviewing.
 4. Run `git log --format=%B <base>..HEAD` and confirm no AI attribution. Rewrite unpushed commits that carry it.
 5. Confirm the evidence holds exact commands and results and the `maintaining-architecture-docs` verdict line. Rerun `pnpm check` yourself when the evidence is missing or unclear.
-6. Follow `opening-a-pull-request` steps 4 and 6 to 11 for the branch: browser evidence for a user-visible change, the forked review with its findings fixed and re-reviewed, and a Readiness section that `pnpm pr:readiness` accepts. A ticket that cannot meet a line opens as a draft, and the report says why.
+6. Follow `opening-a-pull-request` steps 4 and 6 to 11 for the branch: browser evidence for a user-visible change, the forked review with its findings fixed and re-reviewed, and a Readiness section that `pnpm pr:readiness` accepts. A review fix reruns the section 5 lanes for what it changed before the re-review. A ticket that cannot meet a line opens as a draft, and the report says why.
 
 ## 7. Open the pull request
 
