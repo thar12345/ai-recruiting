@@ -165,6 +165,11 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["execPath"]),
   ],
   [
+    "scripts/infrastructure/verify-pr-readiness.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  ["scripts/infrastructure/verify-pr-readiness.test.ts", new Set(["execPath"])],
+  [
     "scripts/infrastructure/release-batches-cli.ts",
     new Set(["argv", "stdout", "stderr", "exitCode"]),
   ],

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 /**
  * The Readiness section of `.github/PULL_REQUEST_TEMPLATE.md` records the
@@ -28,13 +29,27 @@ export const DOCS_VERDICTS = [
 ] as const;
 
 const USAGE =
-  "usage: verify-pr-readiness.ts [--body-file <path>] [--base <rev>] [--head <rev>] (or PR_BODY in the environment)";
+  "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--format text|github]";
 const BARE_NEGATIVE =
   /^(?:n\/?a|none|no|nothing|not applicable|not run|-+)\.?$/iu;
 const PLACEHOLDER = /^(?:todo|tbd|\.\.\.|…)$/iu;
 // Template slots such as <reason> or <pr number>; HTML tags are not slots.
 const TEMPLATE_SLOT = /<([a-z][a-z -]*)>/gu;
-const HTML_TAGS = new Set(["b", "br", "code", "details", "em", "i", "kbd"]);
+const HTML_TAGS = new Set([
+  "b",
+  "br",
+  "code",
+  "details",
+  "em",
+  "i",
+  "kbd",
+  "p",
+  "strong",
+  "sub",
+  "summary",
+  "sup",
+]);
+const WEB_SCREEN_FILE = /\.(?:tsx|css|ico|png|svg|jpe?g|webp|gif)$/u;
 const CODE_SPAN = /`[^`\n]*`/gu;
 
 export type ParsedReadiness = {
@@ -82,20 +97,23 @@ export function parseReadiness(section: string): ParsedReadiness {
 }
 
 /**
- * Paths whose change shows on screen: web components, pages and styles, the
- * message catalog and static assets. Tests are not user-visible.
+ * Paths whose change shows on screen: web components, pages, styles and icons,
+ * the message catalog, static assets, and the public home page that
+ * `apps/web/next.config.ts` serves from `landing-page/`. Tests are not
+ * user-visible.
  */
 export function isUserVisible(path: string): boolean {
-  if (/\.test\.tsx?$/u.test(path)) return false;
+  if (/\.test\.tsx?$/u.test(path) || path.endsWith(".md")) return false;
   if (
     path.startsWith("apps/web/messages/") ||
-    path.startsWith("apps/web/public/")
+    path.startsWith("apps/web/public/") ||
+    path.startsWith("landing-page/")
   )
     return true;
   return (
     path.startsWith("apps/web/src/") &&
     !path.startsWith("apps/web/src/test/") &&
-    /\.(?:tsx|css)$/u.test(path)
+    WEB_SCREEN_FILE.test(path)
   );
 }
 
@@ -211,10 +229,21 @@ function annotation(level: "error" | "warning", message: string): string {
   return `::${level} title=PR readiness::${escaped}\n`;
 }
 
-type Options = { bodyFile?: string; base: string; head: string };
+type Options = {
+  bodyFile?: string;
+  base: string;
+  head: string;
+  draft: boolean;
+  format: "text" | "github";
+};
 
 function parseOptions(argv: readonly string[]): Options {
-  const options: Options = { base: "origin/main", head: "HEAD" };
+  const options: Options = {
+    base: "origin/main",
+    head: "HEAD",
+    draft: false,
+    format: "text",
+  };
   const args = argv.filter((arg) => arg !== "--");
   for (let index = 0; index < args.length; index += 2) {
     const [flag, value] = [args[index], args[index + 1]];
@@ -222,24 +251,23 @@ function parseOptions(argv: readonly string[]): Options {
     if (flag === "--body-file") options.bodyFile = value;
     else if (flag === "--base") options.base = value;
     else if (flag === "--head") options.head = value;
+    else if (flag === "--draft" && (value === "true" || value === "false"))
+      options.draft = value === "true";
+    else if (flag === "--format" && (value === "text" || value === "github"))
+      options.format = value;
     else throw new Error(USAGE);
   }
+  if (options.bodyFile === undefined) throw new Error(USAGE);
   return options;
 }
 
 function main(argv: readonly string[]): number {
   let options: Options;
+  let body: string;
   try {
     options = parseOptions(argv);
+    body = readFileSync(options.bodyFile ?? "", "utf8");
   } catch {
-    process.stderr.write(`${USAGE}\n`);
-    return 2;
-  }
-  const body =
-    options.bodyFile === undefined
-      ? process.env.PR_BODY
-      : readFileSync(options.bodyFile, "utf8");
-  if (body === undefined) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
@@ -256,20 +284,25 @@ function main(argv: readonly string[]): number {
     process.stdout.write("PR readiness: every Readiness line holds.\n");
     return 0;
   }
-  const draft = process.env.PR_DRAFT === "true";
-  const level = draft ? "warning" : "error";
+  const level = options.draft ? "warning" : "error";
   for (const problem of problems)
     process.stdout.write(
-      process.env.GITHUB_ACTIONS === "true"
+      options.format === "github"
         ? annotation(level, problem)
         : `${level}: ${problem}\n`,
     );
   process.stdout.write(
-    draft
+    options.draft
       ? "PR readiness: draft pull request, so these are not enforced until it is marked ready for review.\n"
       : `PR readiness: ${problems.length} problem(s). Keep the PR as a draft until they are fixed (.agents/skills/opening-a-pull-request/SKILL.md).\n`,
   );
-  return draft ? 0 : 1;
+  return options.draft ? 0 : 1;
 }
 
-if (import.meta.main) process.exitCode = main(process.argv.slice(2));
+// tsx compiles this file to CommonJS, where `import.meta.main` is undefined.
+const invokedModule = process.argv[1];
+if (
+  invokedModule !== undefined &&
+  import.meta.url === pathToFileURL(invokedModule).href
+)
+  process.exitCode = main(process.argv.slice(2));

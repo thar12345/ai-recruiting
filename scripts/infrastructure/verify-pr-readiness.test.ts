@@ -114,7 +114,10 @@ test("placeholders and bare negatives are not answers", () => {
   );
   assert.deepEqual(
     readinessProblems(
-      body({ "Tests added": "`Array<string>` parser in <details>a.test.ts" }),
+      body({
+        "Tests added":
+          "`Array<string>` parser in <details><summary>a.test.ts</summary>",
+      }),
       [],
     ),
     [],
@@ -195,12 +198,17 @@ test("a user-visible change needs phone and desktop evidence and a visual link",
   );
 });
 
-test("user-visible paths are web components, styles, copy and assets, never tests", () => {
+test("user-visible paths are web components, styles, icons, copy, assets and the home page, never tests", () => {
   const cases: [string, boolean][] = [
     [component, true],
     ["apps/web/src/app/globals.css", true],
     ["apps/web/messages/en.json", true],
     ["apps/web/public/logo.svg", true],
+    ["apps/web/src/app/favicon.ico", true],
+    ["landing-page/styles.css", true],
+    ["landing-page/index.html", true],
+    ["landing-page/assets/amber.webp", true],
+    ["landing-page/README.md", false],
     ["apps/web/src/features/example/example-card.test.tsx", false],
     ["apps/web/src/test/render.tsx", false],
     ["apps/web/src/features/example/actions.ts", false],
@@ -211,7 +219,7 @@ test("user-visible paths are web components, styles, copy and assets, never test
     assert.equal(isUserVisible(path), visible, path);
 });
 
-test("the workflow reruns on body edits and passes the body only through the environment", () => {
+test("the workflow reruns on body edits and never puts the body in shell text", () => {
   const workflow = read(".github/workflows/pr-readiness.yml");
   for (const type of [
     "opened",
@@ -228,10 +236,13 @@ test("the workflow reruns on body edits and passes the body only through the env
     workflow,
     /^ {10}PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}$/mu,
   );
-  const runs = workflow.match(/^ {8}run: .*$/gmu) ?? [];
-  assert.deepEqual(runs, [
-    '        run: node scripts/infrastructure/verify-pr-readiness.ts --base "${PR_BASE_SHA}" --head "${PR_HEAD_SHA}"',
-  ]);
+  const run = workflow.slice(workflow.indexOf("        run: |"));
+  assert.doesNotMatch(run, /\$\{\{/u);
+  assert.match(run, /^ {10}printf '%s' "\$\{PR_BODY\}" > "\$\{body_file\}"$/mu);
+  assert.match(
+    run,
+    /^ {10}node scripts\/infrastructure\/verify-pr-readiness\.ts --body-file "\$\{body_file\}" --base "\$\{PR_BASE_SHA\}" --head "\$\{PR_HEAD_SHA\}" --draft "\$\{PR_DRAFT\}" --format github$/mu,
+  );
 });
 
 test("the skill, its reference and the package script name the same check", () => {
@@ -253,11 +264,10 @@ test("the skill, its reference and the package script name the same check", () =
   );
 });
 
-function cli(args: string[], env: Record<string, string> = {}) {
+function cli(args: string[]) {
   return spawnSync(process.execPath, [script, ...args], {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
   });
 }
 
@@ -265,27 +275,35 @@ test("the CLI reads a body file, fails a ready PR and only warns on a draft", ()
   const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
   try {
     const filled = join(directory, "filled.md");
-    const empty = join(directory, "empty.md");
+    const template = join(directory, "template.md");
+    const blank = join(directory, "blank.md");
     writeFileSync(filled, body());
-    writeFileSync(empty, read(".github/PULL_REQUEST_TEMPLATE.md"));
+    writeFileSync(template, read(".github/PULL_REQUEST_TEMPLATE.md"));
+    writeFileSync(blank, "");
     const range = ["--base", "HEAD", "--head", "HEAD"];
 
     const passed = cli(["--", "--body-file", filled, ...range]);
     assert.equal(passed.status, 0, passed.stderr);
     assert.match(passed.stdout, /every Readiness line holds/u);
 
-    const failed = cli(["--body-file", empty, ...range]);
+    const failed = cli(["--body-file", template, ...range]);
     assert.equal(failed.status, 1);
     assert.match(failed.stdout, /^error: "Planning" is not filled in\.$/mu);
 
-    const draft = cli(["--body-file", empty, ...range], { PR_DRAFT: "true" });
+    const draft = cli(["--body-file", template, ...range, "--draft", "true"]);
     assert.equal(draft.status, 0);
     assert.match(draft.stdout, /^warning: /mu);
 
-    const annotated = cli(range, {
-      PR_BODY: "",
-      GITHUB_ACTIONS: "true",
-    });
+    const ready = cli(["--body-file", template, ...range, "--draft", "false"]);
+    assert.equal(ready.status, 1);
+
+    const annotated = cli([
+      "--body-file",
+      blank,
+      ...range,
+      "--format",
+      "github",
+    ]);
     assert.equal(annotated.status, 1);
     assert.match(annotated.stdout, /^::error title=PR readiness::Add the /mu);
   } finally {
@@ -294,12 +312,55 @@ test("the CLI reads a body file, fails a ready PR and only warns on a draft", ()
 });
 
 test("the CLI fails closed on an unknown range and rejects bad arguments", () => {
-  const unknown = cli(["--base", "no-such-ref", "--head", "HEAD"], {
-    PR_BODY: body(),
-  });
-  assert.equal(unknown.status, 1);
-  assert.match(unknown.stdout, /Could not list the files changed/u);
+  const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
+  try {
+    const filled = join(directory, "filled.md");
+    writeFileSync(filled, body());
+    const unknown = cli([
+      "--body-file",
+      filled,
+      "--base",
+      "no-such-ref",
+      "--head",
+      "HEAD",
+    ]);
+    assert.equal(unknown.status, 1);
+    assert.match(unknown.stdout, /Could not list the files changed/u);
 
-  assert.equal(cli(["--body"], { PR_BODY: body() }).status, 2);
-  assert.equal(cli(["--base", "HEAD"]).status, 2);
+    for (const args of [
+      ["--body"],
+      ["--base", "HEAD"],
+      ["--body-file", filled, "--draft", "yes"],
+      ["--body-file", filled, "--format", "json"],
+      ["--body-file", join(directory, "missing.md")],
+    ])
+      assert.equal(cli(args).status, 2, args.join(" "));
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("the pr:readiness package command runs the check under tsx", () => {
+  const scripts = (
+    JSON.parse(read("package.json")) as {
+      readonly scripts: Record<string, string>;
+    }
+  ).scripts;
+  const [runner, entry, ...rest] = (scripts["pr:readiness"] ?? "").split(" ");
+  assert.equal(runner, "tsx");
+  assert.deepEqual(rest, []);
+  const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
+  try {
+    const template = join(directory, "template.md");
+    writeFileSync(template, read(".github/PULL_REQUEST_TEMPLATE.md"));
+    const result = spawnSync(
+      join(root, "node_modules/.bin/tsx"),
+      [entry ?? "", "--", "--body-file", template, "--base", "HEAD"],
+      { cwd: root, encoding: "utf8" },
+    );
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout, /^error: "Review" is not filled in\.$/mu);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 });

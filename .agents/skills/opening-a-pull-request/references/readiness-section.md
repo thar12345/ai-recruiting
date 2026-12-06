@@ -11,7 +11,7 @@ It reads the body of every pull request. On a draft it prints warnings. On a PR 
 - Review does not contain `No material finding`.
 - Docs does not start with `No documentation change:`, `Documentation change needed:` or `Not classified:` followed by a reason.
 - Docs says a change is needed but the diff changes nothing under `docs/architecture/`.
-- The diff changes user-visible web files (`.tsx` or `.css` under `apps/web/src/` outside tests, `apps/web/messages/` or `apps/web/public/`) and Browser evidence names neither `phone` and `desktop` nor starts with `Not user-visible:`, or Visual evidence is `N/A`.
+- The diff changes user-visible web files (`.tsx`, `.css` or image files under `apps/web/src/` outside tests, `apps/web/messages/`, `apps/web/public/`, or `landing-page/` apart from Markdown) and Browser evidence names neither `phone` and `desktop` nor starts with `Not user-visible:`, or Visual evidence is `N/A`.
 
 It cannot judge whether a line is true. That is the reviewer's and the owner's job, so write only what happened.
 
