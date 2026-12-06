@@ -478,12 +478,14 @@ select is((select pg_catalog.jsonb_object_agg(label,array[sets,singles]) from do
   '{"release 500":[1,0],"recheck clear":[1,0],"admit leads":[2,0],"recheck denied":[1,0],"admit denied":[1,0],"scoped denied":[1,0]}'::jsonb,
   'each door makes one set evaluation per check it reaches, two for an admission that crosses both, and none per person');
 -- Backstops against the worker's 60-second statement timeout. The structural
--- counts above are the guard; these bound a regression the counts miss. The
--- release, the first check after the bulk load, is the slowest, at about 4
--- seconds locally; an admission that crosses both checks takes about 3.
-select cmp_ok((select pg_catalog.max(elapsed) from door_calls where sets=1),'<',interval '10 seconds',
+-- counts above are the guard; these bound a regression the counts miss, with
+-- room for a slower runner: a quarter of the timeout per check, half for an
+-- admission that crosses both. The release, the first check after the bulk
+-- load, is the slowest, at about 4 seconds locally; an admission that crosses
+-- both checks takes about 3.
+select cmp_ok((select pg_catalog.max(elapsed) from door_calls where sets=1),'<',interval '15 seconds',
   'a door that reaches one check finishes well inside the worker''s statement timeout');
-select cmp_ok((select elapsed from door_calls where label='admit leads'),'<',interval '15 seconds',
+select cmp_ok((select elapsed from door_calls where label='admit leads'),'<',interval '30 seconds',
   'an admission that crosses both checks finishes well inside the worker''s statement timeout');
 
 select * from finish();

@@ -391,9 +391,11 @@ select cmp_ok((select pg_catalog.max(normalized) from cost),'<=',
   +(select pg_catalog.count(*) from app.sequence_enrollments where company_id=pg_temp.oc(121)),
   'profile URLs are normalized a bounded number of times, not once per recipient per row');
 select cmp_ok((select pg_catalog.max(normalized) from cost),'>',0::bigint,'the workload does normalize profile URLs');
--- Backstop only; the structural assertions above are the guard. The first
--- check after the bulk load is the slower one, at about 4 seconds locally.
-select cmp_ok((select pg_catalog.max(elapsed) from cost),'<',interval '10 seconds',
+-- Backstop only; the structural assertions above are the guard. A door runs
+-- this check at most twice inside the worker's 60-second statement timeout, so
+-- one check gets a quarter of it. The first check after the bulk load is the
+-- slower one, at about 4 seconds locally.
+select cmp_ok((select pg_catalog.max(elapsed) from cost),'<',interval '15 seconds',
   'each check finishes far inside the worker''s 60-second statement timeout');
 
 select * from finish();

@@ -1384,8 +1384,9 @@ describe("schema compatibility", () => {
     // minimum and the ledger floor stay.
     // Both runtimes need the waitlist migration for the smaller payload and the worker's new claim
     // signature. The stored floor stays in place because older workers only claim full search briefs.
-    // Release admission replaces its two outreach checks with the same signatures, results and grants and
-    // no runtime calls anything new, so both runtime minimums and the ledger floor stay.
+    // Release admission replaces its two outreach checks, and the email release rewrites its body to read
+    // the same policy in one call, with the same signatures, results, owner and grants. No runtime calls
+    // anything new, so both runtime minimums and the ledger floor stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261206002915");
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {

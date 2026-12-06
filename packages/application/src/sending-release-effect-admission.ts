@@ -56,8 +56,10 @@ export type SendingReleaseEffectAdmissionResult =
       outcome: "denied";
       reason: SendingReleaseEffectAdmissionDenial;
     }>
-  /** `database_timeout`: the database cancelled or outlived the admission
-   * check, so neither an admission nor a refusal was reached. */
+  /** `database_timeout`: the database cancelled the admission check or the
+   * worker stopped waiting for it. No admission was observed, so the worker
+   * refuses; after a driver read timeout the statement may still have
+   * committed an admission the worker never acts on. */
   | Readonly<{ outcome: "unavailable"; cause?: "database_timeout" }>;
 
 export interface SendingReleaseEffectAdmissionPort {
