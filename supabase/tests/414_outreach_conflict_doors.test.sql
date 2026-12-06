@@ -2,11 +2,15 @@
 -- per check and refuse on it. Proves the release excludes every candidate with
 -- exactly the per-person policy's code, in the shipped exclusion order; that
 -- the pre-send recheck and both admission doors refuse a contact-policy
--- conflict; and bounds each door's own cost, with its count of set
--- evaluations, at the size of the Company whose activations outran the
--- worker's statement timeout. Synthetic rows only; no provider is contacted.
+-- conflict; and, at the size of the Company whose activations outran the
+-- worker's statement timeout, counts the set evaluations and bounds the time of
+-- releasing 500 candidates, rechecking a 500-recipient batch, and the worker's
+-- admission door admitting and refusing both that batch's leads and the
+-- activation of a campaign's 500 live recipients on one mailbox, the incident's
+-- path. The scoped admission door is counted and timed only on a one-recipient
+-- activation. Synthetic rows only; no provider is contacted.
 begin;
-select plan(16);
+select plan(19);
 set local track_functions = 'all';
 grant provena_worker, provena_release_operator to postgres with inherit false, set true;
 
@@ -422,8 +426,53 @@ values(pg_temp.d(9222),pg_temp.d(9220),pg_temp.d(73),pg_temp.d(9221),pg_temp.d(1
 reset role;
 set local session_replication_role = origin;
 
--- No recipient conflicts: the recheck clears the batch and the admission door
--- crosses both of its checks to admit the leads.
+-- The incident's shape: the campaign's provider campaign on mailbox 52, where
+-- its live email enrollments are the 500 from 10001, on a confirmed day not yet
+-- activated, and the activation the worker has claimed for it. As the day lane
+-- leaves it, the day's pending authorize_day transition is both the confirmed
+-- authority and the activation's subject; the door's own day recheck moves it
+-- to running. The ledger day is today in the shipped sending policy's time
+-- zone, which that recheck reads.
+set local role provena_migrator;
+insert into app.provider_object_mappings(id,provider_connection_id,object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at)
+values(pg_temp.d(9401),pg_temp.d(41),'campaign','provider_campaign',pg_temp.d(9400),'ext-campaign-414-activation','{}',now());
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,provider_connection_id,provider_mapping_id,launch_state,
+  serialized_version_id,serialized_at,desired_generation,desired_state,observed_generation,observed_state)
+values(pg_temp.d(9400),pg_temp.d(61),pg_temp.d(31),pg_temp.d(21),pg_temp.d(52),pg_temp.d(41),pg_temp.d(9401),'live',pg_temp.d(71),now(),1,'active',
+  1,'inactive');
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,policy_snapshot_json,send_time_zone,window_start_at,window_end_at,
+  total_allowance,ramp_day,projected_followup_count,released_count,sent_count,carried_over_count,bounced_count,complained_count)
+select pg_temp.d(21),pg_temp.d(52),(pg_catalog.clock_timestamp() at time zone policy.send_time_zone)::date,
+  pg_catalog.jsonb_set(pg_temp.snapshot(),'{dayPolicy,timeZone}',pg_catalog.to_jsonb(policy.send_time_zone)),policy.send_time_zone,
+  now()-interval '1 hour',now()+interval '4 hours',10,1,0,0,0,0,0,0
+from app.sending_policy policy where policy.id;
+insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,role_id,company_id,kind,step,state,desired_generation,
+  request_hash,inputs_json,ledger_day)
+select pg_temp.d(9402),pg_temp.d(9400),pg_temp.d(61),pg_temp.d(31),pg_temp.d(21),'authorize_day','configure_day','pending',1,
+  pg_catalog.repeat('d',64),'{"schemaVersion":1}',ledger.policy_day
+from app.mailbox_send_ledger ledger where ledger.sending_inbox_id=pg_temp.d(52);
+update app.provider_campaigns provider set authorization_state='confirmed',authorized_ledger_day=ledger.policy_day,
+  authorized_transition_id=pg_temp.d(9402),confirmed_daily_limit=ledger.total_allowance,authorization_confirmed_at=now(),
+  confirmed_window_start_at=ledger.window_start_at,confirmed_window_end_at=ledger.window_end_at
+from app.mailbox_send_ledger ledger where provider.id=pg_temp.d(9400) and ledger.sending_inbox_id=pg_temp.d(52);
+reset role;
+set local session_replication_role = replica;
+set local role provena_migrator;
+update app.provider_campaigns set owner_claim_token=pg_temp.d(9411),owner_claim_generation=1,
+  owner_lease_expires_at=clock_timestamp()+interval '10 minutes',next_control_ordinal=2
+where id=pg_temp.d(9400);
+insert into app.provider_campaign_control_requests(id,provider_campaign_id,control_ordinal,subject_kind,subject_id,operation,request_hash,
+  desired_generation,claim_token,claim_generation,lease_expires_at,state)
+values(pg_temp.d(9410),pg_temp.d(9400),1,'provider_campaign_transition',pg_temp.d(9402),'activate',pg_catalog.repeat('4',64),1,pg_temp.d(9411),1,
+  clock_timestamp()+interval '10 minutes','claimed');
+insert into app.idempotency_records(scope,idempotency_key,request_hash,status,started_at,expires_at,claim_token,claim_generation)
+values('provider_effect:instantly','v1|instantly_campaign_activate|'||pg_temp.d(9402),'v1|instantly_campaign_activate|'||pg_temp.d(9402),
+  'processing',clock_timestamp(),clock_timestamp()+interval '30 days',pg_temp.d(9412),1);
+reset role;
+set local session_replication_role = origin;
+
+-- No recipient conflicts: the recheck clears the batch, and the admission door
+-- crosses both of its checks to admit the leads and the activation.
 set local role provena_worker;
 select pg_temp.measure('recheck clear',$sql$
   select pg_catalog.to_jsonb(private.recheck_release_before_send('41400000-0000-4000-8000-000000009001'))
@@ -431,6 +480,10 @@ $sql$);
 select pg_temp.measure('admit leads',$sql$
   select private.admit_sending_release_effect('41400000-0000-4000-8000-000000009100','41400000-0000-4000-8000-000000009101',1,
     '41400000-0000-4000-8000-000000009102',1,'sha256:'||pg_catalog.repeat('b',64),'41400000-0000-4000-8000-000000009103')
+$sql$);
+select pg_temp.measure('activate clear',$sql$
+  select private.admit_sending_release_effect('41400000-0000-4000-8000-000000009410','41400000-0000-4000-8000-000000009411',1,
+    '41400000-0000-4000-8000-000000009412',1,'sha256:'||pg_catalog.repeat('b',64),'41400000-0000-4000-8000-000000009413')
 $sql$);
 reset role;
 
@@ -451,6 +504,10 @@ $sql$);
 select pg_temp.measure('admit denied',$sql$
   select private.admit_sending_release_effect('41400000-0000-4000-8000-000000009100','41400000-0000-4000-8000-000000009101',1,
     '41400000-0000-4000-8000-000000009102',1,'sha256:'||pg_catalog.repeat('b',64),'41400000-0000-4000-8000-000000009104')
+$sql$);
+select pg_temp.measure('activate denied',$sql$
+  select private.admit_sending_release_effect('41400000-0000-4000-8000-000000009410','41400000-0000-4000-8000-000000009411',1,
+    '41400000-0000-4000-8000-000000009412',1,'sha256:'||pg_catalog.repeat('b',64),'41400000-0000-4000-8000-000000009414')
 $sql$);
 select pg_temp.measure('scoped denied',$sql$
   select private.admit_scoped_sending_control('41400000-0000-4000-8000-000000009200','41400000-0000-4000-8000-000000009210',
@@ -474,19 +531,36 @@ select is((select pg_catalog.jsonb_object_agg(label,pg_catalog.jsonb_build_objec
 select is((select pg_catalog.count(*)::integer from app.sending_release_effect_admissions where control_request_id=pg_temp.d(9100))
     +(select pg_catalog.count(*)::integer from app.scoped_sending_effect_admissions where control_request_id=pg_temp.d(9210)),1,
   'a refused admission records nothing: only the clear call admitted its leads');
+select is((select pg_catalog.count(*)::integer from app.provider_campaign_control_requests control
+    join app.provider_campaigns provider on provider.id=control.provider_campaign_id
+    join app.campaign_memberships membership on membership.campaign_id=provider.campaign_id
+    join app.sequence_enrollments enrollment on enrollment.campaign_membership_id=membership.id
+      and enrollment.channel='email' and enrollment.sending_inbox_id=provider.sending_inbox_id
+      and enrollment.status in ('pending','active','paused','stopping')
+    where control.id=pg_temp.d(9410)),500,
+  'the claimed activation''s scope is the 500 live email enrollments of its campaign on its mailbox');
+select is((select pg_catalog.jsonb_object_agg(label,pg_catalog.jsonb_build_object('outcome',result->>'outcome','reason',result->>'reason'))
+    from door_calls where label in ('activate clear','activate denied')),
+  '{"activate clear":{"outcome":"admitted","reason":null},"activate denied":{"outcome":"denied","reason":"prior_role_contact"}}'::jsonb,
+  'the worker''s admission door admits that activation while no recipient conflicts and refuses it, naming the code, once another Role contacts one');
+select is((select pg_catalog.array_agg(admission.effect_kind) from app.sending_release_effect_admissions admission
+    where admission.control_request_id=pg_temp.d(9410)),array['campaign_activate'],
+  'the activation records its one admission from the clear call and nothing from the refused one');
 select is((select pg_catalog.jsonb_object_agg(label,array[sets,singles]) from door_calls where label<>'release'),
-  '{"release 500":[1,0],"recheck clear":[1,0],"admit leads":[2,0],"recheck denied":[1,0],"admit denied":[1,0],"scoped denied":[1,0]}'::jsonb,
+  '{"release 500":[1,0],"recheck clear":[1,0],"admit leads":[2,0],"activate clear":[2,0],"recheck denied":[1,0],"admit denied":[1,0],
+    "activate denied":[1,0],"scoped denied":[1,0]}'::jsonb,
   'each door makes one set evaluation per check it reaches, two for an admission that crosses both, and none per person');
 -- Backstops against the worker's 60-second statement timeout. The structural
 -- counts above are the guard; these bound a regression the counts miss, with
 -- room for a slower runner: a quarter of the timeout per check, half for an
 -- admission that crosses both. The release, the first check after the bulk
--- load, is the slowest, at about 4 seconds locally; an admission that crosses
--- both checks takes about 3.
+-- load, is the slowest, at about 3.5 seconds locally; an admission that crosses
+-- both checks, the leads' or the activation's, takes about 3, and the refused
+-- activation about 2.
 select cmp_ok((select pg_catalog.max(elapsed) from door_calls where sets=1),'<',interval '15 seconds',
-  'a door that reaches one check finishes well inside the worker''s statement timeout');
-select cmp_ok((select elapsed from door_calls where label='admit leads'),'<',interval '30 seconds',
-  'an admission that crosses both checks finishes well inside the worker''s statement timeout');
+  'each door call that reaches one check, the refused 500-recipient activation among them, finishes well inside the worker''s statement timeout');
+select cmp_ok((select pg_catalog.max(elapsed) from door_calls where sets=2),'<',interval '30 seconds',
+  'each admission that crosses both checks, of the 500-recipient leads or activation, finishes well inside the worker''s statement timeout');
 
 select * from finish();
 rollback;
