@@ -23,6 +23,15 @@ function transitionBadgeVariant(state: string | null) {
   return state === "failed" ? ("destructive" as const) : ("outline" as const);
 }
 
+function mailboxBadgeVariant(
+  transitionState: string | null,
+  archivedStop: "paused" | "stopped" | null,
+) {
+  return archivedStop === null
+    ? transitionBadgeVariant(transitionState)
+    : ("outline" as const);
+}
+
 export function CampaignSendingProgress({
   readOnly = false,
   runtimeAvailable,
@@ -169,11 +178,7 @@ export function CampaignSendingProgress({
                   {provider.mailboxEmail}
                 </p>
                 <Badge
-                  variant={
-                    archivedStop === null
-                      ? transitionBadgeVariant(transitionState)
-                      : "outline"
-                  }
+                  variant={mailboxBadgeVariant(transitionState, archivedStop)}
                 >
                   {launchState === null
                     ? t("unknown")

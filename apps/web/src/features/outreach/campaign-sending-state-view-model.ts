@@ -81,11 +81,12 @@ const stopDirectionTransitionKinds = new Set(["pause", "stop", "halt"]);
 /**
  * Archiving a Role makes no provider call, so only Instantly's readback can
  * show that a mailbox's campaign cannot send: Paused, or Completed (stored as
- * `stopped`). `currentEvidence.generation` means the provider confirmed
- * Provena's newest intent. Recovery readbacks refresh `observedState` without
- * moving that generation, so a row whose newest intent is an unconfirmed pause
- * counts only when `currentEvidence.statusReadback` shows a mapped readback was
- * recorded at that generation. Returns the observed stop, or null.
+ * `stopped`). `currentEvidence.statusReadback` means recovery recorded that
+ * status from a read fetched after the current desired generation was in force.
+ * It is required even when `currentEvidence.generation` is current, because
+ * recovery can also confirm a generation from a readback. A stale generation
+ * still needs a pause, stop or halt as its newest intent. Returns the observed
+ * stop, or null.
  */
 export function observedProviderCampaignStop(
   row: ProviderCampaignLaunchProgress,
@@ -95,6 +96,7 @@ export function observedProviderCampaignStop(
   if (observedState !== "paused" && observedState !== "stopped") return null;
   if (!stopObservableLaunchStates.has(known(row.launchState) ?? ""))
     return null;
+  if (!row.currentEvidence.statusReadback) return null;
   const transition = row.latestTransition;
   if (transition === null)
     return row.currentEvidence.generation ? observedState : null;
@@ -103,8 +105,7 @@ export function observedProviderCampaignStop(
   if (state === "ambiguous") return null;
   const stopping = stopDirectionTransitionKinds.has(kind);
   if (!stopping && (state === "pending" || state === "running")) return null;
-  if (row.currentEvidence.generation) return observedState;
-  return stopping && row.currentEvidence.statusReadback ? observedState : null;
+  return row.currentEvidence.generation || stopping ? observedState : null;
 }
 
 export function aggregateCampaignSendingState(

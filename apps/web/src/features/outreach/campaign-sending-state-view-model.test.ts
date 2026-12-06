@@ -395,6 +395,12 @@ describe("archived campaign provider stop", () => {
         latestTransition: transition("pause", "pending"),
       }),
     ],
+    [
+      // Recovery can confirm a generation from a readback too, so a current
+      // generation still needs a read fetched after it existed.
+      "a current generation before Instantly is read back at it",
+      provider({ readback: false }),
+    ],
   ])("keeps waiting for %s", (_label, item) => {
     expect(observedProviderCampaignStop(item)).toBeNull();
     expect(archived([item])).toBe("pausing");

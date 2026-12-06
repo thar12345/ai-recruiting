@@ -441,18 +441,23 @@ and is unavailable under scoped acceptance configuration.
   `role_archived` before any provider call, so an order queued before the
   archive is not bought afterwards.
 - An archived Role's stop is confirmed only by Instantly readback.
-  `private.record_provider_campaign_recovery` records the desired generation in
-  force in `provider_campaigns.status_readback_generation` when it stores a
-  mapped campaign status. Failed, unknown and missing reads leave it unchanged.
-  `private.load_campaign_sending_state_v3` reports `statusReadback` when that
-  generation equals the desired generation.
+  `private.record_provider_campaign_recovery` stores the desired generation in
+  force in `provider_campaigns.last_status_read_generation` when it records a
+  mapped campaign status. It sets `provider_campaigns.status_readback_generation`
+  to that generation only when the previous mapped read was already recorded at
+  it. Recovery runs one pass at a time, so that read was fetched after the
+  generation existed. An unknown status clears both. Failed and missing reads
+  leave them unchanged.
+  `private.load_campaign_sending_state_v3` reads those generations before its
+  projection and reports `statusReadback` when the second equals the desired
+  generation.
   `observedProviderCampaignStop` in
   `apps/web/src/features/outreach/campaign-sending-state-view-model.ts` confirms a
-  mailbox only when Instantly reads it Paused or Completed. Either the provider
-  confirmed the desired generation, or the newest intent is an unconfirmed
-  pause, stop or halt and `statusReadback` is true. A provider campaign that is
-  Active, draft, missing, unknown or ambiguous keeps the archived Role waiting
-  for confirmation.
+  mailbox only when Instantly reads it Paused or Completed and `statusReadback`
+  is true. The provider must also have confirmed the desired generation, or the
+  newest intent must be an unconfirmed pause, stop or halt. A provider campaign
+  that is Active, draft, missing, unknown or ambiguous keeps the archived Role
+  waiting for confirmation.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.
