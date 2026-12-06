@@ -247,7 +247,7 @@ test("a user-visible change whose evidence says the browser check did not happen
     );
 });
 
-test("user-visible paths are web components, styles, icons, copy, assets and the home page, never tests", () => {
+test("every web source but tests and server-only code is user-visible, as are copy, assets and the home page", () => {
   const cases: [string, boolean][] = [
     [component, true],
     ["apps/web/src/app/globals.css", true],
@@ -269,6 +269,21 @@ test("user-visible paths are web components, styles, icons, copy, assets and the
     ["apps/web/src/features/chat/runtime/use-agent-turn.ts", true],
     ["apps/web/src/components/product/use-navigation-badges.ts", true],
     ["apps/web/src/features/x/view-model.test.ts", false],
+    ["apps/web/src/features/v2/shell/nav-items.ts", true],
+    ["apps/web/src/i18n/formats.ts", true],
+    ["apps/web/src/lib/utils.ts", true],
+    [
+      "apps/web/src/app/api/chat/conversations/[conversationId]/jobs/route.ts",
+      false,
+    ],
+    ["apps/web/src/app/(workspace)/roles/route.ts", false],
+    ["apps/web/src/server/agent-chat-model.ts", false],
+    ["apps/web/src/features/calcom/calcom-callback.server.ts", false],
+    [
+      "apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
+      false,
+    ],
+    ["apps/web/src/proxy.ts", false],
     ["apps/web/src/features/example/components/card.test.ts", false],
     ["apps/workflows/src/inngest/a.ts", false],
     ["docs/architecture/web-application.md", false],

@@ -56,10 +56,10 @@ const HTML_TAGS = new Set([
   "summary",
   "sup",
 ]);
-const WEB_SCREEN_FILE = /\.(?:tsx|css|ico|png|svg|jpe?g|webp|gif)$/u;
-// What a screen renders: any .ts in a components directory, view models and hooks.
-const SCREEN_LOGIC_FILE =
-  /(?:\/components\/[^/]+|view-model[^/]*|\/use-[^/]+)\.ts$/u;
+// Web source that never renders: tests, API routes, route handlers, server
+// modules and server actions.
+const SERVER_ONLY_WEB_PATH =
+  /^apps\/web\/src\/(?:test|server|app\/api)\/|\/route\.ts$|\.server\.ts$|actions\.ts$/u;
 const CODE_SPAN = /`[^`\n]*`/gu;
 
 export type ParsedReadiness = {
@@ -107,11 +107,11 @@ export function parseReadiness(section: string): ParsedReadiness {
 }
 
 /**
- * Paths whose change shows on screen: web components, pages, styles and icons,
- * the message catalog, static assets, and the public home page that
- * `apps/web/next.config.ts` serves from `landing-page/`. View models, `use-*`
- * hooks and `.ts` files in a components directory count too. Tests are not
- * user-visible.
+ * Paths whose change can show on screen: any web source except tests and
+ * server-only code, the message catalog, static assets, and the public home
+ * page that `apps/web/next.config.ts` serves from `landing-page/`. Counting
+ * too much costs one "Not user-visible:" line; counting too little lets a
+ * screen change skip its browser evidence.
  */
 export function isUserVisible(path: string): boolean {
   if (/\.test\.tsx?$/u.test(path) || path.endsWith(".md")) return false;
@@ -123,8 +123,8 @@ export function isUserVisible(path: string): boolean {
     return true;
   return (
     path.startsWith("apps/web/src/") &&
-    !path.startsWith("apps/web/src/test/") &&
-    (WEB_SCREEN_FILE.test(path) || SCREEN_LOGIC_FILE.test(path))
+    !/^apps\/web\/src\/[^/]+$/u.test(path) &&
+    !SERVER_ONLY_WEB_PATH.test(path)
   );
 }
 
