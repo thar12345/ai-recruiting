@@ -29,7 +29,12 @@ const DOCS_VERDICTS = [
 ] as const;
 
 const USAGE =
-  "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--format text|github]";
+  "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--created-at <ISO time>] [--author-type <GitHub user type>] [--format text|github]";
+const WORKFLOW = ".github/workflows/pr-readiness.yml";
+// The workflow's checkout fetches every branch, so this ref exists in CI.
+const DEFAULT_BRANCH = "origin/main";
+// The first line GitHub's Revert button writes into the pull request body.
+const GITHUB_REVERT = /^Reverts [\w.-]+\/[\w.-]+#\d+$/u;
 const BARE_NEGATIVE =
   /^(?:n\/?a|none|no|nothing|not applicable|not needed|not run|-+)\.?$/iu;
 // A label such as "None:" or "Not needed:" with nothing after the colon.
@@ -43,8 +48,9 @@ const MISSING_REASON = /:\s*$/u;
 const NOT_DONE =
   /^(?:n\/?a(?![a-z0-9])|(?:none|nothing)(?=\s*(?:[:.,;(-]|$))|not (?:run|checked|captured|tested|done|yet|available|applicable)(?![a-z])|(?:pending|skipped|todo|tbd)(?=\s*(?:[:.]|$)))/iu;
 const PLACEHOLDER = /^(?:todo|tbd|\.\.\.|…)$/iu;
-// Template slots such as <reason> or <pr number>; HTML tags are not slots.
-const TEMPLATE_SLOT = /<([a-z][a-z -]*)>/gu;
+// Template slots such as <reason> or <pr number>. HTML tags are not slots, and
+// neither is a type argument such as Promise<void>.
+const TEMPLATE_SLOT = /(?<!\w)<([a-z][a-z -]*)>/gu;
 const HTML_TAGS = new Set([
   "a",
   "b",
@@ -84,6 +90,7 @@ const HTML_TAGS = new Set([
   "ul",
 ]);
 const CODE_SPAN = /`[^`\n]*`/gu;
+const FINAL_PASS = /final pass(?:\s*\([^)\n]*\))?:\s*no material finding/iu;
 
 export type ParsedReadiness = {
   readonly values: ReadonlyMap<ReadinessField, string>;
@@ -95,15 +102,29 @@ function normalizeBody(body: string): string {
   return body.replace(/\r\n?/gu, "\n").replace(/<!--[\s\S]*?-->/gu, "");
 }
 
+/** Matches the evidence as written, ignoring inline code and bold markers. */
+function plain(value: string): string {
+  return value.replaceAll("`", "").replaceAll("**", "");
+}
+
 export function sectionText(body: string, heading: string): string | null {
   const lines = normalizeBody(body).split("\n");
+  let fenced = false;
+  const isHeading = lines.map((line) => {
+    if (/^ {0,3}(?:```|~~~)/u.test(line)) fenced = !fenced;
+    return !fenced && /^##\s/u.test(line);
+  });
   const start = lines.findIndex(
-    (line) => line.replace(/\s+$/u, "") === `## ${heading}`,
+    (line, index) =>
+      isHeading[index] === true &&
+      line.replace(/\s+$/u, "") === `## ${heading}`,
   );
   if (start < 0) return null;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^##\s/u.test(line));
-  return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
+  const end = isHeading.findIndex((heading, index) => heading && index > start);
+  return lines
+    .slice(start + 1, end < 0 ? undefined : end)
+    .join("\n")
+    .trim();
 }
 
 export function parseReadiness(section: string): ParsedReadiness {
@@ -172,6 +193,22 @@ function hasReason(value: string, prefix: string): boolean {
   );
 }
 
+/**
+ * Pull requests the Readiness section does not describe: a bot's dependency or
+ * tooling update, and a pull request GitHub's Revert button opened, which undoes
+ * a merged change rather than adding one.
+ */
+export function exemptionReason(
+  body: string,
+  authorType: string,
+): string | null {
+  if (authorType === "Bot") return "a bot opened it";
+  const first = normalizeBody(body).trim().split("\n")[0]?.trim() ?? "";
+  return GITHUB_REVERT.test(first)
+    ? "it is a GitHub revert of a merged pull request"
+    : null;
+}
+
 export function readinessProblems(
   body: string,
   changedFiles: readonly string[],
@@ -193,22 +230,21 @@ export function readinessProblems(
       problems.push(`Readiness is missing the "- ${field}:" line.`);
     } else if (unfilled !== null) {
       problems.push(unfilled);
-    } else if (BARE_NEGATIVE.test(value) && field !== "Out of scope") {
+    } else if (BARE_NEGATIVE.test(plain(value)) && field !== "Out of scope") {
       problems.push(
         `"${field}" says only "${value}". Add the reason after a colon, for example "N/A: no web change".`,
       );
-    } else if (MISSING_REASON.test(value)) {
+    } else if (MISSING_REASON.test(plain(value))) {
       problems.push(`"${field}" ends at a colon. Write the reason after it.`);
     } else {
-      filled.set(field, value);
+      filled.set(field, plain(value));
     }
   }
 
   const review = filled.get("Review");
   if (
     review !== undefined &&
-    (admitsNotDone(review) ||
-      !/final pass:\s*no material finding/iu.test(review))
+    (admitsNotDone(review) || !FINAL_PASS.test(review))
   )
     problems.push(
       '"Review" must record the clean final pass of the forked reviewing-a-diff review as "Final pass: No material finding". Fix the findings and re-review, or keep the PR as a draft.',
@@ -251,6 +287,34 @@ export function readinessProblems(
   return problems;
 }
 
+/**
+ * When the readiness workflow reached the default branch: the first-parent
+ * commit that added it, which is the merge itself rather than the commit inside
+ * the merged branch. Null before it has landed.
+ */
+function checkedSince(): Date | null {
+  const result = spawnSync(
+    "git",
+    [
+      "log",
+      "--first-parent",
+      "--diff-filter=A",
+      "-1",
+      "--format=%cI",
+      DEFAULT_BRANCH,
+      "--",
+      WORKFLOW,
+    ],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0)
+    throw new Error(
+      `Could not read when ${WORKFLOW} reached ${DEFAULT_BRANCH}.`,
+    );
+  const committed = result.stdout.trim();
+  return committed === "" ? null : new Date(committed);
+}
+
 function changedFiles(base: string, head: string): string[] {
   const result = spawnSync(
     "git",
@@ -278,6 +342,8 @@ type Options = {
   base: string;
   head: string;
   draft: boolean;
+  createdAt?: Date;
+  authorType: string;
   format: "text" | "github";
 };
 
@@ -286,6 +352,7 @@ function parseOptions(argv: readonly string[]): Options {
     base: "origin/main",
     head: "HEAD",
     draft: false,
+    authorType: "User",
     format: "text",
   };
   const args = argv.filter((arg) => arg !== "--");
@@ -297,6 +364,14 @@ function parseOptions(argv: readonly string[]): Options {
     else if (flag === "--head") options.head = value;
     else if (flag === "--draft" && (value === "true" || value === "false"))
       options.draft = value === "true";
+    else if (
+      flag === "--created-at" &&
+      /^\d{4}-\d{2}-\d{2}T/u.test(value) &&
+      !Number.isNaN(Date.parse(value))
+    )
+      options.createdAt = new Date(value);
+    else if (flag === "--author-type" && /^[A-Za-z]+$/u.test(value))
+      options.authorType = value;
     else if (flag === "--format" && (value === "text" || value === "github"))
       options.format = value;
     else throw new Error(USAGE);
@@ -315,8 +390,19 @@ function main(argv: readonly string[]): number {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
+  const exempt = exemptionReason(body, options.authorType);
+  if (exempt !== null) {
+    process.stdout.write(`PR readiness: not checked: ${exempt}.\n`);
+    return 0;
+  }
   let problems: string[];
+  let grandfathered = false;
   try {
+    const since = options.createdAt === undefined ? null : checkedSince();
+    grandfathered =
+      since !== null &&
+      options.createdAt !== undefined &&
+      options.createdAt < since;
     problems = readinessProblems(
       body,
       changedFiles(options.base, options.head),
@@ -328,7 +414,8 @@ function main(argv: readonly string[]): number {
     process.stdout.write("PR readiness: every Readiness line holds.\n");
     return 0;
   }
-  const level = options.draft ? "warning" : "error";
+  const advisory = options.draft || grandfathered;
+  const level = advisory ? "warning" : "error";
   for (const problem of problems)
     process.stdout.write(
       options.format === "github"
@@ -336,11 +423,13 @@ function main(argv: readonly string[]): number {
         : `${level}: ${problem}\n`,
     );
   process.stdout.write(
-    options.draft
-      ? "PR readiness: draft pull request, so these are not enforced until it is marked ready for review.\n"
-      : `PR readiness: ${problems.length} problem(s). Keep the PR as a draft until they are fixed (.agents/skills/opening-a-pull-request/SKILL.md).\n`,
+    grandfathered
+      ? "PR readiness: this pull request was opened before the readiness check reached main, so these are advice, not requirements.\n"
+      : options.draft
+        ? "PR readiness: draft pull request, so these are not enforced until it is marked ready for review.\n"
+        : `PR readiness: ${problems.length} problem(s). Keep the PR as a draft until they are fixed (.agents/skills/opening-a-pull-request/SKILL.md).\n`,
   );
-  return options.draft ? 0 : 1;
+  return advisory ? 0 : 1;
 }
 
 // tsx compiles this file to CommonJS, where `import.meta.main` is undefined.

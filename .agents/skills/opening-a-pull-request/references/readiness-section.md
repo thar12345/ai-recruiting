@@ -4,7 +4,7 @@ Source: the Readiness section of `.github/PULL_REQUEST_TEMPLATE.md` and the rule
 
 ## What the check enforces
 
-It reads the body of every pull request. On a draft it prints warnings. On a PR that is ready for review it fails on any of these:
+It reads the body of every pull request with three exemptions: a production release request into `production-release`, a pull request a bot opened, and one GitHub's Revert button opened, whose body starts `Reverts <owner>/<repo>#<number>`. A pull request opened before the check reached `main` only gets warnings. So does a draft. On any other PR that is ready for review it fails on any of these:
 
 - The `## Readiness` section is missing, or a line is missing, repeated, empty, `TODO`, or still holds a template slot such as `<reason>`.
 - A line other than Out of scope says only `N/A`, `None`, `No`, `Not needed` or `Not run`, or any line ends at a colon with no reason after it.

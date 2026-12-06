@@ -2,6 +2,10 @@ name: PR readiness
 
 on:
   pull_request:
+    # A production release request promotes main as it stands. Its approval is
+    # the second-person review in infrastructure/vercel/PRODUCTION_RELEASE.md.
+    branches-ignore:
+      - production-release
     types:
       - opened
       - edited
@@ -37,7 +41,9 @@ jobs:
           PR_DRAFT: ${{ github.event.pull_request.draft }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
         run: |
           body_file="${RUNNER_TEMP}/pr-body.md"
           printf '%s' "${PR_BODY}" > "${body_file}"
-          node scripts/infrastructure/verify-pr-readiness.ts --body-file "${body_file}" --base "${PR_BASE_SHA}" --head "${PR_HEAD_SHA}" --draft "${PR_DRAFT}" --format github
+          node scripts/infrastructure/verify-pr-readiness.ts --body-file "${body_file}" --base "${PR_BASE_SHA}" --head "${PR_HEAD_SHA}" --draft "${PR_DRAFT}" --created-at "${PR_CREATED_AT}" --author-type "${PR_AUTHOR_TYPE}" --format github

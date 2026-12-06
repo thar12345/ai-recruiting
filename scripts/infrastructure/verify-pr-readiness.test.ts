@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   READINESS_FIELDS,
+  exemptionReason,
   isUserVisible,
   parseReadiness,
   readinessProblems,
@@ -328,7 +335,23 @@ test("the workflow reruns on body edits and never puts the body in shell text", 
   assert.match(run, /^ {10}printf '%s' "\$\{PR_BODY\}" > "\$\{body_file\}"$/mu);
   assert.match(
     run,
-    /^ {10}node scripts\/infrastructure\/verify-pr-readiness\.ts --body-file "\$\{body_file\}" --base "\$\{PR_BASE_SHA\}" --head "\$\{PR_HEAD_SHA\}" --draft "\$\{PR_DRAFT\}" --format github$/mu,
+    /^ {10}node scripts\/infrastructure\/verify-pr-readiness\.ts --body-file "\$\{body_file\}" --base "\$\{PR_BASE_SHA\}" --head "\$\{PR_HEAD_SHA\}" --draft "\$\{PR_DRAFT\}" --created-at "\$\{PR_CREATED_AT\}" --author-type "\$\{PR_AUTHOR_TYPE\}" --format github$/mu,
+  );
+  for (const [name, field] of [
+    ["PR_CREATED_AT", "created_at"],
+    ["PR_AUTHOR_TYPE", "user\\.type"],
+  ])
+    assert.match(
+      workflow,
+      new RegExp(
+        `^ {10}${name}: \\$\\{\\{ github\\.event\\.pull_request\\.${field} \\}\\}$`,
+        "mu",
+      ),
+      name,
+    );
+  assert.match(
+    workflow,
+    /^ {4}branches-ignore:\n {6}- production-release\n {4}types:$/mu,
   );
 });
 
@@ -571,4 +594,193 @@ test("Review needs the final-pass form, and a state named Pending is evidence", 
     ),
     [],
   );
+});
+
+test("a bot's pull request and a GitHub revert are not checked", () => {
+  assert.match(exemptionReason("", "Bot") ?? "", /bot/u);
+  for (const revert of [
+    "Reverts provena-eng/provena-os#1201",
+    "Reverts provena-eng/provena-os#1201\r\n\r\nBroke the roles screen at phone width.",
+  ])
+    assert.match(exemptionReason(revert, "User") ?? "", /revert/u, revert);
+  for (const checked of [
+    body(),
+    "This reverts provena-eng/provena-os#1201 and adds a guard.",
+    "Reverts #1201",
+  ])
+    assert.equal(exemptionReason(checked, "User"), null, checked);
+});
+
+test("the CLI reports an exempt pull request without checking it", () => {
+  const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
+  try {
+    const template = join(directory, "template.md");
+    const revert = join(directory, "revert.md");
+    writeFileSync(template, read(".github/PULL_REQUEST_TEMPLATE.md"));
+    writeFileSync(revert, "Reverts provena-eng/provena-os#1201\n");
+    const range = ["--base", "HEAD", "--head", "HEAD"];
+    for (const args of [
+      ["--body-file", template, ...range, "--author-type", "Bot"],
+      ["--body-file", revert, ...range, "--author-type", "User"],
+    ]) {
+      const result = cli(args);
+      assert.equal(result.status, 0, args.join(" "));
+      assert.match(result.stdout, /^PR readiness: not checked: /mu);
+    }
+    assert.equal(
+      cli(["--body-file", template, ...range, "--author-type", "User"]).status,
+      1,
+    );
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+const fixtureEnvironment = {
+  PATH: "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+};
+
+function fixtureGit(
+  cwd: string,
+  args: string[],
+  date = "2026-12-01T00:00:00Z",
+) {
+  const result = spawnSync(
+    "git",
+    [
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      ...args,
+    ],
+    {
+      cwd,
+      encoding: "utf8",
+      env: {
+        ...fixtureEnvironment,
+        HOME: cwd,
+        GIT_AUTHOR_DATE: date,
+        GIT_COMMITTER_DATE: date,
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+test("a pull request opened before the check reached main is advised, not failed", () => {
+  const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
+  try {
+    const repository = join(directory, "repository");
+    const template = join(directory, "template.md");
+    writeFileSync(template, read(".github/PULL_REQUEST_TEMPLATE.md"));
+    fixtureGit(directory, ["init", "-q", "-b", "main", repository]);
+    writeFileSync(join(repository, "README.md"), "fixture\n");
+    fixtureGit(repository, ["add", "README.md"]);
+    fixtureGit(repository, ["commit", "-q", "-m", "start"]);
+    const before = fixtureGit(repository, ["rev-parse", "HEAD"]);
+    fixtureGit(repository, ["checkout", "-q", "-b", "readiness"]);
+    const workflow = join(repository, ".github/workflows");
+    mkdirSync(workflow, { recursive: true });
+    writeFileSync(join(workflow, "pr-readiness.yml"), "name: PR readiness\n");
+    fixtureGit(repository, ["add", ".github/workflows/pr-readiness.yml"]);
+    fixtureGit(
+      repository,
+      ["commit", "-q", "-m", "add the readiness check"],
+      "2026-12-02T00:00:00Z",
+    );
+    fixtureGit(repository, ["checkout", "-q", "main"]);
+    fixtureGit(
+      repository,
+      [
+        "merge",
+        "-q",
+        "--no-ff",
+        "readiness",
+        "-m",
+        "merge the readiness check",
+      ],
+      "2026-12-04T00:00:00Z",
+    );
+
+    const run = (createdAt: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          script,
+          "--body-file",
+          template,
+          "--base",
+          "HEAD",
+          "--head",
+          "HEAD",
+          "--created-at",
+          createdAt,
+        ],
+        { cwd: repository, encoding: "utf8" },
+      );
+
+    fixtureGit(repository, ["update-ref", "refs/remotes/origin/main", "main"]);
+    // Opened after the check's own commit but before it merged to main.
+    const grandfathered = run("2026-12-03T00:00:00Z");
+    assert.equal(grandfathered.status, 0, grandfathered.stdout);
+    assert.match(
+      grandfathered.stdout,
+      /^warning: "Planning" is not filled in\.$/mu,
+    );
+    assert.match(
+      grandfathered.stdout,
+      /opened before the readiness check reached main/u,
+    );
+    assert.equal(run("2026-12-05T00:00:00Z").status, 1);
+    assert.equal(run("yesterday").status, 2);
+
+    // Before the check reaches main, nothing is grandfathered.
+    fixtureGit(repository, ["update-ref", "refs/remotes/origin/main", before]);
+    assert.equal(run("2026-11-01T00:00:00Z").status, 1);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("backticks, bold and numbered passes do not hide a correct answer", () => {
+  for (const review of [
+    "1 round. Final pass: `No material finding`.",
+    "2 rounds. Final pass (round 2): No material finding.",
+    "2 rounds:\n  - round 1 fixed the parser.\n  **Final pass:** No material finding.",
+  ])
+    assert.deepEqual(
+      readinessProblems(body({ Review: review }), []),
+      [],
+      review,
+    );
+  assert.deepEqual(
+    readinessProblems(
+      body({
+        Docs: "`No documentation change: a bug fix inside one module.`",
+        "Tests added":
+          "the action's Promise<void> now rejects on a refused send, in `apps/web/src/features/example/action.test.ts`.",
+      }),
+      [],
+    ),
+    [],
+  );
+});
+
+test("a Readiness heading inside a fenced example is not the section", () => {
+  const fenced = [
+    "## Summary",
+    "",
+    "```markdown",
+    "## Readiness",
+    "",
+    "- Planning:",
+    "```",
+    "",
+    body().slice(body().indexOf("## Readiness")),
+  ].join("\n");
+  assert.deepEqual(readinessProblems(fenced, []), []);
 });
