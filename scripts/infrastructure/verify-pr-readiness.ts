@@ -34,9 +34,10 @@ const BARE_NEGATIVE =
   /^(?:n\/?a|none|no|nothing|not applicable|not needed|not run|-+)\.?$/iu;
 // A label such as "None:" or "Not needed:" with nothing after the colon.
 const MISSING_REASON = /:\s*$/u;
-// Browser and visual evidence that says the check did not happen.
-const NEGATIVE_EVIDENCE =
-  /^(?:n\/?a|none|no|not|nothing|pending|skipped|todo|tbd|-)(?![a-z])/iu;
+// Evidence that opens by saying the work did not happen. "No material
+// finding" is the clean review result, not a negative.
+const NOT_DONE =
+  /^(?:n\/?a|none|not|nothing|pending|skipped|todo|tbd|no(?! material finding))(?![a-z])/iu;
 const PLACEHOLDER = /^(?:todo|tbd|\.\.\.|…)$/iu;
 // Template slots such as <reason> or <pr number>; HTML tags are not slots.
 const TEMPLATE_SLOT = /<([a-z][a-z -]*)>/gu;
@@ -133,6 +134,14 @@ function unfilled(value: string): boolean {
   );
 }
 
+/** Reads past a leading Markdown bullet, so a list of evidence is judged by its first item. */
+function admitsNotDone(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    /^-+$/u.test(trimmed) || NOT_DONE.test(trimmed.replace(/^[-*]\s+/u, ""))
+  );
+}
+
 function hasReason(value: string, prefix: string): boolean {
   return (
     value.toLowerCase().startsWith(prefix.toLowerCase()) &&
@@ -172,7 +181,10 @@ export function readinessProblems(
   }
 
   const review = filled.get("Review");
-  if (review !== undefined && !/no material finding/iu.test(review))
+  if (
+    review !== undefined &&
+    (admitsNotDone(review) || !/no material finding/iu.test(review))
+  )
     problems.push(
       '"Review" must record a clean final pass of the forked reviewing-a-diff review ("No material finding"). Fix the findings and re-review, or keep the PR as a draft.',
     );
@@ -197,7 +209,7 @@ export function readinessProblems(
   if (visible !== undefined && browser !== undefined) {
     if (!hasReason(browser, "Not user-visible:")) {
       if (
-        NEGATIVE_EVIDENCE.test(browser) ||
+        admitsNotDone(browser) ||
         !/\bphone\b/iu.test(browser) ||
         !/\bdesktop\b/iu.test(browser)
       )
@@ -205,7 +217,7 @@ export function readinessProblems(
           `This PR changes user-visible web files (${visible}). "Browser evidence" must name the phone and desktop widths checked with testing-in-the-browser, or start with "Not user-visible:" and say why.`,
         );
       const visual = sectionText(body, "Visual evidence");
-      if (visual === null || visual === "" || NEGATIVE_EVIDENCE.test(visual))
+      if (visual === null || visual === "" || admitsNotDone(visual))
         problems.push(
           `This PR changes user-visible web files (${visible}). "## Visual evidence" must point at the screenshots uploaded with attaching-visual-evidence, not N/A.`,
         );

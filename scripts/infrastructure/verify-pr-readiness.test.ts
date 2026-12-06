@@ -142,11 +142,20 @@ test("a review whose final pass is not clean fails", () => {
   for (const review of [
     "Not run: no subagent in this host.",
     "1 round; 1 blocking finding left open.",
+    'Not run: no reviewer subagent in this host, so there is no "No material finding" pass yet.',
+    "Pending: No material finding expected.",
   ])
     assert.match(
       readinessProblems(body({ Review: review }), []).join("\n"),
       /clean final pass/u,
     );
+});
+
+test("a review that opens with its clean result passes", () => {
+  assert.deepEqual(
+    readinessProblems(body({ Review: "No material finding on round 2." }), []),
+    [],
+  );
 });
 
 test("Docs must carry a verdict line, and a needed change must be in the diff", () => {
@@ -403,4 +412,23 @@ test("the pr:readiness package command runs the check under tsx", () => {
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
+});
+
+test("evidence written as a bullet list is judged by its first item", () => {
+  const listed = body(
+    {
+      "Browser evidence":
+        "\n  - Empty state at phone (390x844)\n  - Empty state at desktop (1280x800)",
+    },
+    "- Phone (390x844): [PRO-12](https://example.invalid/PRO-12)\n- Desktop (1280x800): [PRO-12](https://example.invalid/PRO-12)",
+  );
+  assert.deepEqual(readinessProblems(listed, [component]), []);
+  const notCaptured = body(
+    { "Browser evidence": "Empty state at phone and desktop." },
+    "- Not captured: no browser lane.",
+  );
+  assert.match(
+    readinessProblems(notCaptured, [component]).join("\n"),
+    /## Visual evidence/u,
+  );
 });

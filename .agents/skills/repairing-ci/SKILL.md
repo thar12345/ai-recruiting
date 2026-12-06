@@ -9,7 +9,7 @@ The PR number is the text given after the skill name. If it is missing or not a 
 
 This is the active-task loop from `AGENTS.md` ("CI repair during an active cloud task"). Keep working until both `CI` and `Database` succeed for the PR's current head, or report the specific blocker.
 
-Running this skill with a PR number is the request to repair that PR's CI. It covers normal pushes to the PR's own head branch and nothing more. It does not cover merging, deploying, dispatching or rerunning workflows, hosted database work, or credential changes (`AGENTS.md`, "Security and authority").
+Running this skill with a PR number is the request to repair that PR's CI, and so is reaching it from step 13 of `opening-a-pull-request` in a task that asked for the PR. It covers normal pushes to the PR's own head branch and nothing more. It does not cover merging, deploying, dispatching or rerunning workflows, hosted database work, or credential changes (`AGENTS.md`, "Security and authority").
 
 ## Never do these
 

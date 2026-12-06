@@ -237,9 +237,9 @@ environment blocker, not permission to skip database/browser validation.
 
 ### CI repair during an active cloud task
 
-When the user asks to publish a PR and fix its CI, keep working in that active
-task until both `CI` and `Database` succeed for its current head, or report the
-specific blocker. This is an instruction for the active agent, not a background
+When the user asks to publish a PR and fix its CI, or a task asks for a PR and
+`opening-a-pull-request` runs, keep working in that active task until both `CI`
+and `Database` succeed for its current head, or report the specific blocker. This is an instruction for the active agent, not a background
 service or a trigger for a new task.
 
 - After each authorized push, run `bash scripts/codex/ci-status.sh PR_NUMBER`.

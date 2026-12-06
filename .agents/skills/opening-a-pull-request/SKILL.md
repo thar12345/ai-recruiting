@@ -9,7 +9,7 @@ A pull request opens ready for review only when it could merge as it stands: pla
 
 The `PR readiness` workflow (`.github/workflows/pr-readiness.yml`) runs `scripts/infrastructure/verify-pr-readiness.ts` on every PR and fails one that is ready for review while its Readiness section misses a line. Drafts only get warnings.
 
-Authority comes from the task, not from this skill (`AGENTS.md`, "Git, commits, and pull requests"). A task that asks for a pull request covers committing, pushing its branch and opening it. Nothing here covers merging, auto-merge, deploying, hosted database work or real outreach. When the task did not ask for a PR, make no commit: run steps 1 to 11 on the working tree, stop, and report the draft body.
+Authority comes from the task, not from this skill (`AGENTS.md`, "Git, commits, and pull requests"). A task that asks for a pull request covers committing, pushing its branch, opening it, and pushing CI fixes to that branch in step 13 (`AGENTS.md`, "CI repair during an active cloud task"). Nothing here covers merging, auto-merge, deploying, hosted database work or real outreach. When the task did not ask for a PR, make no commit: run steps 1 to 11 on the working tree, stop, and report the draft body.
 
 Several skills named below are user-only, so a skill tool may refuse to load them. Read `.agents/skills/<name>/SKILL.md` and follow it instead.
 
