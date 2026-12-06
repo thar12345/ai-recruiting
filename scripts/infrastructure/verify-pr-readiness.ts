@@ -38,7 +38,7 @@ const MISSING_REASON = /:\s*$/u;
 // allowed, because honest evidence starts "No console errors" or "No material
 // finding".
 const NOT_DONE =
-  /^(?:(?:n\/?a|none|nothing)(?:\s*[:.]|\s*$)|not (?:run|checked|captured|tested|done|yet|available|applicable)(?![a-z])|(?:pending|skipped|todo|tbd)(?![a-z]))/iu;
+  /^(?:n\/?a(?![a-z0-9])|(?:none|nothing)(?=\s*(?:[:.,;(-]|$))|not (?:run|checked|captured|tested|done|yet|available|applicable)(?![a-z])|(?:pending|skipped|todo|tbd)(?![a-z]))/iu;
 const PLACEHOLDER = /^(?:todo|tbd|\.\.\.|…)$/iu;
 // Template slots such as <reason> or <pr number>; HTML tags are not slots.
 const TEMPLATE_SLOT = /<([a-z][a-z -]*)>/gu;
@@ -57,6 +57,9 @@ const HTML_TAGS = new Set([
   "sup",
 ]);
 const WEB_SCREEN_FILE = /\.(?:tsx|css|ico|png|svg|jpe?g|webp|gif)$/u;
+// What a screen renders: any .ts in a components directory, view models and hooks.
+const SCREEN_LOGIC_FILE =
+  /(?:\/components\/[^/]+|view-model[^/]*|\/use-[^/]+)\.ts$/u;
 const CODE_SPAN = /`[^`\n]*`/gu;
 
 export type ParsedReadiness = {
@@ -106,8 +109,9 @@ export function parseReadiness(section: string): ParsedReadiness {
 /**
  * Paths whose change shows on screen: web components, pages, styles and icons,
  * the message catalog, static assets, and the public home page that
- * `apps/web/next.config.ts` serves from `landing-page/`. Hooks and view
- * models beside web components count too. Tests are not user-visible.
+ * `apps/web/next.config.ts` serves from `landing-page/`. View models, `use-*`
+ * hooks and `.ts` files in a components directory count too. Tests are not
+ * user-visible.
  */
 export function isUserVisible(path: string): boolean {
   if (/\.test\.tsx?$/u.test(path) || path.endsWith(".md")) return false;
@@ -120,8 +124,7 @@ export function isUserVisible(path: string): boolean {
   return (
     path.startsWith("apps/web/src/") &&
     !path.startsWith("apps/web/src/test/") &&
-    (WEB_SCREEN_FILE.test(path) ||
-      (path.includes("/components/") && path.endsWith(".ts")))
+    (WEB_SCREEN_FILE.test(path) || SCREEN_LOGIC_FILE.test(path))
   );
 }
 
@@ -138,10 +141,8 @@ function unfilled(value: string): boolean {
 
 /** Reads past a leading Markdown bullet, so a list of evidence is judged by its first item. */
 function admitsNotDone(text: string): boolean {
-  const trimmed = text.trim();
-  return (
-    /^-+$/u.test(trimmed) || NOT_DONE.test(trimmed.replace(/^[-*]\s+/u, ""))
-  );
+  const first = (text.trim().split("\n")[0] ?? "").trim();
+  return /^-+$/u.test(first) || NOT_DONE.test(first.replace(/^[-*]\s+/u, ""));
 }
 
 function hasReason(value: string, prefix: string): boolean {

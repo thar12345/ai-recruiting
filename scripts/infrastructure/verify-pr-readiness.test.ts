@@ -262,6 +262,13 @@ test("user-visible paths are web components, styles, icons, copy, assets and the
     ["apps/web/src/test/render.tsx", false],
     ["apps/web/src/features/example/actions.ts", false],
     ["apps/web/src/features/v2/triage/components/use-triage-format.ts", true],
+    [
+      "apps/web/src/features/autonomous-sourcing/autonomous-sourcing-activity-view-model.ts",
+      true,
+    ],
+    ["apps/web/src/features/chat/runtime/use-agent-turn.ts", true],
+    ["apps/web/src/components/product/use-navigation-badges.ts", true],
+    ["apps/web/src/features/x/view-model.test.ts", false],
     ["apps/web/src/features/example/components/card.test.ts", false],
     ["apps/workflows/src/inngest/a.ts", false],
     ["docs/architecture/web-application.md", false],
@@ -445,6 +452,53 @@ test("honest evidence that opens with a plain No passes", () => {
             "No console errors: empty state at phone (390x844) and desktop (1280x800).",
         },
         "No before shot (new screen); after: [PRO-12](https://example.invalid/PRO-12), phone and desktop.",
+      ),
+      [component],
+    ),
+    [],
+  );
+});
+
+test("N/A in any spelling, judged on the first line, still means not done", () => {
+  for (const visual of [
+    "N/A (no Linear upload access in this session)",
+    "N/A - no Docker",
+    "N/A, screenshots pending",
+    "N/A\nNo screenshots this time.",
+    "None (no upload access)",
+  ])
+    assert.match(
+      readinessProblems(
+        body(
+          {
+            "Browser evidence":
+              "Empty state at phone (390x844) and desktop (1280x800).",
+          },
+          visual,
+        ),
+        [component],
+      ).join("\n"),
+      /## Visual evidence/u,
+      visual,
+    );
+  assert.match(
+    readinessProblems(
+      body({
+        "Browser evidence":
+          "N/A - no Docker in this session, so phone and desktop widths are unchecked.",
+      }),
+      [component],
+    ).join("\n"),
+    /must name the phone and desktop widths/u,
+  );
+  assert.deepEqual(
+    readinessProblems(
+      body(
+        {
+          "Browser evidence":
+            "Nothing regressed: empty state at phone (390x844) and desktop (1280x800).",
+        },
+        "Narrow and wide shots on [PRO-12](https://example.invalid/PRO-12).",
       ),
       [component],
     ),
