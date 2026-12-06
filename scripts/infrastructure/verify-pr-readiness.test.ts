@@ -123,6 +123,19 @@ test("placeholders and bare negatives are not answers", () => {
     [],
   );
   assert.deepEqual(readinessProblems(body({ "Out of scope": "N/A" }), []), []);
+  for (const [field, value] of [
+    ["Tests added", "None:"],
+    ["Lesson", "N/A:"],
+    ["Planning", "Not needed:"],
+    ["Browser evidence", "Not user-visible:"],
+  ] as const)
+    assert.deepEqual(readinessProblems(body({ [field]: value }), []), [
+      `"${field}" ends at a colon. Write the reason after it.`,
+    ]);
+  assert.match(
+    readinessProblems(body({ Planning: "Not needed" }), [])[0] ?? "",
+    /says only "Not needed"/u,
+  );
 });
 
 test("a review whose final pass is not clean fails", () => {
@@ -144,7 +157,7 @@ test("Docs must carry a verdict line, and a needed change must be in the diff", 
   );
   assert.match(
     readinessProblems(body({ Docs: "No documentation change:" }), [])[0] ?? "",
-    /verdict line/u,
+    /ends at a colon/u,
   );
   const needed = body({
     Docs: "Documentation change needed: `background-functions.md` group table.",
@@ -196,6 +209,33 @@ test("a user-visible change needs phone and desktop evidence and a visual link",
     ),
     [],
   );
+});
+
+test("a user-visible change whose evidence says the browser check did not happen fails", () => {
+  const uploaded =
+    "Uploaded to [PRO-1](https://example.invalid/PRO-1): empty state, phone and desktop.";
+  for (const browser of [
+    "N/A: no Docker in this session, so phone and desktop widths are unchecked.",
+    "Not run: phone and desktop pending a Docker host.",
+    "Pending: phone and desktop.",
+  ])
+    assert.match(
+      readinessProblems(body({ "Browser evidence": browser }, uploaded), [
+        component,
+      ]).join("\n"),
+      /must name the phone and desktop widths/u,
+      browser,
+    );
+  const checked = {
+    "Browser evidence":
+      "Empty state at phone (390x844) and desktop (1280x800).",
+  };
+  for (const visual of ["Not captured: no browser lane.", "Pending", "None"])
+    assert.match(
+      readinessProblems(body(checked, visual), [component]).join("\n"),
+      /## Visual evidence/u,
+      visual,
+    );
 });
 
 test("user-visible paths are web components, styles, icons, copy, assets and the home page, never tests", () => {

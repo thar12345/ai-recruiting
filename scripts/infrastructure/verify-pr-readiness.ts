@@ -22,7 +22,7 @@ export const READINESS_FIELDS = [
 
 export type ReadinessField = (typeof READINESS_FIELDS)[number];
 
-export const DOCS_VERDICTS = [
+const DOCS_VERDICTS = [
   "No documentation change:",
   "Documentation change needed:",
   "Not classified:",
@@ -31,7 +31,12 @@ export const DOCS_VERDICTS = [
 const USAGE =
   "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--format text|github]";
 const BARE_NEGATIVE =
-  /^(?:n\/?a|none|no|nothing|not applicable|not run|-+)\.?$/iu;
+  /^(?:n\/?a|none|no|nothing|not applicable|not needed|not run|-+)\.?$/iu;
+// A label such as "None:" or "Not needed:" with nothing after the colon.
+const MISSING_REASON = /:\s*$/u;
+// Browser and visual evidence that says the check did not happen.
+const NEGATIVE_EVIDENCE =
+  /^(?:n\/?a|none|no|not|nothing|pending|skipped|todo|tbd|-)(?![a-z])/iu;
 const PLACEHOLDER = /^(?:todo|tbd|\.\.\.|…)$/iu;
 // Template slots such as <reason> or <pr number>; HTML tags are not slots.
 const TEMPLATE_SLOT = /<([a-z][a-z -]*)>/gu;
@@ -58,7 +63,7 @@ export type ParsedReadiness = {
 };
 
 /** Markdown from the GitHub editor uses CRLF; template guidance hides in comments. */
-export function normalizeBody(body: string): string {
+function normalizeBody(body: string): string {
   return body.replace(/\r\n?/gu, "\n").replace(/<!--[\s\S]*?-->/gu, "");
 }
 
@@ -159,6 +164,8 @@ export function readinessProblems(
       problems.push(
         `"${field}" says only "${value}". Add the reason after a colon, for example "N/A: no web change".`,
       );
+    } else if (MISSING_REASON.test(value)) {
+      problems.push(`"${field}" ends at a colon. Write the reason after it.`);
     } else {
       filled.set(field, value);
     }
@@ -189,16 +196,16 @@ export function readinessProblems(
   const browser = filled.get("Browser evidence");
   if (visible !== undefined && browser !== undefined) {
     if (!hasReason(browser, "Not user-visible:")) {
-      if (!/\bphone\b/iu.test(browser) || !/\bdesktop\b/iu.test(browser))
+      if (
+        NEGATIVE_EVIDENCE.test(browser) ||
+        !/\bphone\b/iu.test(browser) ||
+        !/\bdesktop\b/iu.test(browser)
+      )
         problems.push(
           `This PR changes user-visible web files (${visible}). "Browser evidence" must name the phone and desktop widths checked with testing-in-the-browser, or start with "Not user-visible:" and say why.`,
         );
       const visual = sectionText(body, "Visual evidence");
-      if (
-        visual === null ||
-        visual === "" ||
-        /^(?:n\/?a|none)\b/iu.test(visual)
-      )
+      if (visual === null || visual === "" || NEGATIVE_EVIDENCE.test(visual))
         problems.push(
           `This PR changes user-visible web files (${visible}). "## Visual evidence" must point at the screenshots uploaded with attaching-visual-evidence, not N/A.`,
         );
@@ -207,7 +214,7 @@ export function readinessProblems(
   return problems;
 }
 
-export function changedFiles(base: string, head: string): string[] {
+function changedFiles(base: string, head: string): string[] {
   const result = spawnSync(
     "git",
     ["diff", "--name-only", `${base}...${head}`],

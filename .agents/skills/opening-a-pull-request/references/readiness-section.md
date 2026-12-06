@@ -7,11 +7,11 @@ Source: the Readiness section of `.github/PULL_REQUEST_TEMPLATE.md` and the rule
 It reads the body of every pull request. On a draft it prints warnings. On a PR that is ready for review it fails on any of these:
 
 - The `## Readiness` section is missing, or a line is missing, repeated, empty, `TODO`, or still holds a template slot such as `<reason>`.
-- A line other than Out of scope says only `N/A`, `None`, `No` or `Not run` with no reason after a colon.
+- A line other than Out of scope says only `N/A`, `None`, `No`, `Not needed` or `Not run`, or any line ends at a colon with no reason after it.
 - Review does not contain `No material finding`.
 - Docs does not start with `No documentation change:`, `Documentation change needed:` or `Not classified:` followed by a reason.
 - Docs says a change is needed but the diff changes nothing under `docs/architecture/`.
-- The diff changes user-visible web files (`.tsx`, `.css` or image files under `apps/web/src/` outside tests, `apps/web/messages/`, `apps/web/public/`, or `landing-page/` apart from Markdown) and Browser evidence names neither `phone` and `desktop` nor starts with `Not user-visible:`, or Visual evidence is `N/A`.
+- The diff changes user-visible web files (`.tsx`, `.css` or image files under `apps/web/src/` outside tests, `apps/web/messages/`, `apps/web/public/`, or `landing-page/` apart from Markdown) and Browser evidence does not start with `Not user-visible:` and a reason, yet starts with a negative such as `N/A`, `Not run` or `Pending`, or does not name both `phone` and `desktop`. Visual evidence that is empty or starts with such a negative fails too.
 
 It cannot judge whether a line is true. That is the reviewer's and the owner's job, so write only what happened.
 
