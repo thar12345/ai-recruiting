@@ -83,10 +83,12 @@ const HTML_TAGS = new Set([
   "tr",
   "ul",
 ]);
-// Web source that never renders: test helpers, server modules and API routes.
-// Other route handlers stay visible, because `apps/web/src/app/route.ts`
-// renders the public home page.
-const SERVER_ONLY_WEB_PATH = /^apps\/web\/src\/(?:test|server|app\/api)\//u;
+// Web source that never renders: test helpers, server modules, API routes and
+// the server-side observability setup. Other route handlers and `proxy.ts`
+// stay visible, because `apps/web/src/app/route.ts` renders the public home
+// page and the proxy decides which page a visitor gets.
+const SERVER_ONLY_WEB_PATH =
+  /^apps\/web\/src\/(?:(?:test|server|app\/api)\/|(?:instrumentation|observability|sentry\.server\.config)\.ts$)/u;
 const CODE_SPAN = /`[^`\n]*`/gu;
 
 export type ParsedReadiness = {
@@ -148,11 +150,7 @@ export function isUserVisible(path: string): boolean {
     path.startsWith("landing-page/")
   )
     return true;
-  return (
-    path.startsWith("apps/web/src/") &&
-    !/^apps\/web\/src\/[^/]+$/u.test(path) &&
-    !SERVER_ONLY_WEB_PATH.test(path)
-  );
+  return path.startsWith("apps/web/src/") && !SERVER_ONLY_WEB_PATH.test(path);
 }
 
 function unfilledProblem(field: string, value: string): string | null {
