@@ -66,9 +66,9 @@ as $function$
   -- The holder is the Role that owns the domain. Every mailbox on it belongs to
   -- that Role, so there is no per-mailbox holder to resolve.
   join app.roles as holder on holder.id = domain_row.role_id
-  -- A released mailbox stays listed: it still exists with the provider and
-  -- still costs money, so the register shows it as released rather than
-  -- hiding it.
+  -- A released mailbox stays listed: its row survives the archive, and a
+  -- mailbox whose order was placed still exists and costs money with the
+  -- provider, so the register shows it as released rather than hiding it.
   left join app.sending_inboxes as inbox_row
     on inbox_row.sending_domain_id = domain_row.id
     and inbox_row.retired_at is null

@@ -120,7 +120,7 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
     contentType: "image/png",
   });
 
-  // A released mailbox still exists with the provider, so the Company register
+  // A released mailbox's row survives the archive, so the Company register
   // keeps listing it and says it is released rather than ready.
   const infrastructure = englishMessages.Product.Company.infrastructure;
   const releasedCount = after.mailboxes.filter(

@@ -440,8 +440,10 @@ and is unavailable under scoped acceptance configuration.
   `packages/application/src/provision-role-sending.ts` return `blocked` with
   `role_archived` before any provider call, so an order queued before the
   archive is not bought afterwards.
-- A released mailbox stays on the Company sending register, because it still
-  exists with the provider. `private.load_company_sending_infrastructure`
+- A released mailbox stays on the Company sending register, because its row
+  survives the archive. It exists with the provider, and costs money there,
+  only if its order was placed before the archive.
+  `private.load_company_sending_infrastructure`
   returns each live mailbox's `inbox_released_at` as its last column.
   `apps/web/src/features/companies/components/company-sending-register.tsx`
   shows a released mailbox as Released from its Role instead of by warm-up

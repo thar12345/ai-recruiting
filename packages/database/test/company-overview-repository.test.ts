@@ -17,12 +17,12 @@ const releasedAt = new Date("2026-12-05T10:00:00.000Z");
 const inboxRow = Object.freeze({
   domainFailureCode: null,
   domainId,
-  domainName: "warpcareers.com",
+  domainName: "warpcareers.example",
   domainOrderedAt: new Date("2026-08-01T00:00:00.000Z"),
   domainStatus: "ready",
   holdingRoleId: roleId,
   holdingRoleTitle: "Sr SDR",
-  inboxEmail: "sarah@warpcareers.com",
+  inboxEmail: "sarah@warpcareers.example",
   inboxFirstName: "Sarah",
   inboxId: "11111111-1111-4111-8111-111111111111",
   inboxLastName: "Chen",
@@ -52,7 +52,7 @@ describe("the Company sending register adapter", () => {
       { ...inboxRow, inboxReleasedAt: releasedAt },
       {
         ...inboxRow,
-        inboxEmail: "priya@warpcareers.com",
+        inboxEmail: "priya@warpcareers.example",
         inboxId: "22222222-2222-4222-8222-222222222222",
         inboxLocalPart: "priya",
       },

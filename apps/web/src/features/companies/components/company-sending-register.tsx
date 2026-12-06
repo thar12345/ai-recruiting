@@ -48,9 +48,10 @@ import { Separator } from "@/components/ui/separator";
  * "sendable" here is the stored warm-up status the sync writes; the tab's
  * gate is the authority when the two ever disagree.
  *
- * A mailbox its Role released on archive stays listed, because it still exists
- * with the provider and still costs money. It reads as released rather than by
- * its warm-up status, which a released mailbox keeps but no longer sends on.
+ * A mailbox its Role released on archive stays listed: its row survives the
+ * archive, and one whose order was placed still exists and costs money with the
+ * provider. It reads as released rather than by its warm-up status, which a
+ * released mailbox keeps but no longer sends on.
  */
 
 const failureReasonKeys = Object.freeze({
