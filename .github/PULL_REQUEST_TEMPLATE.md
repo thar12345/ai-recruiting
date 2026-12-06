@@ -18,7 +18,7 @@ line once the PR is ready for review, so keep it a draft until each one holds. W
 apply, write "N/A:" or "None:" and the reason. Run `pnpm pr:readiness -- --body-file <file>` first.
 - Planning: the plan's link, or "Not needed:" and why.
 - Skills: the layer and process skills followed.
-- Review: the forked reviewing-a-diff rounds and the final pass, "No material finding".
+- Review: the forked reviewing-a-diff rounds, ending "Final pass: No material finding".
 - Tests added: the test files or cases, or "None:" and why.
 - Browser evidence: states checked at phone and desktop widths, or "Not user-visible:" and why.
 - Docs: the maintaining-architecture-docs verdict line, or "Not classified:" and why.

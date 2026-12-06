@@ -8,12 +8,12 @@ It reads the body of every pull request. On a draft it prints warnings. On a PR 
 
 - The `## Readiness` section is missing, or a line is missing, repeated, empty, `TODO`, or still holds a template slot such as `<reason>`.
 - A line other than Out of scope says only `N/A`, `None`, `No`, `Not needed` or `Not run`, or any line ends at a colon with no reason after it.
-- Review does not contain `No material finding`, or opens with a not-done form (listed below).
+- Review does not contain `Final pass: No material finding`, or opens with a not-done form (listed below).
 - Docs does not start with `No documentation change:`, `Documentation change needed:` or `Not classified:` followed by a reason.
 - Docs says a change is needed but the diff changes nothing under `docs/architecture/`.
 - The diff changes user-visible web files (any file under `apps/web/src/` except tests, top-level modules, `apps/web/src/server/`, `apps/web/src/app/api/`, route handlers, `*.server.ts` and server actions; `apps/web/messages/`; `apps/web/public/`; or `landing-page/` apart from Markdown), and Browser evidence does not start with `Not user-visible:` and a reason, yet opens with a not-done form or does not name both `phone` and `desktop`. Visual evidence that is empty or opens with a not-done form fails too.
 
-The not-done forms, judged on the first line after one leading list bullet: `N/A` as a word, whatever follows it; `None` or `Nothing` followed by punctuation or nothing; `Not run`, `Not checked`, `Not captured`, `Not tested`, `Not done`, `Not yet`, `Not available`, `Not applicable`; `Pending`, `Skipped`, `TODO`, `TBD`. A line that opens with a plain `No`, such as `No console errors`, is not one.
+The not-done forms, judged on the first line after one leading list bullet: `N/A` as a word, whatever follows it; `None` or `Nothing` followed by punctuation or nothing; `Not run`, `Not checked`, `Not captured`, `Not tested`, `Not done`, `Not yet`, `Not available`, `Not applicable`; `Pending`, `Skipped`, `TODO` or `TBD` followed by a colon, a period or nothing, so a state named Pending is evidence. A line that opens with a plain `No`, such as `No console errors`, is not one.
 
 It cannot judge whether a line is true. That is the reviewer's and the owner's job, so write only what happened.
 
@@ -23,7 +23,7 @@ It cannot judge whether a line is true. That is the reviewer's and the owner's j
 | ---------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | Planning         | The plan's link (ticket comment, PR body section) or where the brief holds it                             | `Not needed:` and which step 1 test it fails  |
 | Skills           | The layer and process skills followed, by name                                                            | Never empty: at least `validating-a-change`   |
-| Review           | Rounds run, findings fixed and where, and the final pass `No material finding`, plus any nits left        | Never. No clean pass means a draft            |
+| Review           | Rounds run, findings fixed and where, then `Final pass: No material finding`, plus any nits left          | Never. No clean pass means a draft            |
 | Tests added      | Test files or cases, and the behaviour each proves                                                        | `None:` and why, for example docs only        |
 | Browser evidence | States checked, at phone and desktop widths                                                               | `Not user-visible:` or `N/A:` and why         |
 | Docs             | The `maintaining-architecture-docs` verdict line                                                          | `Not classified:` tests, copy or styling      |

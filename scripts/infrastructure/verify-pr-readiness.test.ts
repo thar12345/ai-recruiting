@@ -153,7 +153,10 @@ test("a review whose final pass is not clean fails", () => {
 
 test("a review that opens with its clean result passes", () => {
   assert.deepEqual(
-    readinessProblems(body({ Review: "No material finding on round 2." }), []),
+    readinessProblems(
+      body({ Review: "Final pass: No material finding, on round 2." }),
+      [],
+    ),
     [],
   );
 });
@@ -529,6 +532,31 @@ test("real markup named in evidence is not a template slot", () => {
           "N/A: focus stays in the <dialog> and its <button>, checked in unit tests.",
       }),
       [],
+    ),
+    [],
+  );
+});
+
+test("Review needs the final-pass form, and a state named Pending is evidence", () => {
+  for (const review of [
+    'Reviewer subagent unavailable in this host, so there is no "No material finding" pass yet.',
+    "No material finding.",
+  ])
+    assert.match(
+      readinessProblems(body({ Review: review }), []).join("\n"),
+      /Final pass: No material finding/u,
+      review,
+    );
+  assert.deepEqual(
+    readinessProblems(
+      body(
+        {
+          "Browser evidence":
+            "Pending, approved and rejected states at phone (390x844) and desktop (1280x800).",
+        },
+        "Pending state, phone and desktop: [PRO-12](https://example.invalid/PRO-12)",
+      ),
+      [component],
     ),
     [],
   );

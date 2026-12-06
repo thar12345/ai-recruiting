@@ -34,11 +34,14 @@ const BARE_NEGATIVE =
   /^(?:n\/?a|none|no|nothing|not applicable|not needed|not run|-+)\.?$/iu;
 // A label such as "None:" or "Not needed:" with nothing after the colon.
 const MISSING_REASON = /:\s*$/u;
+// This is a form check, not a truth check: a line that names both widths while
+// saying they were not checked still passes. The forked reviewer and the owner
+// judge truth (`.agents/skills/opening-a-pull-request/references/readiness-section.md`).
 // Evidence that opens with an explicit "not done" form. A plain "No" stays
 // allowed, because honest evidence starts "No console errors" or "No material
 // finding".
 const NOT_DONE =
-  /^(?:n\/?a(?![a-z0-9])|(?:none|nothing)(?=\s*(?:[:.,;(-]|$))|not (?:run|checked|captured|tested|done|yet|available|applicable)(?![a-z])|(?:pending|skipped|todo|tbd)(?![a-z]))/iu;
+  /^(?:n\/?a(?![a-z0-9])|(?:none|nothing)(?=\s*(?:[:.,;(-]|$))|not (?:run|checked|captured|tested|done|yet|available|applicable)(?![a-z])|(?:pending|skipped|todo|tbd)(?=\s*(?:[:.]|$)))/iu;
 const PLACEHOLDER = /^(?:todo|tbd|\.\.\.|…)$/iu;
 // Template slots such as <reason> or <pr number>; HTML tags are not slots.
 const TEMPLATE_SLOT = /<([a-z][a-z -]*)>/gu;
@@ -212,10 +215,11 @@ export function readinessProblems(
   const review = filled.get("Review");
   if (
     review !== undefined &&
-    (admitsNotDone(review) || !/no material finding/iu.test(review))
+    (admitsNotDone(review) ||
+      !/final pass:\s*no material finding/iu.test(review))
   )
     problems.push(
-      '"Review" must record a clean final pass of the forked reviewing-a-diff review ("No material finding"). Fix the findings and re-review, or keep the PR as a draft.',
+      '"Review" must record the clean final pass of the forked reviewing-a-diff review as "Final pass: No material finding". Fix the findings and re-review, or keep the PR as a draft.',
     );
 
   const docs = filled.get("Docs");
