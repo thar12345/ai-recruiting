@@ -8301,6 +8301,7 @@ model provider_campaigns {
   updated_at                                                                                                                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   last_status_read_generation                                                                                                         BigInt?
   status_readback_generation                                                                                                          BigInt?
+  last_status_read_at                                                                                                                 DateTime?                            @db.Timestamptz(6)
   enrollment_control_transitions                                                                                                      enrollment_control_transitions[]
   provider_campaign_control_requests                                                                                                  provider_campaign_control_requests[]
   provider_campaign_serializations                                                                                                    provider_campaign_serializations[]

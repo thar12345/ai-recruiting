@@ -96,11 +96,12 @@ export default async function RoleOutreachPage(
     throw new Error("Role workspace data is unavailable.");
   }
 
+  // A confirmed archived stop lapses when Instantly goes unread for an hour, so
+  // the open page keeps refreshing after the stop is confirmed.
   const refreshSending =
     workspace.view.status === "archived"
       ? campaignSending.status === "ready" &&
-        campaignSending.view.providerCampaigns.length > 0 &&
-        campaignSending.view.aggregateState !== "stopped"
+        campaignSending.view.providerCampaigns.length > 0
       : sending.status !== "ready" &&
         ((campaignSending.status === "ready" &&
           campaignSending.view.campaignStatus?.kind === "known" &&

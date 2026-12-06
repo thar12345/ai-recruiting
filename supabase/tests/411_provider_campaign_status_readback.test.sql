@@ -1,7 +1,7 @@
 -- Only a mapped Instantly status readback records the desired generation it saw,
 -- and the v3 sending-state read reports whether that readback is current.
 begin;
-select plan(32);
+select plan(42);
 select set_config('TimeZone',case when extract(hour from clock_timestamp() at time zone 'UTC') between 6 and 17 then 'UTC' else 'Etc/GMT-12' end,true);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
@@ -11,6 +11,8 @@ select ok(exists (select 1 from app.schema_revisions
   'the readback change keeps the serving runtime floor');
 select has_column('app', 'provider_campaigns', 'status_readback_generation',
   'provider campaigns record the generation of their last mapped status readback');
+select has_column('app', 'provider_campaigns', 'last_status_read_at',
+  'provider campaigns record when Instantly last reported a mapped status');
 select has_function('private', 'load_campaign_sending_state_v3', array['uuid','uuid','uuid'],
   'sending progress has a versioned read with readback evidence');
 select ok(pg_catalog.has_function_privilege('provena_web',
@@ -189,12 +191,81 @@ select is(pg_temp.reads_case(array['completed','completed'],9),'2/2/2/stopped/1'
 select is(pg_temp.reads_case(array['completed','completed','unknown'],9),'null/null/2/stopped/1',
   'an unmapped status after current evidence clears it');
 
+-- Each step runs at its own age before one anchor time, then the stored read
+-- times and the v3 flag are read at the anchor. Failed and unmapped reads move
+-- last_reconciled_at but never the read time, so a readback ages out.
+create function pg_temp.timed_case(steps text[], ages interval[], daily_limit integer)
+returns jsonb language plpgsql as $case$
+declare result_value jsonb; v3 jsonb; i integer; outcome text;
+  anchor timestamptz := pg_catalog.clock_timestamp();
+begin
+ begin
+  for i in 1..pg_catalog.array_length(steps, 1) loop
+   outcome := case when steps[i] in ('unavailable','missing') then steps[i] else 'observed' end;
+   set local role provena_worker;
+   perform private.record_provider_campaign_recovery(
+    pg_temp.s411(13),outcome,'provider-campaign-411',
+    case when outcome='observed' then steps[i] end,
+    case when outcome='observed' then daily_limit end,
+    case when outcome='observed' then 30 end,
+    case when outcome='observed' then current_date end,
+    case when outcome='observed' then current_setting('TimeZone') end,
+    case when outcome='observed' then '00:00' end,
+    case when outcome='observed' then '23:59' end,
+    anchor - ages[i],pg_temp.s411(30));
+  end loop;
+  reset role;
+  set local role provena_web;
+  v3 := private.load_campaign_sending_state_v3(
+    pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4));
+  reset role;
+  select pg_catalog.jsonb_build_object(
+      'read', (anchor - campaign.last_status_read_at)::text,
+      'reconciled', (anchor - campaign.last_reconciled_at)::text,
+      'statusReadback', item.value #> '{currentEvidence,statusReadback}',
+      'readAtShown', (item.value ->> 'lastStatusReadAt')::timestamptz
+        is not distinct from campaign.last_status_read_at)
+  into result_value
+  from pg_catalog.jsonb_array_elements(v3 -> 'providerCampaigns') item
+  join app.provider_campaigns campaign on campaign.id::text = item.value ->> 'id'
+  where campaign.id = pg_temp.s411(13);
+  raise exception using errcode='PT411',message='rollback synthetic scenario';
+ exception when sqlstate 'PT411' then null;
+ end;
+ return result_value;
+end
+$case$;
+
+select is(pg_temp.timed_case(array['paused','paused','unavailable'],
+    array[interval '10 minutes',interval '5 minutes',interval '0'],10),
+  '{"read":"00:05:00","reconciled":"00:00:00","statusReadback":true,"readAtShown":true}'::jsonb,
+  'a failed read after current evidence moves last_reconciled_at but not the read time');
+select is(pg_temp.timed_case(array['paused','paused','unavailable','unavailable'],
+    array[interval '2 hours',interval '115 minutes',interval '30 minutes',interval '0'],10),
+  '{"read":"01:55:00","reconciled":"00:00:00","statusReadback":false,"readAtShown":true}'::jsonb,
+  'a confirmed readback followed only by failed reads stops counting after an hour');
+select is(pg_temp.timed_case(array['paused','paused','unknown'],
+    array[interval '10 minutes',interval '5 minutes',interval '0'],10),
+  '{"read":"00:05:00","reconciled":"00:00:00","statusReadback":false,"readAtShown":true}'::jsonb,
+  'an unmapped status keeps the last mapped read time and clears the evidence');
+select is(pg_temp.timed_case(array['paused','paused','paused'],
+    array[interval '2 hours',interval '115 minutes',interval '0'],10),
+  '{"read":"00:00:00","reconciled":"00:00:00","statusReadback":true,"readAtShown":true}'::jsonb,
+  'the next mapped read restores lapsed evidence at the same generation');
+select is(pg_temp.timed_case(array['completed'],array[interval '0'],9),
+  '{"read":"00:00:00","reconciled":"00:00:00","statusReadback":false,"readAtShown":true}'::jsonb,
+  'a read that queues a drift Pause records its read time without proving it');
+select is(pg_temp.timed_case(array['paused'],array[interval '0'],9),
+  '{"read":"00:00:00","reconciled":"00:00:00","statusReadback":false,"readAtShown":true}'::jsonb,
+  'a Paused read that settles drift records its read time without proving it');
+
 -- The v3 read compares the recorded readback generation with the projected
 -- desired generation of an archived campaign.
 set local role provena_migrator;
 update app.campaigns set status='archived',archived_at=clock_timestamp() where id=pg_temp.s411(8);
 update app.provider_campaigns set desired_state='paused',desired_generation=2,
-  observed_state='stopped',status_readback_generation=1
+  observed_state='stopped',status_readback_generation=1,
+  last_status_read_at=pg_catalog.clock_timestamp()
 where id=pg_temp.s411(13);
 reset role;
 
@@ -263,7 +334,7 @@ select is(private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(1)
     #>> '{providerCampaigns,0,currentEvidence,statusReadback}',
   'true', 'a readback recorded at the current desired generation is current evidence');
 select is((private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4))
-    #> '{providerCampaigns,0}') - 'currentEvidence',
+    #> '{providerCampaigns,0}') - 'currentEvidence' - 'lastStatusReadAt',
   (private.load_campaign_sending_state_v2(pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4))
     #> '{providerCampaigns,0}') - 'currentEvidence',
   'v3 adds readback evidence without changing any other provider field');
@@ -271,11 +342,50 @@ select is(private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(9)
   '{"outcome":"role_not_found"}'::jsonb, 'an actor mismatch reads nothing');
 reset role;
 
+-- A confirmed readback counts for an hour from its newest mapped read.
+create function pg_temp.readback_at(age interval) returns text language plpgsql as $case$
+declare result_value text;
+begin
+ begin
+  set local role provena_migrator;
+  update app.provider_campaigns
+  set last_status_read_at = pg_catalog.statement_timestamp() - age
+  where id = pg_temp.s411(13);
+  reset role;
+  set local role provena_web;
+  select item.value #>> '{currentEvidence,statusReadback}' into result_value
+  from pg_catalog.jsonb_array_elements(private.load_campaign_sending_state_v3(
+    pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4)) -> 'providerCampaigns') item
+  where item.value ->> 'id' = pg_temp.s411(13)::text;
+  reset role;
+  raise exception using errcode='PT411',message='rollback synthetic scenario';
+ exception when sqlstate 'PT411' then null;
+ end;
+ return result_value;
+end
+$case$;
+select is(pg_temp.readback_at(interval '59 minutes'),'true',
+  'a current readback whose newest read is under an hour old is current evidence');
+select is(pg_temp.readback_at(interval '61 minutes'),'false',
+  'a current readback whose newest read is over an hour old is not current evidence');
+set local role provena_migrator;
+update app.provider_campaigns set last_status_read_at=null where id=pg_temp.s411(13);
+reset role;
+set local role provena_web;
+select is(private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4))
+    #> '{providerCampaigns}' @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'id', pg_temp.s411(13), 'lastStatusReadAt', null,
+      'currentEvidence', pg_catalog.jsonb_build_object('statusReadback', false))),
+  true, 'a readback generation without a read time is not current evidence');
+reset role;
+
 -- Each provider campaign carries its own readback evidence.
 set local role provena_migrator;
-update app.provider_campaigns set status_readback_generation=1 where id=pg_temp.s411(13);
+update app.provider_campaigns set status_readback_generation=1,
+  last_status_read_at=pg_catalog.clock_timestamp() where id=pg_temp.s411(13);
 update app.provider_campaigns set desired_state='paused',desired_generation=3,
-  observed_state='paused',status_readback_generation=3
+  observed_state='paused',status_readback_generation=3,
+  last_status_read_at=pg_catalog.clock_timestamp()
 where id=pg_temp.s411(17);
 reset role;
 set local role provena_web;
@@ -291,11 +401,11 @@ select is((select item#>>'{currentEvidence,statusReadback}' from multi_result,
     pg_catalog.jsonb_array_elements(v3->'providerCampaigns') item
     where item->>'id' = pg_temp.s411(17)::text),
   'true', 'a mailbox read back at its desired generation is current beside a stale one');
-select is((select pg_catalog.jsonb_agg(item.value #- '{currentEvidence,statusReadback}'
-      order by item.position) from multi_result,
+select is((select pg_catalog.jsonb_agg((item.value #- '{currentEvidence,statusReadback}')
+      - 'lastStatusReadAt' order by item.position) from multi_result,
     pg_catalog.jsonb_array_elements(v3->'providerCampaigns') with ordinality as item(value, position)),
   (select v2->'providerCampaigns' from multi_result),
-  'v3 keeps every provider campaign, in v2 order, with only the readback flag added');
+  'v3 keeps every provider campaign, in v2 order, with only the readback flag and read time added');
 
 select * from finish();
 rollback;

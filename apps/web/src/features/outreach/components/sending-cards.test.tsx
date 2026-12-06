@@ -246,6 +246,7 @@ function pauseProgress(
     observedGeneration: confirmed ? 2 : 1,
     observedState: known(confirmed ? "paused" : "active"),
     lastReconciledAt: now.toISOString(),
+    lastStatusReadAt: now.toISOString(),
     mailboxHealthHalt: null,
     currentEvidence: {
       generation: confirmed,

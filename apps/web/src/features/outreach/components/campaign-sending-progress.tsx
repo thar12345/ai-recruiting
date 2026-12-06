@@ -166,6 +166,11 @@ export function CampaignSendingProgress({
               : (provider.latestTransition?.failureCode ?? null);
           // An archived Role's stop counts only through the same readback rule
           // as its banner, so a stopped launch state alone still waits.
+          // On an archived Role only a mapped Instantly read can show the
+          // stop, and failed reads also move lastReconciledAt.
+          const readAt = archived
+            ? provider.lastStatusReadAt
+            : provider.lastReconciledAt;
           const hasCurrentStateEvidence =
             launchState === "live"
               ? providerCampaignIsLive(provider)
@@ -219,19 +224,16 @@ export function CampaignSendingProgress({
                     })}
                   </AlertDescription>
                 </Alert>
-              ) : provider.lastReconciledAt ? (
+              ) : readAt ? (
                 <p className="text-xs text-muted-foreground">
-                  {t("checkedAt", {
-                    date: format.dateTime(
-                      new Date(provider.lastReconciledAt),
-                      "shortDateTime",
-                    ),
+                  {t(archived ? "statusReadAt" : "checkedAt", {
+                    date: format.dateTime(new Date(readAt), "shortDateTime"),
                   })}
                 </p>
               ) : (
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   <CircleHelpIcon aria-hidden="true" className="size-3" />
-                  {t("notChecked")}
+                  {t(archived ? "statusNotRead" : "notChecked")}
                 </p>
               )}
             </li>

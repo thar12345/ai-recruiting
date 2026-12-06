@@ -4330,7 +4330,7 @@
             "pendingTitle": "Waiting for provider stop confirmation",
             "pendingDescription": "The Role is archived and Provena has stopped adding candidates. Instantly may still send until every mailbox's stop is confirmed below.",
             "confirmedTitle": "Provider stop confirmed — role archived",
-            "confirmedDescription": "Instantly last reported every mailbox's sending campaign as paused or completed. Archiving released this Role's mailboxes from it."
+            "confirmedDescription": "Within the last hour, Instantly reported every mailbox's sending campaign as paused or completed. Archiving released this Role's mailboxes from it."
           },
           "namesBlockedTitle": "Candidate names need attention",
           "namesBlockedDescription": "{count, plural, one {# email-eligible candidate needs a usable first name} other {# email-eligible candidates need usable first names}} before launch. Correct the candidate names, then refresh this page.",
@@ -4604,6 +4604,8 @@
           "failure": "Provider transition failed ({code}). Retry is unavailable until the reviewed recovery command is published.",
           "archivedFailure": "Instantly reports this campaign paused or completed. An earlier provider step did not finish ({code}).",
           "checkedAt": "Provider evidence checked {date}",
+          "statusReadAt": "Instantly status last read {date}",
+          "statusNotRead": "Instantly hasn't reported a status for this campaign yet.",
           "notChecked": "No provider observation has been recorded yet.",
           "halt": {
             "title": "Mailbox paused for sending health",

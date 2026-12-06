@@ -447,17 +447,25 @@ and is unavailable under scoped acceptance configuration.
   to that generation only when the previous mapped read was already recorded at
   it. Recovery runs one pass at a time, so that read was fetched after the
   generation existed. An unknown status clears both. Failed and missing reads
-  leave them unchanged.
-  `private.load_campaign_sending_state_v3` reads those generations before its
-  projection and reports `statusReadback` when the second equals the desired
-  generation.
+  leave them unchanged. `provider_campaigns.last_status_read_at` is when the
+  newest mapped read happened. Unknown, failed and missing reads never move it,
+  although failed reads do move `last_reconciled_at`.
+  `private.load_campaign_sending_state_v3` reads those columns before its
+  projection. It reports `lastStatusReadAt`, and reports `statusReadback` when
+  the readback generation equals the desired generation and the newest mapped
+  read is under an hour old. Recovery reads up to 50 campaigns oldest-first
+  every 5 minutes, so a fleet of up to 600 campaigns is re-read within that
+  hour. A confirmed stop lapses back to waiting once Instantly goes unread for
+  an hour, and the next mapped read restores it.
   `observedProviderCampaignStop` in
   `apps/web/src/features/outreach/campaign-sending-state-view-model.ts` confirms a
   mailbox only when Instantly reads it Paused or Completed and `statusReadback`
   is true. The provider must also have confirmed the desired generation, or the
   newest intent must be an unconfirmed pause, stop or halt. A provider campaign
   that is Active, draft, missing, unknown or ambiguous keeps the archived Role
-  waiting for confirmation.
+  waiting for confirmation. An archived Role's mailbox list shows
+  `lastStatusReadAt` rather than `lastReconciledAt`, and its Outreach page keeps
+  refreshing after the stop is confirmed so a lapse shows.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.

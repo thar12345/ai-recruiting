@@ -18,6 +18,7 @@ const provider = {
   observedGeneration: 4,
   observedState: "active",
   lastReconciledAt: "2026-09-10T12:00:00.000Z",
+  lastStatusReadAt: "2026-09-10T12:00:00.000Z",
   mailboxHealthHalt: null,
   currentEvidence: {
     generation: true,

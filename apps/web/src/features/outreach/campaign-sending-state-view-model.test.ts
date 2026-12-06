@@ -27,6 +27,7 @@ const row = (
   observedState:
     observedState === null ? null : known(observedState as "inactive"),
   lastReconciledAt: null,
+  lastStatusReadAt: null,
   mailboxHealthHalt: null,
   currentEvidence: {
     generation: observedState !== null,
@@ -216,6 +217,7 @@ describe("archived campaign provider stop", () => {
       desiredGeneration: 2,
       observedGeneration: observed === null ? null : currentGeneration ? 2 : 1,
       lastReconciledAt: "2026-12-05T10:05:00.000Z",
+      lastStatusReadAt: "2026-12-05T10:05:00.000Z",
       currentEvidence: {
         ...base.currentEvidence,
         generation: observed !== null && currentGeneration,

@@ -82,8 +82,10 @@ const stopDirectionTransitionKinds = new Set(["pause", "stop", "halt"]);
  * Archiving a Role makes no provider call, so only Instantly's readback can
  * show that a mailbox's campaign cannot send: Paused, or Completed (stored as
  * `stopped`). `currentEvidence.statusReadback` means recovery recorded that
- * status from a read fetched after the current desired generation was in force.
- * It is required even when `currentEvidence.generation` is current, because
+ * status from a read fetched after the current desired generation was in force,
+ * and its newest mapped read is under an hour old, so a stop lapses back to
+ * waiting once Instantly cannot be read. It is required even when
+ * `currentEvidence.generation` is current, because
  * recovery can also confirm a generation from a readback. A stale generation
  * still needs a pause, stop or halt as its newest intent. Returns the observed
  * stop, or null.
