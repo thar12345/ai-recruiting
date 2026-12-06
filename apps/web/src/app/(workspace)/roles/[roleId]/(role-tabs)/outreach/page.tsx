@@ -38,6 +38,7 @@ async function MembersSection({
   page,
   gate,
   refreshSending,
+  recheckSending,
   triageUnmatchedHref,
   linkedinControlItems,
   senderIncident,
@@ -46,6 +47,7 @@ async function MembersSection({
   page: number;
   gate: MembersGate;
   refreshSending: boolean;
+  recheckSending: boolean;
   triageUnmatchedHref: Route | null;
   linkedinControlItems: readonly LinkedInControlExecutionItem[];
   senderIncident: LinkedInSenderIncidentLink | null;
@@ -57,6 +59,7 @@ async function MembersSection({
           data={await loadMembersData(roleId, page)}
           gate={gate}
           refreshSending={refreshSending}
+          recheckSending={recheckSending}
           triageUnmatchedHref={triageUnmatchedHref}
         />
       </LinkedInEnrollmentControlStates>
@@ -96,12 +99,18 @@ export default async function RoleOutreachPage(
     throw new Error("Role workspace data is unavailable.");
   }
 
-  // A confirmed archived stop lapses when Instantly goes unread for an hour, so
-  // the open page keeps refreshing after the stop is confirmed.
+  const archivedProviderState =
+    workspace.view.status === "archived" &&
+    campaignSending.status === "ready" &&
+    campaignSending.view.providerCampaigns.length > 0
+      ? campaignSending.view.aggregateState
+      : null;
+  // A confirmed archived stop lapses once Instantly goes unread for an hour, so
+  // the open page keeps re-checking it, at recovery's cadence.
+  const recheckSending = archivedProviderState === "stopped";
   const refreshSending =
     workspace.view.status === "archived"
-      ? campaignSending.status === "ready" &&
-        campaignSending.view.providerCampaigns.length > 0
+      ? archivedProviderState !== null && archivedProviderState !== "stopped"
       : sending.status !== "ready" &&
         ((campaignSending.status === "ready" &&
           campaignSending.view.campaignStatus?.kind === "known" &&
@@ -173,6 +182,7 @@ export default async function RoleOutreachPage(
             page={parseMembersPage(searchParams.membersPage)}
             gate={toMembersGate(sequence)}
             refreshSending={refreshSending}
+            recheckSending={recheckSending}
             linkedinControlItems={linkedInEnrollmentControlItems(
               linkedinControls,
             )}

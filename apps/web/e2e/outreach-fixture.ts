@@ -771,14 +771,16 @@ export async function archiveSyntheticOutreachRole(
 /**
  * Record one Instantly campaign status read for each of the Role's provider
  * campaigns through the worker's recovery function, as reconcile-sending does
- * after it reads Instantly. `readAt` stands in for the worker's clock, so a
- * read that happened earlier can be recorded. Nothing contacts Instantly.
+ * after it reads Instantly. `unavailable` is a read that failed. `readAt` stands
+ * in for the worker's clock, so a read that happened earlier can be recorded.
+ * Nothing contacts Instantly.
  */
 export async function recordSyntheticInstantlyStatusRead(
   roleId: string,
-  status: "active" | "completed" | "paused",
+  status: "active" | "completed" | "paused" | "unavailable",
   readAt: Date,
 ): Promise<void> {
+  const failed = status === "unavailable";
   const campaigns = await withOwnerClient(
     "provena_e2e_instantly_status_targets",
     async (owner) =>
@@ -806,12 +808,18 @@ export async function recordSyntheticInstantlyStatusRead(
     await worker.connect();
     for (const campaign of campaigns) {
       const recorded = await worker.query<{ outcome: string }>(
-        `select outcome from private.record_provider_campaign_recovery(
-           $1::uuid, 'observed', $2::text, $3::text, 10, 30, current_date,
-           'UTC', '00:00', '23:59', $4::timestamptz, $5::uuid)`,
-        [campaign.id, campaign.external_id, status, readAt, randomUUID()],
+        failed
+          ? `select outcome from private.record_provider_campaign_recovery(
+               $1::uuid, 'unavailable', $2::text, null, null, null, null,
+               null, null, null, $3::timestamptz, $4::uuid)`
+          : `select outcome from private.record_provider_campaign_recovery(
+               $1::uuid, 'observed', $2::text, $5::text, 10, 30, current_date,
+               'UTC', '00:00', '23:59', $3::timestamptz, $4::uuid)`,
+        failed
+          ? [campaign.id, campaign.external_id, readAt, randomUUID()]
+          : [campaign.id, campaign.external_id, readAt, randomUUID(), status],
       );
-      if (recorded.rows[0]?.outcome !== "observed")
+      if (recorded.rows[0]?.outcome !== (failed ? "deferred" : "observed"))
         throw new Error("Synthetic Instantly status read was not recorded");
     }
   } finally {

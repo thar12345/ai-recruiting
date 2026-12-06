@@ -453,10 +453,12 @@ and is unavailable under scoped acceptance configuration.
   `private.load_campaign_sending_state_v3` reads those columns before its
   projection. It reports `lastStatusReadAt`, and reports `statusReadback` when
   the readback generation equals the desired generation and the newest mapped
-  read is under an hour old. Recovery reads up to 50 campaigns oldest-first
-  every 5 minutes, so a fleet of up to 600 campaigns is re-read within that
-  hour. A confirmed stop lapses back to waiting once Instantly goes unread for
-  an hour, and the next mapped read restores it.
+  read is under an hour old. A confirmed stop lapses back to waiting once
+  Instantly goes unread for an hour, and the next mapped read restores it.
+  Recovery reads at most 50 campaigns, oldest attempt first, every 5 minutes,
+  which is 600 an hour, and never retires a campaign from that scan, archived
+  ones included. Near 600 mapped campaigns a re-read takes the whole hour, and
+  beyond that an archived Role's confirmed stop alternates with waiting.
   `observedProviderCampaignStop` in
   `apps/web/src/features/outreach/campaign-sending-state-view-model.ts` confirms a
   mailbox only when Instantly reads it Paused or Completed and `statusReadback`
@@ -464,8 +466,10 @@ and is unavailable under scoped acceptance configuration.
   newest intent must be an unconfirmed pause, stop or halt. A provider campaign
   that is Active, draft, missing, unknown or ambiguous keeps the archived Role
   waiting for confirmation. An archived Role's mailbox list shows
-  `lastStatusReadAt` rather than `lastReconciledAt`, and its Outreach page keeps
-  refreshing after the stop is confirmed so a lapse shows.
+  `lastStatusReadAt` rather than `lastReconciledAt`. Its Outreach page refreshes
+  every 20 seconds while it waits, then re-checks a confirmed stop every 5
+  minutes and whenever the tab becomes visible, so a lapse shows. Only a
+  refresh the Member asks for announces itself.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.
@@ -474,3 +478,7 @@ and is unavailable under scoped acceptance configuration.
 
 - Managed LinkedIn provider work ends at inactive preparation. See
   [linkedin-outreach.md](linkedin-outreach.md).
+- Provider campaign recovery has a fixed throughput and keeps every archived
+  campaign in its scan, so the age of each Instantly read grows with history.
+  Nothing alerts when it passes the hour that archived stop confirmation
+  allows.

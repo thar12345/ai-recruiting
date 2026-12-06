@@ -588,6 +588,48 @@ describe("persisted Members card", () => {
     expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("re-checks settled provider evidence every 5 minutes and on return to the tab, announcing only a manual refresh", async () => {
+    vi.useFakeTimers();
+    const settle: (() => void)[] = [];
+    mocks.router.refresh.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          settle.push(resolve);
+        }),
+    );
+    const finish = async () => {
+      await act(async () => {
+        settle.shift()?.();
+      });
+    };
+    renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        recheckSending
+      />,
+    );
+    advance(299_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    await finish();
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    await finish();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Updating…")).toBeInTheDocument();
+    await finish();
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+  });
+
   it("pauses automatic refresh while the sequence has unsaved changes", () => {
     vi.useFakeTimers();
     renderWithIntl(<MembersCard data={data()} gate="open" />);

@@ -92,11 +92,12 @@ $migration$;
 
 -- Keep v2 intact for a rolling web deployment. statusReadback compares the
 -- recorded readback generation with the projected desired generation and
--- requires the newest mapped read to be under an hour old. Recovery reads up to
--- 50 campaigns oldest-first every 5 minutes, so a healthy fleet of up to 600
--- campaigns re-reads each well inside that hour; failed reads leave the read
--- time behind, so a stop stops counting as confirmed once Instantly cannot be
--- read. The readbacks are read before the v2 projection: under read committed
+-- requires the newest mapped read to be under an hour old. Failed reads leave
+-- the read time behind, so a stop stops counting as confirmed once Instantly
+-- cannot be read. Recovery reads at most 50 campaigns oldest-attempt-first
+-- every 5 minutes, 600 an hour, and no campaign is ever retired from that scan:
+-- at about 600 mapped campaigns a re-read takes the whole hour, and beyond that
+-- a confirmed stop alternates with waiting. Both fail toward waiting. The readbacks are read before the v2 projection: under read committed
 -- each statement takes a fresh snapshot, so a readback read afterwards could be
 -- newer than the observation it is paired with.
 create function private.load_campaign_sending_state_v3(

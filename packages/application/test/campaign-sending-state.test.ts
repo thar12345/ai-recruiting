@@ -127,6 +127,54 @@ describe("campaign Sending state contract", () => {
     ).toBe("unavailable");
   });
 
+  it("carries when Instantly last reported a mapped status, including never", () => {
+    const never = parseCampaignSendingState(
+      {
+        ...loaded,
+        providerCampaigns: [
+          {
+            ...provider,
+            lastStatusReadAt: null,
+            currentEvidence: {
+              ...provider.currentEvidence,
+              statusReadback: false,
+            },
+          },
+        ],
+      },
+      query,
+    );
+    expect(never).toMatchObject({
+      kind: "available",
+      value: { providerCampaigns: [{ lastStatusReadAt: null }] },
+    });
+    expect(parseCampaignSendingState(loaded, query)).toMatchObject({
+      kind: "available",
+      value: {
+        providerCampaigns: [{ lastStatusReadAt: provider.lastStatusReadAt }],
+      },
+    });
+  });
+
+  it.each([
+    [
+      "missing",
+      Object.fromEntries(
+        Object.entries(provider).filter(([key]) => key !== "lastStatusReadAt"),
+      ),
+    ],
+    ["not a timestamp", { ...provider, lastStatusReadAt: "yesterday" }],
+    [
+      "absent under current readback evidence",
+      { ...provider, lastStatusReadAt: null },
+    ],
+  ])("rejects a %s Instantly read time", (_label, row) => {
+    expect(
+      parseCampaignSendingState({ ...loaded, providerCampaigns: [row] }, query)
+        .kind,
+    ).toBe("unavailable");
+  });
+
   it("retains forward unknown states and explicit missing or ambiguous evidence", () => {
     const unknown = parseCampaignSendingState(
       {

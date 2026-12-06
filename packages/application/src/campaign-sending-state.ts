@@ -364,7 +364,8 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       (item.observedGeneration as number) > item.desiredGeneration) ||
     (currentEvidence.generation &&
       item.observedGeneration !== item.desiredGeneration) ||
-    (currentEvidence.authorizationWindow && !confirmed)
+    (currentEvidence.authorizationWindow && !confirmed) ||
+    (currentEvidence.statusReadback && item.lastStatusReadAt === null)
   )
     return null;
   return Object.freeze({

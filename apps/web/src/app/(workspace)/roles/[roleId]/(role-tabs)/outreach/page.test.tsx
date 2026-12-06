@@ -250,7 +250,7 @@ describe("Role Outreach route", () => {
   });
 
   it.each(["pausing", "stopped"] as const)(
-    "keeps refreshing archived Sending, even after the provider stop is confirmed, so a lapsed readback shows (%s)",
+    "refreshes archived Sending until the stop is confirmed, then re-checks it so a lapsed readback shows (%s)",
     async (aggregateState) => {
       const workspace = await mocks.loadRoleWorkspaceData();
       mocks.loadRoleWorkspaceData.mockResolvedValueOnce({
@@ -311,9 +311,9 @@ describe("Role Outreach route", () => {
         }),
         searchParams: Promise.resolve({}),
       });
-      expect(result.props.members.props.children.props.refreshSending).toBe(
-        true,
-      );
+      const members = result.props.members.props.children.props;
+      expect(members.refreshSending).toBe(aggregateState !== "stopped");
+      expect(members.recheckSending).toBe(aggregateState === "stopped");
     },
   );
 });

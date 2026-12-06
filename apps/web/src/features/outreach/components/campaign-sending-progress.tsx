@@ -23,6 +23,15 @@ function transitionBadgeVariant(state: string | null) {
   return state === "failed" ? ("destructive" as const) : ("outline" as const);
 }
 
+/** An archived Role names the Instantly read itself, not the last recovery attempt. */
+function readAtKey(archived: boolean) {
+  return archived ? ("statusReadAt" as const) : ("checkedAt" as const);
+}
+
+function notReadKey(archived: boolean) {
+  return archived ? ("statusNotRead" as const) : ("notChecked" as const);
+}
+
 function mailboxBadgeVariant(
   transitionState: string | null,
   archivedStop: "paused" | "stopped" | null,
@@ -164,13 +173,13 @@ export function CampaignSendingProgress({
             archivedStop === null
               ? null
               : (provider.latestTransition?.failureCode ?? null);
-          // An archived Role's stop counts only through the same readback rule
-          // as its banner, so a stopped launch state alone still waits.
           // On an archived Role only a mapped Instantly read can show the
           // stop, and failed reads also move lastReconciledAt.
           const readAt = archived
             ? provider.lastStatusReadAt
             : provider.lastReconciledAt;
+          // An archived Role's stop counts only through the same readback rule
+          // as its banner, so a stopped launch state alone still waits.
           const hasCurrentStateEvidence =
             launchState === "live"
               ? providerCampaignIsLive(provider)
@@ -226,14 +235,14 @@ export function CampaignSendingProgress({
                 </Alert>
               ) : readAt ? (
                 <p className="text-xs text-muted-foreground">
-                  {t(archived ? "statusReadAt" : "checkedAt", {
+                  {t(readAtKey(archived), {
                     date: format.dateTime(new Date(readAt), "shortDateTime"),
                   })}
                 </p>
               ) : (
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   <CircleHelpIcon aria-hidden="true" className="size-3" />
-                  {t(archived ? "statusNotRead" : "notChecked")}
+                  {t(notReadKey(archived))}
                 </p>
               )}
             </li>

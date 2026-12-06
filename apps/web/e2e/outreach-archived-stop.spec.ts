@@ -89,7 +89,7 @@ test("confirms an archived Role's provider stop only from a recent Instantly rea
   await inspectAtWidths(page, testInfo, "archived-stop-not-read");
 
   // Two Paused reads prove the stop at its generation, but both happened two
-  // hours ago and every later read failed, so the stop is no longer current.
+  // hours ago, so the stop is no longer current.
   const now = Date.now();
   await recordSyntheticInstantlyStatusRead(
     fixture.roleId,
@@ -107,13 +107,32 @@ test("confirms an archived Role's provider stop only from a recent Instantly rea
     exact: true,
     name: progress.mailboxesLabel,
   });
+  const lastRead = mailboxes.getByText(statusReadPrefix);
+  await expect(lastRead).toHaveCount(1);
+  const lastReadText = await lastRead.textContent();
+
+  // A read that fails now moves recovery's attempt time, but neither the read
+  // time shown nor the lapsed stop.
+  await recordSyntheticInstantlyStatusRead(
+    fixture.roleId,
+    "unavailable",
+    new Date(),
+  );
+  await page.reload();
+  tab = await waitForLandmark(outreachTab(page));
+  mailboxes = tab.getByRole("list", {
+    exact: true,
+    name: progress.mailboxesLabel,
+  });
   await expect(
     tab.getByText(stopped.pendingTitle, { exact: true }),
   ).toBeVisible();
   await expect(
     tab.getByText(stopped.confirmedTitle, { exact: true }),
   ).toHaveCount(0);
-  await expect(mailboxes.getByText(statusReadPrefix)).toHaveCount(1);
+  await expect(mailboxes.getByText(statusReadPrefix)).toHaveText(
+    lastReadText ?? "",
+  );
   await expect(
     mailboxes.getByText(progress.waitingForConfirmation, { exact: true }),
   ).toHaveCount(1);

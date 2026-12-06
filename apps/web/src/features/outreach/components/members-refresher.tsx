@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useState,
   useTransition,
   type ReactNode,
 } from "react";
@@ -44,32 +45,59 @@ export function outreachRefreshIsBlocked(): boolean {
 const MembersRefreshContext = createContext<Readonly<{
   refresh: () => void;
   refreshing: boolean;
+  announcing: boolean;
 }> | null>(null);
 
-/** One refresh owner for the card, including manual retries in its disclosures. */
+/** Recovery re-reads Instantly every 5 minutes, so settled evidence is re-checked no faster. */
+const settledRecheckMilliseconds = 300_000;
+
+/**
+ * One refresh owner for the card, including manual retries in its disclosures.
+ * Only a refresh the Member asked for is announced; automatic ones are silent.
+ */
 export function MembersRefreshProvider({
   pendingMembers,
+  recheckSettled = false,
   children,
 }: {
   pendingMembers: boolean;
+  /** Re-check settled provider evidence at recovery's cadence and on return to the tab. */
+  recheckSettled?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
-  const refresh = useCallback(() => {
-    if (!refreshing) startRefresh(() => router.refresh());
-  }, [refreshing, router]);
+  const [announced, setAnnounced] = useState(false);
+  const run = useCallback(
+    (announce: boolean) => {
+      if (refreshing) return;
+      setAnnounced(announce);
+      startRefresh(() => router.refresh());
+    },
+    [refreshing, router],
+  );
+  const refresh = useCallback(() => run(true), [run]);
 
   useEffect(() => {
-    if (!pendingMembers || refreshing) return;
-    const timer = window.setInterval(() => {
-      if (!outreachRefreshIsBlocked()) refresh();
-    }, 20_000);
-    return () => window.clearInterval(timer);
-  }, [pendingMembers, refresh, refreshing]);
+    if ((!pendingMembers && !recheckSettled) || refreshing) return;
+    const background = () => {
+      if (!outreachRefreshIsBlocked()) run(false);
+    };
+    const timer = window.setInterval(
+      background,
+      pendingMembers ? 20_000 : settledRecheckMilliseconds,
+    );
+    document.addEventListener("visibilitychange", background);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", background);
+    };
+  }, [pendingMembers, recheckSettled, refreshing, run]);
 
   return (
-    <MembersRefreshContext value={{ refresh, refreshing }}>
+    <MembersRefreshContext
+      value={{ refresh, refreshing, announcing: refreshing && announced }}
+    >
       {children}
     </MembersRefreshContext>
   );
@@ -95,7 +123,7 @@ export function MembersRefresher({
   const context = useContext(MembersRefreshContext);
   if (context === null)
     throw new Error("Members refresher requires its card owner");
-  const { refresh, refreshing } = context;
+  const { announcing, refresh, refreshing } = context;
   return (
     <div
       className="flex max-w-full min-w-0 flex-wrap items-center gap-2"
@@ -120,7 +148,7 @@ export function MembersRefresher({
           aria-live="polite"
           aria-atomic="true"
         >
-          {refreshing ? t("updating") : null}
+          {announcing ? t("updating") : null}
         </span>
       ) : null}
     </div>
