@@ -5,7 +5,7 @@ description: "Stages explicit paths, writes template-conformant commits, and dra
 
 # Finishing a change
 
-The user ran this skill, which is permission to commit. It is not permission to push, open or edit a PR, merge, or deploy. `AGENTS.md` says implementation authority does not imply those actions (section "Git, commits, and pull requests"). Push or open the PR only when the user's same instruction says so.
+The user ran this skill, or a task that asks for a pull request reached it through `opening-a-pull-request`, which is permission to commit. It is not permission to push, open or edit a PR, merge, or deploy. `AGENTS.md` says implementation authority does not imply those actions (section "Git, commits, and pull requests"). Push or open the PR only when the user's same instruction says so.
 
 Never use `git add -A`, `git add .`, `--no-verify`, `git reset --hard`, or `git push`. Never rewrite a branch that was already pushed or that someone else shares. Never merge your own PR.
 

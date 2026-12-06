@@ -80,8 +80,8 @@ Treat the implementer's report as a claim. In its worktree:
 ## 7. Open the pull request
 
 1. Commits, message and body follow `finishing-a-change`: `.github/COMMIT_MESSAGE_TEMPLATE.md` and `.github/PULL_REQUEST_TEMPLATE.md`, with the Linear ticket under Tracking, exact validation commands and results, the base and dependencies under Stack, and the Readiness section from step 6.
-2. A ticket on `origin/main`: `git push -u origin <branch>`, then `gh pr create --base main --title <title> --body-file <file>`.
-3. A stacked ticket: if the `gh stack` extension is installed, init it over every branch of the existing stack, then `gh stack submit --auto --open` and set the title and body with `gh pr edit`. Otherwise use `gh pr create --base <predecessor branch>`.
+2. A ticket on `origin/main`: `git push -u origin <branch>`, then `gh pr create --base main --title <title> --body-file <file>`, with `--draft` when step 6 left a Readiness problem.
+3. A stacked ticket: if the `gh stack` extension is installed, init it over every branch of the existing stack, then `gh stack submit --auto --open` and set the title and body with `gh pr edit`. Otherwise use `gh pr create --base <predecessor branch>`. A ticket with a Readiness problem stays a draft: pass `--draft`, or run `gh pr ready <number> --undo` after `gh stack submit`.
 4. Move the ticket to In Review and comment the pull request link on it.
 5. Follow `repairing-ci` for each pull request until `CI` and `Database` succeed for its head, or report the blocker (`opening-a-pull-request`, step 13).
 
