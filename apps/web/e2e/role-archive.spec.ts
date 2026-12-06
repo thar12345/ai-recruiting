@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
@@ -24,7 +26,12 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
   const fixture = await createOutreachFixture(
     "ready",
     syntheticSession.ids.memberId,
-    { approveRoleBrain: true },
+    {
+      approveRoleBrain: true,
+      // No hyphen to break at and wider than the register at 320 px, so its
+      // addresses stay inside the card only by wrapping within a word.
+      sendingDomainName: `rolearchive${randomUUID().replaceAll("-", "")}careers.example`,
+    },
   );
   const before = await readRoleArchiveFootprint(fixture.roleId);
   expect(before.roleStatus).toBe("active");
@@ -159,19 +166,26 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
     // The card hides its overflow, so the page width cannot show an address
-    // cut off at the card's edge.
+    // that runs past its own column or the card's edge.
     expect(
       await register.evaluate((card) => {
         const cardBox = card.getBoundingClientRect();
-        return [...card.querySelectorAll("*")].filter((element) => {
-          const box = element.getBoundingClientRect();
-          return (
-            box.width > 0 &&
-            (box.left < cardBox.left - 1 || box.right > cardBox.right + 1)
+        return [...card.querySelectorAll("*")]
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            return (
+              box.width > 0 &&
+              (element.scrollWidth > element.clientWidth + 1 ||
+                box.left < cardBox.left - 1 ||
+                box.right > cardBox.right + 1)
+            );
+          })
+          .map(
+            (element) =>
+              `${element.tagName.toLowerCase()}: ${element.textContent?.slice(0, 60) ?? ""}`,
           );
-        }).length;
       }),
-    ).toBe(0);
+    ).toEqual([]);
     await testInfo.attach(`archived-role-company-register-${width}`, {
       body: await register.screenshot({ animations: "disabled" }),
       contentType: "image/png",
