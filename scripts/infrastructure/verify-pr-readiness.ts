@@ -83,10 +83,10 @@ const HTML_TAGS = new Set([
   "tr",
   "ul",
 ]);
-// Web source that never renders: tests, API routes, route handlers, server
-// modules and server actions.
-const SERVER_ONLY_WEB_PATH =
-  /^apps\/web\/src\/(?:test|server|app\/api)\/|\/route\.ts$|\.server\.ts$|actions\.ts$/u;
+// Web source that never renders: test helpers, server modules and API routes.
+// Other route handlers stay visible, because `apps/web/src/app/route.ts`
+// renders the public home page.
+const SERVER_ONLY_WEB_PATH = /^apps\/web\/src\/(?:test|server|app\/api)\//u;
 const CODE_SPAN = /`[^`\n]*`/gu;
 
 export type ParsedReadiness = {
@@ -136,7 +136,7 @@ export function parseReadiness(section: string): ParsedReadiness {
 /**
  * Paths whose change can show on screen: any web source except tests and
  * server-only code, the message catalog, static assets, and the public home
- * page that `apps/web/next.config.ts` serves from `landing-page/`. Counting
+ * page that `apps/web/src/app/route.ts` renders from `landing-page/`. Counting
  * too much costs one "Not user-visible:" line; counting too little lets a
  * screen change skip its browser evidence.
  */
