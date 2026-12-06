@@ -1,0 +1,52 @@
+# Readiness section
+
+Source: the Readiness section of `.github/PULL_REQUEST_TEMPLATE.md` and the rules in `scripts/infrastructure/verify-pr-readiness.ts`. The test beside that script keeps the template, this file and the check in step.
+
+## What the check enforces
+
+It reads the body of every pull request. On a draft it prints warnings. On a PR that is ready for review it fails on any of these:
+
+- The `## Readiness` section is missing, or a line is missing, repeated, empty, `TODO`, or still holds a template slot such as `<reason>`.
+- A line other than Out of scope says only `N/A`, `None`, `No` or `Not run` with no reason after a colon.
+- Review does not contain `No material finding`.
+- Docs does not start with `No documentation change:`, `Documentation change needed:` or `Not classified:` followed by a reason.
+- Docs says a change is needed but the diff changes nothing under `docs/architecture/`.
+- The diff changes user-visible web files (`.tsx` or `.css` under `apps/web/src/` outside tests, `apps/web/messages/` or `apps/web/public/`) and Browser evidence names neither `phone` and `desktop` nor starts with `Not user-visible:`, or Visual evidence is `N/A`.
+
+It cannot judge whether a line is true. That is the reviewer's and the owner's job, so write only what happened.
+
+## Lines and accepted forms
+
+| Line             | Write                                                                                                     | When it does not apply                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Planning         | The plan's link (ticket comment, PR body section) or where the brief holds it                             | `Not needed:` and which step 1 test it fails  |
+| Skills           | The layer and process skills followed, by name                                                            | Never empty: at least `validating-a-change`   |
+| Review           | Rounds run, findings fixed and where, and the final pass `No material finding`, plus any nits left        | Never. No clean pass means a draft            |
+| Tests added      | Test files or cases, and the behaviour each proves                                                        | `None:` and why, for example docs only        |
+| Browser evidence | States checked, at phone and desktop widths                                                               | `Not user-visible:` or `N/A:` and why         |
+| Docs             | The `maintaining-architecture-docs` verdict line                                                          | `Not classified:` tests, copy or styling      |
+| Lesson           | The test, check, hook, skill step or line that `capturing-a-lesson` added, or the proposal awaiting a yes | `None:` and why, for example not a regression |
+| Out of scope     | Each change beyond the task and why it rides here                                                         | `None`                                        |
+
+## Example
+
+Synthetic content for a user-visible bug fix.
+
+```markdown
+## Readiness
+
+- Planning: Not needed: one bounded fix, no migration, provider or shared state.
+- Skills: `adding-a-web-action-or-page`, `writing-ui-copy-and-tokens`, `writing-browser-tests`, `validating-a-change`
+- Review: 2 rounds. Round 1 raised 1 should-fix (no empty-state test), fixed in the second commit. Final pass: No material finding.
+- Tests added: `apps/web/src/features/roles/components/roles-screen.test.tsx` gains the empty and error states; `apps/web/e2e/roles-dashboard.spec.ts` gains the phone-width check.
+- Browser evidence: Empty, filled and error states at phone (390 by 844) and desktop (1280 by 800); console clean.
+- Docs: No documentation change: a bug fix in one screen.
+- Lesson: None: not a regression.
+- Out of scope: None
+```
+
+## When the check fails
+
+- Do the missing work, then update the line. Never reword a line to satisfy the pattern.
+- A review that cannot run in this host, or a browser lane with no Docker, leaves the PR a draft. Say which and why in the body and the report.
+- After editing an open PR's body, the workflow reruns on its own. Read the result with `gh pr checks <number>`.
