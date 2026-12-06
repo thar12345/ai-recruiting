@@ -250,7 +250,7 @@ test("a user-visible change whose evidence says the browser check did not happen
     );
 });
 
-test("every web source but tests is user-visible, as are copy, assets and the home page", () => {
+test("everything in the web app but tests and Markdown is user-visible, as is the home page", () => {
   const cases: [string, boolean][] = [
     [component, true],
     ["apps/web/src/app/globals.css", true],
@@ -261,6 +261,11 @@ test("every web source but tests is user-visible, as are copy, assets and the ho
     ["landing-page/index.html", true],
     ["landing-page/assets/amber.webp", true],
     ["landing-page/README.md", false],
+    ["apps/web/package.json", true],
+    ["apps/web/next.config.ts", true],
+    ["apps/web/postcss.config.mjs", true],
+    ["apps/web/e2e/roles-dashboard.spec.ts", false],
+    ["apps/web/AGENTS.md", false],
     ["apps/web/src/features/example/example-card.test.tsx", false],
     ["apps/web/src/test/render.tsx", false],
     ["apps/web/src/features/example/actions.ts", true],

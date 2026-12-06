@@ -130,23 +130,20 @@ export function parseReadiness(section: string): ParsedReadiness {
 }
 
 /**
- * Paths whose change can show on screen: any web source except tests, the
- * message catalog, static assets, and the public home page that
- * `apps/web/src/app/route.ts` renders from `landing-page/`. API routes, server
- * modules and the proxy all shape what a screen shows, so no server-only list
- * is kept: counting too much costs one "Not user-visible:" line, while counting
+ * Paths whose change can show on screen: anything in the web app except its
+ * tests and Markdown, and the public home page that `apps/web/src/app/route.ts`
+ * renders from `landing-page/`. Dependencies, build config, API routes, server
+ * modules and the proxy all shape what a screen shows, so no exclusion list is
+ * kept: counting too much costs one "Not user-visible:" line, while counting
  * too little lets a screen change skip its browser evidence.
  */
 export function isUserVisible(path: string): boolean {
   if (/\.test\.tsx?$/u.test(path) || path.endsWith(".md")) return false;
-  if (
-    path.startsWith("apps/web/messages/") ||
-    path.startsWith("apps/web/public/") ||
-    path.startsWith("landing-page/")
-  )
-    return true;
+  if (path.startsWith("landing-page/")) return true;
   return (
-    path.startsWith("apps/web/src/") && !path.startsWith("apps/web/src/test/")
+    path.startsWith("apps/web/") &&
+    !path.startsWith("apps/web/e2e/") &&
+    !path.startsWith("apps/web/src/test/")
   );
 }
 
