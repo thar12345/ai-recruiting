@@ -14,8 +14,9 @@
 
 <!--
 Evidence from .agents/skills/opening-a-pull-request/SKILL.md. The PR readiness workflow checks every
-line once the PR is ready for review, so keep it a draft until each one holds. Where a line does not
-apply, write "N/A:" or "None:" and the reason. Run `pnpm pr:readiness -- --body-file <file>` first.
+line once the PR is ready for review, so keep it a draft until each one holds. Where Planning, Tests
+added or Lesson does not apply, write "None:" or "Not needed:" and the reason; Review and Docs have
+fixed forms. Run `pnpm pr:readiness -- --body-file <file>` first.
 - Planning: the plan's link, or "Not needed:" and why.
 - Skills: the layer and process skills followed.
 - Review: the forked reviewing-a-diff rounds, ending "Final pass: No material finding".

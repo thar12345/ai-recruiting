@@ -11,7 +11,7 @@ It reads the body of every pull request. On a draft it prints warnings. On a PR 
 - Review does not contain `Final pass: No material finding`, or opens with a not-done form (listed below).
 - Docs does not start with `No documentation change:`, `Documentation change needed:` or `Not classified:` followed by a reason.
 - Docs says a change is needed but the diff changes nothing under `docs/architecture/`.
-- The diff changes user-visible web files (any file under `apps/web/src/` except tests, `apps/web/src/server/`, `apps/web/src/app/api/`, `apps/web/src/instrumentation.ts`, `apps/web/src/observability.ts` and `apps/web/src/sentry.server.config.ts`; `apps/web/messages/`; `apps/web/public/`; or `landing-page/` apart from Markdown), and Browser evidence does not start with `Not user-visible:` and a reason, yet opens with a not-done form or does not name both `phone` and `desktop`. Visual evidence that is empty or opens with a not-done form fails too.
+- The diff changes user-visible web files (any file under `apps/web/src/` except tests, because API routes, server modules and the proxy shape what screens show; `apps/web/messages/`; `apps/web/public/`; or `landing-page/` apart from Markdown), and Browser evidence does not start with `Not user-visible:` and a reason, yet opens with a not-done form or does not name both `phone` and `desktop`. Visual evidence that is empty or opens with a not-done form fails too.
 
 The not-done forms, judged on the first line after one leading list bullet: `N/A` as a word, whatever follows it; `None` or `Nothing` followed by punctuation or nothing; `Not run`, `Not checked`, `Not captured`, `Not tested`, `Not done`, `Not yet`, `Not available`, `Not applicable`; `Pending`, `Skipped`, `TODO` or `TBD` followed by a colon, a period or nothing, so a state named Pending is evidence. A line that opens with a plain `No`, such as `No console errors`, is not one.
 
@@ -19,16 +19,16 @@ It cannot judge whether a line is true. That is the reviewer's and the owner's j
 
 ## Lines and accepted forms
 
-| Line             | Write                                                                                                     | When it does not apply                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Planning         | The plan's link (ticket comment, PR body section) or where the brief holds it                             | `Not needed:` and which step 1 test it fails  |
-| Skills           | The layer and process skills followed, by name                                                            | Never empty: at least `validating-a-change`   |
-| Review           | Rounds run, findings fixed and where, then `Final pass: No material finding`, plus any nits left          | Never. No clean pass means a draft            |
-| Tests added      | Test files or cases, and the behaviour each proves                                                        | `None:` and why, for example docs only        |
-| Browser evidence | States checked, at phone and desktop widths                                                               | `Not user-visible:` or `N/A:` and why         |
-| Docs             | The `maintaining-architecture-docs` verdict line                                                          | `Not classified:` tests, copy or styling      |
-| Lesson           | The test, check, hook, skill step or line that `capturing-a-lesson` added, or the proposal awaiting a yes | `None:` and why, for example not a regression |
-| Out of scope     | Each change beyond the task and why it rides here                                                         | `None`                                        |
+| Line             | Write                                                                                                     | When it does not apply                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Planning         | The plan's link (ticket comment, PR body section) or where the brief holds it                             | `Not needed:` and which step 1 test it fails                          |
+| Skills           | The layer and process skills followed, by name                                                            | Never empty: at least `validating-a-change`                           |
+| Review           | Rounds run, findings fixed and where, then `Final pass: No material finding`, plus any nits left          | Never. No clean pass means a draft                                    |
+| Tests added      | Test files or cases, and the behaviour each proves                                                        | `None:` and why, for example docs only                                |
+| Browser evidence | States checked, at phone and desktop widths                                                               | `Not user-visible:` and why; `N/A:` only with no web file in the diff |
+| Docs             | The `maintaining-architecture-docs` verdict line                                                          | `Not classified:` tests, copy or styling                              |
+| Lesson           | The test, check, hook, skill step or line that `capturing-a-lesson` added, or the proposal awaiting a yes | `None:` and why, for example not a regression                         |
+| Out of scope     | Each change beyond the task and why it rides here                                                         | `None`                                                                |
 
 ## Example
 

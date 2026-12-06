@@ -83,12 +83,6 @@ const HTML_TAGS = new Set([
   "tr",
   "ul",
 ]);
-// Web source that never renders: test helpers, server modules, API routes and
-// the server-side observability setup. Other route handlers and `proxy.ts`
-// stay visible, because `apps/web/src/app/route.ts` renders the public home
-// page and the proxy decides which page a visitor gets.
-const SERVER_ONLY_WEB_PATH =
-  /^apps\/web\/src\/(?:(?:test|server|app\/api)\/|(?:instrumentation|observability|sentry\.server\.config)\.ts$)/u;
 const CODE_SPAN = /`[^`\n]*`/gu;
 
 export type ParsedReadiness = {
@@ -136,11 +130,12 @@ export function parseReadiness(section: string): ParsedReadiness {
 }
 
 /**
- * Paths whose change can show on screen: any web source except tests and
- * server-only code, the message catalog, static assets, and the public home
- * page that `apps/web/src/app/route.ts` renders from `landing-page/`. Counting
- * too much costs one "Not user-visible:" line; counting too little lets a
- * screen change skip its browser evidence.
+ * Paths whose change can show on screen: any web source except tests, the
+ * message catalog, static assets, and the public home page that
+ * `apps/web/src/app/route.ts` renders from `landing-page/`. API routes, server
+ * modules and the proxy all shape what a screen shows, so no server-only list
+ * is kept: counting too much costs one "Not user-visible:" line, while counting
+ * too little lets a screen change skip its browser evidence.
  */
 export function isUserVisible(path: string): boolean {
   if (/\.test\.tsx?$/u.test(path) || path.endsWith(".md")) return false;
@@ -150,7 +145,9 @@ export function isUserVisible(path: string): boolean {
     path.startsWith("landing-page/")
   )
     return true;
-  return path.startsWith("apps/web/src/") && !SERVER_ONLY_WEB_PATH.test(path);
+  return (
+    path.startsWith("apps/web/src/") && !path.startsWith("apps/web/src/test/")
+  );
 }
 
 function unfilledProblem(field: string, value: string): string | null {

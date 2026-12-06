@@ -250,7 +250,7 @@ test("a user-visible change whose evidence says the browser check did not happen
     );
 });
 
-test("every web source but tests and server-only code is user-visible, as are copy, assets and the home page", () => {
+test("every web source but tests is user-visible, as are copy, assets and the home page", () => {
   const cases: [string, boolean][] = [
     [component, true],
     ["apps/web/src/app/globals.css", true],
@@ -277,12 +277,12 @@ test("every web source but tests and server-only code is user-visible, as are co
     ["apps/web/src/lib/utils.ts", true],
     [
       "apps/web/src/app/api/chat/conversations/[conversationId]/jobs/route.ts",
-      false,
+      true,
     ],
     ["apps/web/src/app/(workspace)/roles/route.ts", true],
     ["apps/web/src/app/route.ts", true],
     ["apps/web/src/app/landing-assets/[...asset]/route.ts", true],
-    ["apps/web/src/server/agent-chat-model.ts", false],
+    ["apps/web/src/server/agent-chat-model.ts", true],
     ["apps/web/src/features/calcom/calcom-callback.server.ts", true],
     [
       "apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cap-actions.ts",
@@ -290,9 +290,9 @@ test("every web source but tests and server-only code is user-visible, as are co
     ],
     ["apps/web/src/proxy.ts", true],
     ["apps/web/src/instrumentation-client.ts", true],
-    ["apps/web/src/instrumentation.ts", false],
-    ["apps/web/src/observability.ts", false],
-    ["apps/web/src/sentry.server.config.ts", false],
+    ["apps/web/src/instrumentation.ts", true],
+    ["apps/web/src/observability.ts", true],
+    ["apps/web/src/sentry.server.config.ts", true],
     ["apps/web/src/features/example/components/card.test.ts", false],
     ["apps/workflows/src/inngest/a.ts", false],
     ["docs/architecture/web-application.md", false],
