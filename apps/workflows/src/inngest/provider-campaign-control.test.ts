@@ -14,7 +14,9 @@ vi.mock("../observability", () => ({
   },
 }));
 
+import * as application from "@provena/application";
 import { testUuid } from "@provena/testkit";
+import { workflowsLogger } from "../observability";
 import {
   createProviderCampaignControl,
   createRenewSendingDays,
@@ -321,6 +323,111 @@ describe("provider campaign controls", () => {
       transitionKind: "resume_sends",
     });
   });
+
+  it.each([
+    ["release_authority_timeout", "release_authority_timeout"],
+    ["release_authority_unavailable", "provider_unavailable"],
+  ] as const)(
+    "retries an interactive Resume refused as %s and records %s at exhaustion",
+    async (reason, failureCode) => {
+      const providerCampaignId = testUuid(0x5a01);
+      const ensure = vi
+        .spyOn(application, "ensureProviderCampaignDayAuthorization")
+        .mockResolvedValue({
+          outcome: "control_result",
+          intent: {
+            requestId: testUuid(0x5a02),
+            providerCampaignId,
+            campaignId: testUuid(0x5a03),
+            roleId,
+            companyId,
+            sendingInboxId: testUuid(0x5a04),
+            providerConnectionId: testUuid(0x5a05),
+            controlOrdinal: 1,
+            desiredGeneration: 1,
+            operation: "activate",
+            requestHash: "a".repeat(64),
+            subject: {
+              kind: "provider_campaign_transition",
+              id: transitionId,
+              transitionKind: "resume",
+            },
+          },
+          result: { outcome: "blocked", reason },
+        });
+      try {
+        vi.mocked(workflowsLogger.info).mockClear();
+        const store = {
+          loadSendingDayCommand: vi.fn(async () => ({
+            outcome: "ready" as const,
+            providerCampaignId,
+            transitionId,
+            transitionKind: "resume" as const,
+          })),
+          failSendingDayCommand: vi.fn(async () => "failed" as const),
+        };
+        const provider = {
+          pauseCampaign: vi.fn(),
+          updateCampaignSequence: vi.fn(),
+          configureCampaignDay: vi.fn(),
+          activateCampaign: vi.fn(),
+          readCampaign: vi.fn(),
+        };
+        const fn = createProviderCampaignControl(
+          new Inngest({
+            id: "sending-interactive-admission-test",
+            isDev: true,
+          }),
+          createProviderCampaignControlRunner({
+            store: store as unknown as Parameters<
+              typeof createProviderCampaignControlRunner
+            >[0]["store"],
+            provider,
+            sanitizer: { sanitizeBody: () => ({ ok: false, refusals: [] }) },
+            now: () => now,
+          }),
+        );
+
+        await expect(
+          runInteractiveAttempt(
+            fn,
+            providerCampaignControlRetries - 1,
+            new Map(),
+          ),
+        ).rejects.toMatchObject({ name: "RetryAfterError" });
+        expect(store.failSendingDayCommand).not.toHaveBeenCalled();
+
+        await expect(
+          runInteractiveAttempt(fn, providerCampaignControlRetries, new Map()),
+        ).resolves.toEqual({
+          command: "resume",
+          controlsVisited: 1,
+          failureCode,
+          outcome: "failed",
+        });
+        expect(store.failSendingDayCommand).toHaveBeenCalledExactlyOnceWith(
+          transitionId,
+          failureCode,
+        );
+        expect(workflowsLogger.info).toHaveBeenCalledWith(
+          expect.objectContaining({ reason_code: reason }),
+          "sending_day_control_blocked",
+        );
+        expect(workflowsLogger.info).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            failure_code: failureCode,
+            outcome: "failed",
+          }),
+          "provider_campaign_control_completed",
+        );
+        expect(ensure).toHaveBeenCalledTimes(2);
+        for (const method of Object.values(provider))
+          expect(method).not.toHaveBeenCalled();
+      } finally {
+        ensure.mockRestore();
+      }
+    },
+  );
 
   it("keeps the event correlation stable across interactive evaluations", async () => {
     const target = runner("resume");
