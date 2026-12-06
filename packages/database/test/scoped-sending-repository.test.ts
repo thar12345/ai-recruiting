@@ -281,9 +281,9 @@ describe("scoped Sending protected repository", () => {
         },
       },
     });
-    await expect(repository.admitScopedSendingControl(admission)).resolves.toEqual(
-      { outcome: "unavailable", cause: "database_timeout" },
-    );
+    await expect(
+      repository.admitScopedSendingControl(admission),
+    ).resolves.toEqual({ outcome: "unavailable", cause: "database_timeout" });
     const outage = new Error("synthetic outage");
     execute.mockRejectedValueOnce(outage);
     await expect(repository.admitScopedSendingControl(admission)).rejects.toBe(
