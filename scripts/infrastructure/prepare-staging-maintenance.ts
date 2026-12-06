@@ -545,7 +545,8 @@ export async function prepareStagingMaintenance(
             profile !== "client_mailbox_staging" &&
             // Staging serves LinkedIn with sending closed; production serves
             // it with sending open, like the client-mailbox source.
-            (profile !== "linkedin" || env.APP_ENV === "production"))
+            ((profile !== "linkedin" && profile !== "runtime_20261129") ||
+              env.APP_ENV === "production"))
         )
           throw failure();
       }

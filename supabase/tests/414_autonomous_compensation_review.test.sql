@@ -13,7 +13,7 @@ set local role provena_web;
 select is((select outcome from private.load_autonomous_sourcing_review_queue_v5(pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),true)),'actor_forbidden','revealing above-budget candidates still requires an active actor pair');
 reset role;
 set local role provena_migrator;
-select ok(exists(select 1 from app.schema_revisions where revision='20261201094234' and minimum_runtime_revision='20261201093624'),'the additive queue migration records its revision');
+select ok(exists(select 1 from app.schema_revisions where revision='20261205094234' and minimum_runtime_revision='20261205093624'),'the additive queue migration records its revision');
 reset role;
 select * from finish();
 rollback;

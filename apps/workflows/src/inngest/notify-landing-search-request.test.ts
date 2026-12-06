@@ -68,6 +68,30 @@ function rig(channelId: string | null = "C0SYNTHETIC") {
 }
 
 describe("landing search Slack delivery", () => {
+  it.each([
+    [{ email: "signup@example.test" }, "Email: signup@example.test"],
+    [
+      { name: "Alex Example", email: "signup@example.test" },
+      "Name: Alex Example\nEmail: signup@example.test",
+    ],
+    [
+      { email: "signup@example.test", website: "https://example.test" },
+      "Email: signup@example.test\nCompany website: https://example.test",
+    ],
+  ])(
+    "formats only the details supplied for a waitlist signup",
+    async (request, fields) => {
+      const { store, slack, run } = rig();
+      store.claimLandingSearchRequest.mockResolvedValue({ requestId, request });
+      expect((await run()).result).toEqual({ outcome: "posted" });
+      expect(slack.postMessage).toHaveBeenCalledExactlyOnceWith({
+        channelId: "C0SYNTHETIC",
+        plainText: true,
+        text: `New Provena waitlist signup\n${fields}\nRequest ID: ${requestId}`,
+      });
+    },
+  );
+
   it("posts only inside the claimed step and returns an outcome without contact data", async () => {
     const { store, slack, run } = rig();
     expect((await run()).result).toEqual({ outcome: "posted" });

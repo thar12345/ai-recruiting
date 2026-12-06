@@ -344,27 +344,6 @@ async function checkAcross(
   });
 }
 
-async function captureAcross(
-  page: Page,
-  testInfo: Parameters<typeof expectNoAccessibilityViolations>[0]["testInfo"],
-  width: number,
-  scheme: "light" | "dark",
-): Promise<void> {
-  const main = await openAcross(page);
-
-  await expectFitsViewport(page);
-  await attachScreenshot(
-    region(main, cost.heading),
-    testInfo,
-    `outcome-cost-across-${width}-${scheme}`,
-  );
-  await attachScreenshot(
-    region(main, outcomes.heading),
-    testInfo,
-    `outcome-rates-across-${width}-${scheme}`,
-  );
-}
-
 test.describe("on a phone and a desktop", () => {
   for (const width of [320, 390, 1280] as const) {
     test(`a Role's cost and outcome sections fit ${width} px and pass axe in every state`, async ({
@@ -409,21 +388,33 @@ test.describe("on a phone and a desktop", () => {
   });
 });
 
-// Historical Roles remain in the cross-Role tables. Full-page axe and encoding
-// screenshots of those tall tables each run in their own browser story.
-test.describe("visual evidence of cost and outcomes across Roles", () => {
+// Capture after the scans so the fixtures' retained metric history does not
+// expand the cross-Role tables that still need accessibility checks.
+test.describe("cross-Role cost and outcome evidence", () => {
   for (const scheme of ["light", "dark"] as const) {
     test.describe(`in ${scheme} mode`, () => {
       test.use({ colorScheme: scheme });
 
       for (const width of [320, 390, 1280] as const) {
-        test(`captures the cost and outcome sections across Roles at ${width} px`, async ({
+        test(`captures both sections across Roles at ${width} px`, async ({
           fixture,
           page,
         }, testInfo) => {
           void fixture;
           await page.setViewportSize({ height: 900, width });
-          await captureAcross(page, testInfo, width, scheme);
+          const main = await openAcross(page);
+
+          await expectFitsViewport(page);
+          await attachScreenshot(
+            region(main, cost.heading),
+            testInfo,
+            `outcome-cost-across-${width}-${scheme}`,
+          );
+          await attachScreenshot(
+            region(main, outcomes.heading),
+            testInfo,
+            `outcome-rates-across-${width}-${scheme}`,
+          );
         });
       }
     });

@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   verifySourcingProductionMaintenance,
+  verifyRuntimeProductionMaintenance,
   verifyLinkedInProductionMaintenance,
   verifyOutreachProductionMaintenance,
 } from "./verify-sourcing-production-maintenance.js";
@@ -104,8 +105,8 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   );
   assert.match(workflow, /SOURCING_MAINTENANCE_BACKUP_RUN_ID/u);
   assert.match(workflow, /SOURCING_MAINTENANCE_RESTORE_EVIDENCE/u);
-  assert.match(workflow, /--verify-linkedin-production-bridge/u);
-  assert.match(workflow, /--apply-linkedin-production-bridge/u);
+  assert.match(workflow, /--verify-\$\{REVIEWED_BRIDGE_MODE\}-bridge/u);
+  assert.match(workflow, /--apply-\$\{REVIEWED_BRIDGE_MODE\}-bridge/u);
   assert.doesNotMatch(workflow, /--(verify|apply)-outreach-contract-bridge/u);
   assert.match(
     workflow,
@@ -114,7 +115,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   // Both gates are checked again immediately before the schema apply.
   assert.match(
     workflow,
-    /name: Provision hosted database[\s\S]*?if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+test "\$\{HEYREACH_DELIVERY_ENABLED\}" != "1"\n\s+test "\$\{CONTACT_ENRICHMENT_ENABLED\}" != "1"\n[\s\S]*?--apply-linkedin-production-bridge/u,
+    /name: Provision hosted database[\s\S]*?if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+test "\$\{HEYREACH_DELIVERY_ENABLED\}" != "1"\n\s+test "\$\{CONTACT_ENRICHMENT_ENABLED\}" != "1"\n[\s\S]*?--apply-\$\{REVIEWED_BRIDGE_MODE\}-bridge/u,
   );
   assert.match(workflow, /fromdateiso8601/u);
   for (const name of [
@@ -248,6 +249,43 @@ test("LinkedIn production maintenance refuses a head past its reviewed target", 
         },
       ),
       /linkedin_production_maintenance_preflight_failed/u,
+    );
+  }
+});
+
+test("the runtime production bridge refuses the newer release even with its project, immutable source and closed gates", async () => {
+  const candidate = {
+    ...environment,
+    APP_VERSION: "a".repeat(40),
+    GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
+  };
+  await assert.rejects(
+    verifyRuntimeProductionMaintenance(candidate, async () => {
+      assert.fail("an unreviewed release must refuse before platform access");
+    }),
+    /runtime_production_maintenance_preflight_failed/u,
+  );
+  for (const patch of [
+    { APP_ENV: "staging" },
+    { APP_VERSION: "b".repeat(40) },
+    { GITHUB_REF: "refs/heads/main" },
+    { SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp" },
+    { INNGEST_ENVIRONMENT: "staging" },
+    ...[
+      "SENDING_RELEASE_ENABLED",
+      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
+      "SND06_INACTIVE_CAMPAIGN_ENABLED",
+      "TRIAGE_REPLY_SEND_ENABLED",
+      "SLACK_CLIENT_APPROVAL_ENABLED",
+    ].map((name) => ({ [name]: "1" })),
+  ]) {
+    await assert.rejects(
+      verifyRuntimeProductionMaintenance(
+        { ...candidate, ...patch },
+        async () => {
+          assert.fail("refuse before platform access");
+        },
+      ),
     );
   }
 });

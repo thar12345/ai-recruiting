@@ -99,7 +99,7 @@ from public, anon, authenticated, service_role, authenticator, supabase_auth_adm
 grant execute on function private.load_autonomous_sourcing_review_queue_v5(uuid,uuid,uuid,boolean) to provena_web;
 
 insert into app.schema_revisions(revision, minimum_runtime_revision, release_sha)
-values ('20261201094234','20261201093624',null);
+values ('20261205094234','20261205093624',null);
 reset search_path;
 reset role;
 commit;

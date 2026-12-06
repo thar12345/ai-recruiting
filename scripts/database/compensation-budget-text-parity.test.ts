@@ -18,7 +18,7 @@ const vectors = JSON.parse(
   read("../../packages/application/test/compensation-budget-text.vectors.json"),
 ) as Vector[];
 const pgtap = read(
-  "../../supabase/tests/412_sourcing_compensation_budgets.test.sql",
+  "../../supabase/tests/413_sourcing_compensation_budgets.test.sql",
 );
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
@@ -34,7 +34,7 @@ test("the SQL budget reader asserts every shared budget text vector", () => {
       pgtap.includes(
         `select is(private.sourcing_compensation_budget_from_text(${literal(text)}),${expected},`,
       ),
-      `412_sourcing_compensation_budgets.test.sql lacks the vector ${text}`,
+      `413_sourcing_compensation_budgets.test.sql lacks the vector ${text}`,
     );
   }
 });

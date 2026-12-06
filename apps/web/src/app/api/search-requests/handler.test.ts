@@ -57,6 +57,55 @@ function rig(appEnv: "local" | "test" = "test") {
 }
 
 describe("public search intake", () => {
+  it.each([
+    [{ email: "ALEX@example.test" }, { email: "alex@example.test" }],
+    [
+      { name: "  Alex Example  ", email: "ALEX@example.test" },
+      { name: "Alex Example", email: "alex@example.test" },
+    ],
+    [
+      { email: "alex@example.test", website: "" },
+      { email: "alex@example.test" },
+    ],
+    [
+      { email: "alex@example.test", website: "https://example.test" },
+      { email: "alex@example.test", website: "https://example.test" },
+    ],
+  ])(
+    "accepts a waitlist signup with an optional website",
+    async (request, stored) => {
+      const { enqueue, handle } = rig();
+      expect(
+        (await handle(post(JSON.stringify({ requestId, request })))).status,
+      ).toBe(201);
+      expect(enqueue).toHaveBeenCalledWith(
+        requestId,
+        expect.any(String),
+        stored,
+      );
+    },
+  );
+
+  it.each([
+    { email: "invalid" },
+    { email: "alex@example.test", name: " " },
+    { email: "alex@example.test", name: "x".repeat(101) },
+    { email: "alex@example.test", website: "javascript:alert(1)" },
+    { email: "alex@example.test", website: "https:example.test" },
+    { email: "alex@example.test", website: "https://@example.test" },
+    { email: "alex@example.test", website: "https://user:pass@example.test" },
+    { email: "alex@example.test", role: "Engineer" },
+  ])(
+    "rejects invalid or partial waitlist submissions before enqueueing",
+    async (request) => {
+      const { enqueue, handle } = rig();
+      expect(
+        (await handle(post(JSON.stringify({ requestId, request })))).status,
+      ).toBe(400);
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
+
   it("stores validated data and wakes only after acceptance", async () => {
     const { enqueue, wake, handle } = rig();
     const response = await handle(

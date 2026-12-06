@@ -752,3 +752,79 @@ test("chat sourcing on Exa source pins the main ledger and the shared serving wi
     false,
   );
 });
+
+test("the runtime maintenance source pins both runtime windows and rejects a substituted environment", () => {
+  const profile = "runtime_20261129";
+  assert.equal(
+    stagingMaintenanceSourceFromLedger("20261129093717", "20261127081500"),
+    profile,
+  );
+  assert.deepEqual(stagingMaintenanceSources[profile], {
+    head: "20261129093717",
+    floor: "20261127081500",
+    webMinimum: "20261129093717",
+    workerMinimum: "20261129093717",
+  });
+  const sha = "a".repeat(40);
+  for (const worker of [false, true]) {
+    assert.equal(
+      maintenanceRuntimeWindowMatches(
+        profile,
+        "staging",
+        worker,
+        "20261129093717",
+        "20261129093717",
+      ),
+      true,
+    );
+    assert.equal(
+      maintenanceRuntimeWindowMatches(
+        profile,
+        "production",
+        worker,
+        "20261127080900",
+        "20261129093717",
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      "refs/heads/main",
+      profile,
+      "awlmdhtbmdygijyshhyp",
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      profile,
+      "rnhlaavrhzcjalzhsomi",
+      sha,
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      `refs/heads/release-candidate/${sha}`,
+      profile,
+      "awlmdhtbmdygijyshhyp",
+      sha,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      "refs/heads/main",
+      profile,
+      "rnhlaavrhzcjalzhsomi",
+      sha,
+    ),
+    false,
+  );
+});

@@ -242,7 +242,8 @@ function fixture(
             profile !== "sending" &&
             profile !== "submissions" &&
             profile !== "client_mailbox_staging" &&
-            (profile !== "linkedin" || production);
+            ((profile !== "linkedin" && profile !== "runtime_20261129") ||
+              production);
           data = {
             status: "ready",
             schemaRevision: sourceHead,
@@ -264,7 +265,8 @@ function fixture(
                         profile === "chat_sourcing_exa" ||
                         profile === "client_mailbox_staging" ||
                         profile === "client_mailbox_production" ||
-                        profile === "linkedin"
+                        profile === "linkedin" ||
+                        profile === "runtime_20261129"
                       ? stagingMaintenanceSources[profile][
                           runtime === "worker" ? "workerMinimum" : "webMinimum"
                         ]
@@ -318,6 +320,8 @@ test("prepares each client-mailbox and LinkedIn source with its recorded sending
     [true, "client_mailbox_production"],
     [false, "linkedin"],
     [true, "linkedin"],
+    [false, "runtime_20261129"],
+    [true, "runtime_20261129"],
   ] as const) {
     const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
     const surface = {

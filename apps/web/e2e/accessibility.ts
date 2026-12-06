@@ -1,14 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
-const wcagTags = [
-  "wcag2a",
-  "wcag2aa",
-  "wcag21a",
-  "wcag21aa",
-  "wcag22aa",
-  "best-practice",
-];
+export const accessibilityRuleGroups = {
+  foundational: ["wcag2a", "wcag2aa"],
+  additional: ["wcag21a", "wcag21aa", "wcag22aa", "best-practice"],
+};
+
+const wcagTags = Object.values(accessibilityRuleGroups).flat();
 
 const animationSettleTimeoutMs = 1_000;
 const headQuietMs = 150;
@@ -19,6 +17,7 @@ type AccessibilityOptions = {
   attachmentName: string;
   include?: string;
   page: Page;
+  ruleGroup?: keyof typeof accessibilityRuleGroups;
   testInfo: TestInfo;
 };
 
@@ -27,6 +26,7 @@ export async function expectNoAccessibilityViolations({
   attachmentName,
   include,
   page,
+  ruleGroup,
   testInfo,
 }: AccessibilityOptions) {
   // A scan right after a load can run before the page's heading is in the
@@ -82,11 +82,13 @@ export async function expectNoAccessibilityViolations({
     ]);
   }, animationSettleTimeoutMs);
 
-  // All selected rules still run; retain every failing or manual-review node
-  // without serializing the large passing-node report on specimen pages.
+  // Passing-node selectors are expensive on long pages; every violation keeps
+  // its complete node details while all selected rules still run.
   const builder = new AxeBuilder({ page })
-    .options({ resultTypes: ["violations", "incomplete"] })
-    .withTags(wcagTags);
+    .options({ resultTypes: ["violations"] })
+    .withTags(
+      ruleGroup === undefined ? wcagTags : accessibilityRuleGroups[ruleGroup],
+    );
 
   if (allowPageWithoutHeading) {
     builder.disableRules(["page-has-heading-one"]);

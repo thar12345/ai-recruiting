@@ -175,7 +175,7 @@ begin
   end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261201095732','20261201093624',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261205095732','20261205093624',null);
 reset search_path;
 reset role;
 commit;

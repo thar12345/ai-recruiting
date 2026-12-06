@@ -22,7 +22,7 @@ select ok(
   'compensation inference preserves unknown components and excludes the role budget'
 );
 select ok(
-  exists (select 1 from app.schema_revisions where revision = '20261201093624' and release_sha is null),
+  exists (select 1 from app.schema_revisions where revision = '20261205093624' and release_sha is null),
   'compensation prompt revision is recorded'
 );
 

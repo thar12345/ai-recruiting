@@ -460,7 +460,7 @@ $candidate_compensation_prompt_v1$;
 
 -- The active estimator emits a new event that an older dispatcher cannot consume.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261201093624', '20261201093624', null);
+values ('20261205093624', '20261205093624', null);
 reset search_path;
 reset role;
 commit;

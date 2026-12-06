@@ -399,7 +399,7 @@ begin
   if pg_catalog.to_regclass('app.candidate_compensation_estimates') is null or pg_catalog.to_regprocedure('private.find_person_suppression(uuid,uuid)') is null or pg_catalog.to_regprocedure('private.record_ai_run_cost(uuid,boolean,bigint,text)') is null then raise exception 'Candidate compensation storage prerequisites are missing.'; end if;
 end
 $check$;
-insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261201093105','20261130133859',null);
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha) values('20261205093105','20261130133859',null);
 reset search_path;
 reset role;
 commit;
