@@ -102,9 +102,12 @@ function normalizeBody(body: string): string {
   return body.replace(/\r\n?/gu, "\n").replace(/<!--[\s\S]*?-->/gu, "");
 }
 
-/** Matches the evidence as written, ignoring inline code and bold markers. */
+/**
+ * Matches the evidence as written, ignoring code, bold and italic markers. An
+ * underscore inside a word, as in a file or column name, is kept.
+ */
 function plain(value: string): string {
-  return value.replaceAll("`", "").replaceAll("**", "");
+  return value.replace(/[`*]/gu, "").replace(/(?<!\w)_+|_+(?!\w)/gu, "");
 }
 
 export function sectionText(body: string, heading: string): string | null {
@@ -169,9 +172,10 @@ export function isUserVisible(path: string): boolean {
 }
 
 function unfilledProblem(field: string, value: string): string | null {
-  const prose = value.replace(CODE_SPAN, "").trim();
-  if (value.trim() === "" || PLACEHOLDER.test(prose))
+  const text = plain(value).trim();
+  if (text === "" || PLACEHOLDER.test(text))
     return `"${field}" is not filled in.`;
+  const prose = value.replace(CODE_SPAN, "");
   const slot = [...prose.matchAll(TEMPLATE_SLOT)].find(
     (match) => !HTML_TAGS.has(match[1] ?? ""),
   );

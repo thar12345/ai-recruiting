@@ -520,6 +520,8 @@ test("N/A in any spelling, judged on the first line, still means not done", () =
     "None (no upload access)",
     "**N/A**",
     "`N/A`",
+    "*N/A*",
+    "_N/A_",
   ])
     assert.match(
       readinessProblems(
@@ -785,4 +787,37 @@ test("a Readiness heading inside a fenced example is not the section", () => {
     body().slice(body().indexOf("## Readiness")),
   ].join("\n");
   assert.deepEqual(readinessProblems(fenced, []), []);
+});
+
+test("emphasis and code spans do not hide N/A or a placeholder", () => {
+  assert.match(
+    readinessProblems(
+      body(
+        {
+          "Browser evidence":
+            "*N/A*: no Docker, so phone and desktop are unchecked.",
+        },
+        "Phone and desktop: [PRO-12](https://example.invalid/PRO-12)",
+      ),
+      [component],
+    ).join("\n"),
+    /must name the phone and desktop widths/u,
+  );
+  for (const planning of ["`TODO`", "``", "_TBD_", "`...`"])
+    assert.deepEqual(
+      readinessProblems(body({ Planning: planning }), []),
+      ['"Planning" is not filled in.'],
+      planning,
+    );
+  assert.deepEqual(
+    readinessProblems(
+      body({
+        Skills: "`validating-a-change`",
+        "Tests added":
+          "`scripts/codex/ci_status.test.ts` covers the `user_type` flag.",
+      }),
+      [],
+    ),
+    [],
+  );
 });
