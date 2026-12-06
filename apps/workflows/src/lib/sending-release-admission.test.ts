@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SendingReleaseEffectAdmissionRequest } from "@provena/application";
 
+const warn = vi.hoisted(() => vi.fn());
+vi.mock("../observability", () => ({ workflowsLogger: { warn } }));
+
 import {
   bindSendingReleaseEffectAdmission,
   createSendingReleaseEffectAdmission,
@@ -239,3 +242,51 @@ it("keeps scoped inactive operations gated when release permission is off", asyn
   expect(general).not.toHaveBeenCalled();
   expect(scoped).not.toHaveBeenCalled();
 });
+it.each([
+  ["fresh", undefined],
+  ["scoped", { grantId: request.effectSubjectId }],
+] as const)(
+  "logs a %s admission timeout without identifiers and logs nothing for a refusal",
+  async (_policy, sendingScopedAcceptance) => {
+    const timedOut = vi.fn(async () => ({
+      outcome: "unavailable" as const,
+      cause: "database_timeout" as const,
+    }));
+    const port = createSendingReleaseEffectAdmission(
+      {
+        instantlyProviderExecutionEnabled: true,
+        sendingReleaseEnabled: true,
+        instantlyApiKey: "private-test-key",
+        ...(sendingScopedAcceptance === undefined
+          ? {}
+          : { sendingScopedAcceptance }),
+      },
+      {
+        admitSendingReleaseEffect: timedOut,
+        admitScopedSendingControl: timedOut,
+      },
+    );
+    await expect(
+      port.admit({ ...request, operation: "activate" }),
+    ).resolves.toEqual({ outcome: "unavailable", cause: "database_timeout" });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        operation: "activate",
+        elapsed_ms: expect.any(Number),
+        reason_code: "release_authority_timeout",
+      },
+      "sending_release_admission_timed_out",
+    );
+    const logged = JSON.stringify(warn.mock.calls);
+    for (const value of Object.values(request))
+      if (typeof value === "string" && value.length > 20)
+        expect(logged).not.toContain(value);
+
+    timedOut.mockResolvedValueOnce({
+      outcome: "denied",
+      reason: "prior_role_contact",
+    } as never);
+    await port.admit({ ...request, operation: "activate" });
+    expect(warn).toHaveBeenCalledOnce();
+  },
+);

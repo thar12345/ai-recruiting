@@ -218,6 +218,61 @@ describe("sending release repository", () => {
     ).resolves.toEqual({ outcome: "unavailable" });
   });
 
+  it.each([
+    [
+      "a statement timeout through the Prisma adapter",
+      {
+        code: "P2010",
+        meta: {
+          driverAdapterError: {
+            cause: {
+              originalCode: "57014",
+              originalMessage: "canceling statement due to statement timeout",
+            },
+          },
+        },
+      },
+    ],
+    ["a cancelled statement", { code: "57014" }],
+    ["the driver's read timeout", new Error("Query read timeout")],
+  ])("reports %s during admission as a timeout", async (_name, failure) => {
+    const execute = vi.fn<SendingReleaseQueryExecutor>(async () => {
+      throw failure;
+    });
+    const store = createSendingReleaseRepository(execute);
+
+    await expect(
+      store.admitSendingReleaseEffect({
+        controlRequestId,
+        expectedClaimToken: claimToken,
+        expectedClaimGeneration: 3,
+        expectedEffectClaimToken: effectClaimToken,
+        expectedEffectClaimGeneration: 4,
+        providerCredentialSha256: credentialSha256,
+        correlationId,
+      }),
+    ).resolves.toEqual({ outcome: "unavailable", cause: "database_timeout" });
+  });
+
+  it("keeps any other admission failure an opaque query failure", async () => {
+    const execute = vi.fn<SendingReleaseQueryExecutor>(async () => {
+      throw Object.assign(new Error("synthetic"), { code: "40001" });
+    });
+    const store = createSendingReleaseRepository(execute);
+
+    await expect(
+      store.admitSendingReleaseEffect({
+        controlRequestId,
+        expectedClaimToken: claimToken,
+        expectedClaimGeneration: 3,
+        expectedEffectClaimToken: effectClaimToken,
+        expectedEffectClaimGeneration: 4,
+        providerCredentialSha256: credentialSha256,
+        correlationId,
+      }),
+    ).rejects.toEqual(new SendingReleaseRepositoryError("query_failed"));
+  });
+
   it("folds the repeated payload header into one batch with its members", async () => {
     const { store } = repository([
       payloadRow(),
