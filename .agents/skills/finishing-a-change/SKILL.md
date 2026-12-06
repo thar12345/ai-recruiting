@@ -76,6 +76,17 @@ Synthetic content. Title: `Block sends to suppressed contacts before reserving a
 - `pnpm check` - passed
 - `pnpm check:database:core` - not run: Docker is unavailable in this session. Left to the Database workflow.
 
+## Readiness
+
+- Planning: Not needed: one bounded fix in one use case.
+- Skills: `validating-a-change`
+- Review: 1 round by the forked reviewer. Final pass: No material finding.
+- Tests added: a regression test for suppression arriving between enrolment and scheduling.
+- Browser evidence: N/A: no web change.
+- Docs: No documentation change: a bug fix.
+- Lesson: None: not a regression.
+- Out of scope: None
+
 ## Risk and rollback
 
 - Risk: sends that were previously reserved and then suppressed are now rejected earlier. No schema change.

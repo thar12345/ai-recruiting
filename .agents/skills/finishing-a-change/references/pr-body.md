@@ -43,9 +43,13 @@ Cover data, security, configuration, migrations, and external side effects. Use 
 - Rollback: how to undo. "Revert this PR" is enough when there is no migration or data change. A forward-only migration needs a stated recovery path.
 - State whether any provider call, outreach, deployment, or hosted database action happened. A code task does not authorize those (`AGENTS.md`, "Security and authority").
 
+## Readiness
+
+Filled from `opening-a-pull-request`: the plan, the skills followed, the forked review, the tests added, the browser evidence, the docs verdict, the lesson and any out-of-scope change. Read `.agents/skills/opening-a-pull-request/references/readiness-section.md` for each line's accepted form, and run `pnpm pr:readiness -- --body-file <file>` on the draft. The `PR readiness` workflow fails a ready-for-review PR whose section is incomplete, so a PR still missing evidence opens as a draft.
+
 ## Visual evidence
 
-Required for user-visible UI changes: before and after screenshots or recordings, at the viewport sizes inspected. Otherwise "N/A". Screenshots must use synthetic data. Capture them with `testing-in-the-browser` and upload them with `attaching-visual-evidence`, which puts them on the Linear ticket and links it here.
+Required for user-visible UI changes: before and after screenshots or recordings, at the viewport sizes inspected. Otherwise "N/A". Screenshots must use synthetic data. Capture them with `testing-in-the-browser` and upload them with `attaching-visual-evidence`, which puts them on the Linear ticket and links it here. The `PR readiness` workflow fails a ready-for-review PR that changes user-visible web files and leaves this "N/A".
 
 ## Stack
 

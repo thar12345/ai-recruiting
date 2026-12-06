@@ -286,6 +286,10 @@ service or a trigger for a new task.
   explicit paths; never absorb another contributor's changes.
 - Follow `.github/PULL_REQUEST_TEMPLATE.md`. PR titles are short, imperative,
   outcome-focused, and do not need a conventional-commit prefix.
+- Before opening a PR or marking one ready for review, follow the
+  `opening-a-pull-request` skill. The `PR readiness` workflow fails a
+  ready-for-review PR whose Readiness section is incomplete, so open a draft
+  until every line holds.
 - Keep PRs independently coherent and reviewable. For a stack, target each PR at
   its immediate predecessor, document the dependency, and keep every layer green.
 - Implementation authority does not imply permission to commit, push, open, merge,
