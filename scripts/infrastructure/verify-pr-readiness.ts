@@ -43,18 +43,42 @@ const PLACEHOLDER = /^(?:todo|tbd|\.\.\.|…)$/iu;
 // Template slots such as <reason> or <pr number>; HTML tags are not slots.
 const TEMPLATE_SLOT = /<([a-z][a-z -]*)>/gu;
 const HTML_TAGS = new Set([
+  "a",
   "b",
   "br",
+  "button",
   "code",
   "details",
+  "dialog",
+  "div",
   "em",
+  "footer",
+  "form",
+  "header",
   "i",
+  "img",
+  "input",
   "kbd",
+  "label",
+  "li",
+  "main",
+  "nav",
+  "ol",
+  "option",
   "p",
+  "section",
+  "select",
+  "span",
   "strong",
   "sub",
   "summary",
   "sup",
+  "table",
+  "td",
+  "textarea",
+  "th",
+  "tr",
+  "ul",
 ]);
 // Web source that never renders: tests, API routes, route handlers, server
 // modules and server actions.
@@ -128,15 +152,16 @@ export function isUserVisible(path: string): boolean {
   );
 }
 
-function unfilled(value: string): boolean {
+function unfilledProblem(field: string, value: string): string | null {
   const prose = value.replace(CODE_SPAN, "").trim();
-  return (
-    value.trim() === "" ||
-    PLACEHOLDER.test(prose) ||
-    [...prose.matchAll(TEMPLATE_SLOT)].some(
-      (slot) => !HTML_TAGS.has(slot[1] ?? ""),
-    )
+  if (value.trim() === "" || PLACEHOLDER.test(prose))
+    return `"${field}" is not filled in.`;
+  const slot = [...prose.matchAll(TEMPLATE_SLOT)].find(
+    (match) => !HTML_TAGS.has(match[1] ?? ""),
   );
+  return slot === undefined
+    ? null
+    : `"${field}" still holds the template slot ${slot[0]}. Replace it, or put real markup in backticks.`;
 }
 
 /** Reads past a leading Markdown bullet, so a list of evidence is judged by its first item. */
@@ -168,10 +193,11 @@ export function readinessProblems(
   const filled = new Map<ReadinessField, string>();
   for (const field of READINESS_FIELDS) {
     const value = values.get(field);
+    const unfilled = value === undefined ? null : unfilledProblem(field, value);
     if (value === undefined) {
       problems.push(`Readiness is missing the "- ${field}:" line.`);
-    } else if (unfilled(value)) {
-      problems.push(`"${field}" is not filled in.`);
+    } else if (unfilled !== null) {
+      problems.push(unfilled);
     } else if (BARE_NEGATIVE.test(value) && field !== "Out of scope") {
       problems.push(
         `"${field}" says only "${value}". Add the reason after a colon, for example "N/A: no web change".`,

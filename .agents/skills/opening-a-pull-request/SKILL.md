@@ -15,7 +15,7 @@ Several skills named below are user-only, so a skill tool may refuse to load the
 
 ## Never do these
 
-- Open a PR ready for review while a step below is unmet. Open it with `--draft`, say what is missing in its body, and report it.
+- Open a PR ready for review while any of steps 1 to 11 is unmet. Open it with `--draft`, say what is missing in its body, and report it.
 - Write a Readiness line you did not earn: a review that did not run, a width you did not check, a verdict you did not reach.
 - Review your own diff in place of the forked reviewer, or tell the reviewer what to find.
 - Skip, loosen or delete a test or check, or edit the readiness workflow or script to get past it.
@@ -37,11 +37,11 @@ Base: `origin/main`, or the predecessor branch for a stack. Run `git fetch origi
 9. **Get an independent review** of the finished diff. When the task asks for a PR, commit first: read `.agents/skills/finishing-a-change/SKILL.md` and follow its steps 4 to 8. Otherwise run `git add --intent-to-add <path>` for each new file, because the reviewer's diff leaves out untracked files. Start a read-only agent with no conversation history and send it only: "Read `.agents/skills/reviewing-a-diff/SKILL.md` and follow it as your whole task. Base ref: <base>." In Claude Code that agent is `reviewer` (`.claude/agents/reviewer.md`); in another host, a fresh read-only subagent or session. Then:
    - Verify each finding against the code. Fix every blocking and should-fix finding at its cause, with a test where its severity guide asks for one.
    - Re-review with a new agent on the updated diff. Repeat until a pass reports `No material finding`. Nits may stay when you name them. Any file changed after that pass, by a fix or anything else, needs a new pass.
-   - A should-fix you decline needs a reason the next reviewer can read, in the code or in its prompt. If it comes back, or a third pass still finds a blocking issue, keep the PR draft and ask the owner.
+   - A should-fix you decline needs its reason in the code, where the next reviewer can weigh it, never in the reviewer's prompt. If it comes back, or a third pass still finds a blocking issue, keep the PR draft and ask the owner.
    - Record the rounds and the final result under Review.
 10. **Draft the body.** Follow step 9 of `finishing-a-change`. Fill every section of `.github/PULL_REQUEST_TEMPLATE.md`, then Readiness from steps 1 to 9. Read `references/readiness-section.md` for each line's accepted form.
 11. **Check the body.** Save it to a file outside the repository and run `pnpm pr:readiness -- --body-file <file> --base <base>`. Fix every problem it prints by doing the missing work, not by rewording. It reads only committed changes, so with nothing committed apply its user-visible rule by hand.
-12. **Open.** Push the branch and run `gh pr create --body-file <file>`, with `--base <predecessor>` for a stack (`.agents/skills/finishing-a-change/references/pr-body.md`). Add `--draft` when step 11 still prints a problem.
+12. **Open.** Push the branch and run `gh pr create --body-file <file>`, with `--base <predecessor>` for a stack (`.agents/skills/finishing-a-change/references/pr-body.md`). Add `--draft` when step 11 still prints a problem. To turn a draft ready later, rerun step 11 on the current body, then run `gh pr ready <number>`.
 13. **Drive CI green.** Read `.agents/skills/repairing-ci/SKILL.md` and follow it until `CI` and `Database` succeed for the head, then confirm `PR readiness` passed with `gh pr checks <number>`. A fix that changes behaviour goes back through steps 5 and 9. Edit the body so every Readiness line still matches the head.
 
 ## Splitting the work

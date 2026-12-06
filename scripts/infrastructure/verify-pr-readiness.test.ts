@@ -106,7 +106,7 @@ test("placeholders and bare negatives are not answers", () => {
     '"Planning" is not filled in.',
   ]);
   assert.deepEqual(readinessProblems(body({ Lesson: "None: <reason>" }), []), [
-    '"Lesson" is not filled in.',
+    '"Lesson" still holds the template slot <reason>. Replace it, or put real markup in backticks.',
   ]);
   assert.match(
     readinessProblems(body({ "Tests added": "None" }), [])[0] ?? "",
@@ -516,6 +516,19 @@ test("N/A in any spelling, judged on the first line, still means not done", () =
         "Narrow and wide shots on [PRO-12](https://example.invalid/PRO-12).",
       ),
       [component],
+    ),
+    [],
+  );
+});
+
+test("real markup named in evidence is not a template slot", () => {
+  assert.deepEqual(
+    readinessProblems(
+      body({
+        "Browser evidence":
+          "N/A: focus stays in the <dialog> and its <button>, checked in unit tests.",
+      }),
+      [],
     ),
     [],
   );
