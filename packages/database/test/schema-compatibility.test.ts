@@ -1577,6 +1577,20 @@ describe("schema compatibility", () => {
       ).toBe("compatible");
     }
   });
+  it("refuses a web build against a database that lacks the v3 sending-state read, and leaves the worker alone", () => {
+    // The web reads Sending progress only through load_campaign_sending_state_v3, which the
+    // provider status readback revision adds. The worker never calls it.
+    const before = {
+      currentRevision: "20261203043659",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("compatible");
+  });
   it("keeps a worker at its minimum compatible with the persona lessons head", () => {
     expect(
       evaluateSchemaCompatibility(

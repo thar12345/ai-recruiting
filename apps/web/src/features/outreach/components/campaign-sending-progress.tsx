@@ -149,6 +149,12 @@ export function CampaignSendingProgress({
           const archivedStop = archived
             ? observedProviderCampaignStop(provider)
             : null;
+          // A failed step under a confirmed archived stop is history, not an
+          // action: Instantly already reads the campaign Paused or Completed.
+          const settledFailureCode =
+            archivedStop === null
+              ? null
+              : (provider.latestTransition?.failureCode ?? null);
           const hasCurrentStateEvidence =
             launchState === "live"
               ? providerCampaignIsLive(provider)
@@ -162,7 +168,13 @@ export function CampaignSendingProgress({
                 <p className="font-medium wrap-anywhere">
                   {provider.mailboxEmail}
                 </p>
-                <Badge variant={transitionBadgeVariant(transitionState)}>
+                <Badge
+                  variant={
+                    archivedStop === null
+                      ? transitionBadgeVariant(transitionState)
+                      : "outline"
+                  }
+                >
                   {launchState === null
                     ? t("unknown")
                     : archivedStop === "stopped"
@@ -175,19 +187,22 @@ export function CampaignSendingProgress({
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                {transitionStep
-                  ? t("transition", {
-                      step: t(`steps.${transitionStep}`),
-                      state:
-                        transitionState === null
-                          ? t("unknown")
-                          : t(`transitionStates.${transitionState}`),
-                    })
-                  : provider.currentEvidence.generation
-                    ? null
-                    : t("waitingForConfirmation")}
+                {settledFailureCode !== null
+                  ? t("archivedFailure", { code: settledFailureCode })
+                  : transitionStep
+                    ? t("transition", {
+                        step: t(`steps.${transitionStep}`),
+                        state:
+                          transitionState === null
+                            ? t("unknown")
+                            : t(`transitionStates.${transitionState}`),
+                      })
+                    : provider.currentEvidence.generation
+                      ? null
+                      : t("waitingForConfirmation")}
               </p>
-              {provider.latestTransition?.failureCode ? (
+              {provider.latestTransition?.failureCode &&
+              settledFailureCode === null ? (
                 <Alert variant="destructive" role="alert" className="mt-2">
                   <CircleAlertIcon aria-hidden="true" />
                   <AlertDescription>

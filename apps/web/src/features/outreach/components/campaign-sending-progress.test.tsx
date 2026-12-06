@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
@@ -434,6 +434,60 @@ describe("CampaignSendingProgress", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it("shows an earlier failed step calmly once an archived mailbox's stop is confirmed", () => {
+    const failedPause = {
+      ...view().providerCampaigns[0]!.latestTransition!,
+      kind: known("pause" as const),
+      state: known("failed" as const),
+      failureCode: "provider_rejected",
+      createdAt: "2026-09-10T11:55:00.000Z",
+      settledAt: "2026-09-10T11:56:00.000Z",
+    };
+    const provider = completedAfterPause({ latestTransition: failedPause });
+    const { rerender } = renderWithIntl(
+      <CampaignSendingProgress
+        view={archivedView([provider])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    const mailboxes = screen.getByRole("list", {
+      name: sendingCopy.progress.mailboxesLabel,
+    });
+    expect(within(mailboxes).queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      within(mailboxes).getByText(
+        sendingCopy.progress.archivedFailure.replace(
+          "{code}",
+          "provider_rejected",
+        ),
+      ),
+    ).toBeVisible();
+    const badge = within(mailboxes).getByText(sendingCopy.progress.completed);
+    expect(badge).toHaveAttribute("data-variant", "outline");
+    expect(mailboxes).not.toHaveTextContent(
+      sendingCopy.progress.transitionStates.failed,
+    );
+
+    rerender(
+      <CampaignSendingProgress
+        view={archivedView([
+          completedAfterPause({
+            latestTransition: failedPause,
+            currentEvidence: {
+              ...view().providerCampaigns[0]!.currentEvidence,
+              generation: false,
+              statusReadback: false,
+            },
+          }),
+        ])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("provider_rejected");
+  });
 
   it("does not read Completed as a stop for a campaign that is not archived", () => {
     const provider = completedAfterPause({});
