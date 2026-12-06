@@ -8,10 +8,12 @@ It reads the body of every pull request. On a draft it prints warnings. On a PR 
 
 - The `## Readiness` section is missing, or a line is missing, repeated, empty, `TODO`, or still holds a template slot such as `<reason>`.
 - A line other than Out of scope says only `N/A`, `None`, `No`, `Not needed` or `Not run`, or any line ends at a colon with no reason after it.
-- Review does not contain `No material finding`.
+- Review does not contain `No material finding`, or opens with a not-done form (listed below).
 - Docs does not start with `No documentation change:`, `Documentation change needed:` or `Not classified:` followed by a reason.
 - Docs says a change is needed but the diff changes nothing under `docs/architecture/`.
-- The diff changes user-visible web files (`.tsx`, `.css` or image files under `apps/web/src/` outside tests, `apps/web/messages/`, `apps/web/public/`, or `landing-page/` apart from Markdown) and Browser evidence does not start with `Not user-visible:` and a reason, yet starts with a negative such as `N/A`, `Not run` or `Pending`, or does not name both `phone` and `desktop`. Visual evidence that is empty or starts with such a negative fails too.
+- The diff changes user-visible web files (`.tsx`, `.css` or image files under `apps/web/src/` outside tests, `.ts` files in a components directory under `apps/web/src/`, `apps/web/messages/`, `apps/web/public/`, or `landing-page/` apart from Markdown), and Browser evidence does not start with `Not user-visible:` and a reason, yet opens with a not-done form or does not name both `phone` and `desktop`. Visual evidence that is empty or opens with a not-done form fails too.
+
+The not-done forms, read past one leading list bullet: `N/A`, `None` or `Nothing` followed by a colon, a period or nothing; `Not run`, `Not checked`, `Not captured`, `Not tested`, `Not done`, `Not yet`, `Not available`, `Not applicable`; `Pending`, `Skipped`, `TODO`, `TBD`. A line that opens with a plain `No`, such as `No console errors`, is not one.
 
 It cannot judge whether a line is true. That is the reviewer's and the owner's job, so write only what happened.
 

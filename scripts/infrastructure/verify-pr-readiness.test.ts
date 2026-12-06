@@ -261,6 +261,8 @@ test("user-visible paths are web components, styles, icons, copy, assets and the
     ["apps/web/src/features/example/example-card.test.tsx", false],
     ["apps/web/src/test/render.tsx", false],
     ["apps/web/src/features/example/actions.ts", false],
+    ["apps/web/src/features/v2/triage/components/use-triage-format.ts", true],
+    ["apps/web/src/features/example/components/card.test.ts", false],
     ["apps/workflows/src/inngest/a.ts", false],
     ["docs/architecture/web-application.md", false],
   ];
@@ -430,5 +432,22 @@ test("evidence written as a bullet list is judged by its first item", () => {
   assert.match(
     readinessProblems(notCaptured, [component]).join("\n"),
     /## Visual evidence/u,
+  );
+});
+
+test("honest evidence that opens with a plain No passes", () => {
+  assert.deepEqual(
+    readinessProblems(
+      body(
+        {
+          Review: "No findings in round 2; final pass: No material finding.",
+          "Browser evidence":
+            "No console errors: empty state at phone (390x844) and desktop (1280x800).",
+        },
+        "No before shot (new screen); after: [PRO-12](https://example.invalid/PRO-12), phone and desktop.",
+      ),
+      [component],
+    ),
+    [],
   );
 });
