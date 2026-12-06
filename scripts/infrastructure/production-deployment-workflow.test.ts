@@ -2004,15 +2004,15 @@ test("production applies exactly one provisioning path after its read-only maint
     "Verify exact LinkedIn maintenance boundary",
     "Build production web candidate",
   );
-  assert.match(preview, /--verify-linkedin-production-bridge/u);
-  assert.doesNotMatch(preview, /--apply-linkedin-production-bridge/u);
+  assert.match(preview, /--verify-\$\{REVIEWED_BRIDGE_MODE\}-bridge/u);
+  assert.doesNotMatch(preview, /--apply-\$\{REVIEWED_BRIDGE_MODE\}-bridge/u);
   const apply = step(
     "Provision hosted database",
     "Recheck serving web deployment after migration",
   );
   assert.match(
     apply,
-    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyLinkedInProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-linkedin-production-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyLinkedInProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-\$\{REVIEWED_BRIDGE_MODE\}-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
   );
 });
 

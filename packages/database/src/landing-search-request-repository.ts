@@ -56,7 +56,7 @@ export function createLandingSearchRequestRepository(
       run(async () => {
         const { value } = readSingleRow(
           await execute`select private.claim_landing_search_request(
-        ${requestId}::uuid, ${claimToken}::uuid, ${channelId}::text) as value`,
+        ${requestId}::uuid, ${claimToken}::uuid, ${channelId}::text, true) as value`,
           ["value"],
         );
         if (value === null) return null;

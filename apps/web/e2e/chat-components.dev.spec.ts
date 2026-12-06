@@ -1,9 +1,18 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+
+import type { BrowserContext, Page, TestInfo } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
-import { expectNoAccessibilityViolations } from "./accessibility";
-import { test } from "./authenticated-test";
+import {
+  accessibilityRuleGroups,
+  expectNoAccessibilityViolations,
+} from "./accessibility";
+import { expect, test } from "./authenticated-test";
 import { waitForLandmark } from "./landmarks";
+import {
+  createSyntheticSession,
+  removeSyntheticMember,
+} from "./synthetic-member-session";
 
 const kit = englishMessages.DesignSystem.chatKit;
 const chat = englishMessages.Product.Chat;
@@ -61,11 +70,50 @@ async function expectFocusInsideDialog(page: Page): Promise<void> {
 }
 
 test.describe("chat component kit", () => {
+  // The proxy redirects anonymous readiness checks before Next compiles this
+  // protected page, so compile it with an owned synthetic session first.
+  test.beforeAll(async ({ browser, localAuthRuntime }, testInfo) => {
+    const baseURL = testInfo.project.use.baseURL;
+    if (baseURL !== "http://127.0.0.1:3101") {
+      throw new Error(
+        "Chat kit preparation requires the local development suite.",
+      );
+    }
+    const ids = Object.freeze({
+      authUserId: randomUUID(),
+      identityId: randomUUID(),
+      memberId: randomUUID(),
+    });
+    let context: BrowserContext | undefined;
+    try {
+      const session = await createSyntheticSession(localAuthRuntime, ids);
+      context = await browser.newContext({
+        baseURL,
+        storageState: session.storageState,
+      });
+      await context.route("https://www.google.com/s2/favicons**", (route) =>
+        route.fulfill({ status: 404 }),
+      );
+      const page = await context.newPage();
+      await page.setViewportSize(viewports[0]);
+      await openKit(page, "light");
+    } finally {
+      try {
+        await context?.close();
+      } finally {
+        await removeSyntheticMember(
+          ids,
+          `e2e-allowlist-${ids.memberId}@example.invalid`,
+        );
+      }
+    }
+  });
+
   for (const viewport of viewports) {
     for (const theme of themes) {
       test(`shows every component and state at ${String(viewport.width)} px in ${theme} mode`, async ({
         page,
-      }, testInfo) => {
+      }) => {
         await page.setViewportSize(viewport);
         await openKit(page, theme);
 
@@ -307,6 +355,42 @@ test.describe("chat component kit", () => {
           packSamples.getByText(chat.packPanel.banner.readOnly),
         ).toHaveCount(1);
 
+        await expectNoHorizontalOverflow(page);
+      });
+
+      // Each group scans the complete page; their union retains every rule
+      // while giving each scan its own unchanged test budget.
+      for (const ruleGroup of Object.keys(accessibilityRuleGroups) as Array<
+        keyof typeof accessibilityRuleGroups
+      >) {
+        test(`keeps every component accessible under ${ruleGroup} rules at ${String(viewport.width)} px in ${theme} mode`, async ({
+          page,
+        }, testInfo) => {
+          await page.setViewportSize(viewport);
+          await openKit(page, theme);
+
+          await expectNoAccessibilityViolations({
+            attachmentName: `chat-components-${viewport.name}-${theme}-${ruleGroup}-axe-results`,
+            include: "main",
+            page,
+            ruleGroup,
+            testInfo,
+          });
+        });
+      }
+
+      // The complete kit is a long page. Capture its evidence separately from
+      // the functional assertions and accessibility scans.
+      test(`captures every component at ${String(viewport.width)} px in ${theme} mode`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize(viewport);
+        await openKit(page, theme);
+        await attachScreenshot(
+          page,
+          testInfo,
+          `chat-components-${viewport.name}-${theme}`,
+        );
         if (theme === "light") {
           await page
             .getByRole("heading", {
@@ -319,27 +403,6 @@ test.describe("chat component kit", () => {
               ),
             });
         }
-
-        await expectNoHorizontalOverflow(page);
-      });
-
-      test(`keeps every component accessible at ${String(viewport.width)} px in ${theme} mode`, async ({
-        page,
-      }, testInfo) => {
-        await page.setViewportSize(viewport);
-        await openKit(page, theme);
-
-        await expectNoAccessibilityViolations({
-          attachmentName: `chat-components-${viewport.name}-${theme}-axe-results`,
-          include: "main",
-          page,
-          testInfo,
-        });
-        await attachScreenshot(
-          page,
-          testInfo,
-          `chat-components-${viewport.name}-${theme}`,
-        );
       });
     }
 

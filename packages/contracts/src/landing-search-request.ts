@@ -9,7 +9,7 @@ const line = (maximum: number) =>
 const requiredLine = (maximum: number) =>
   line(maximum).refine((value) => value.length > 0);
 
-export const landingSearchRequestSchema = z.strictObject({
+const searchBriefSchema = z.strictObject({
   name: requiredLine(100),
   email: z
     .email()
@@ -36,6 +36,31 @@ export const landingSearchRequestSchema = z.strictObject({
     .max(800)
     .refine((value) => !value.includes("\u0000")),
 });
+
+const waitlistSignupSchema = z
+  .strictObject({
+    name: searchBriefSchema.shape.name.optional(),
+    email: searchBriefSchema.shape.email,
+    website: searchBriefSchema.shape.website
+      .refine(
+        (value) =>
+          value === "" ||
+          (!value.includes("\\") &&
+            /^https?:\/\/(?:\[[\da-f:.]+\]|[^@/:?#\s]+)(?::\d{1,5})?(?:[/?#].*)?$/i.test(
+              value,
+            )),
+      )
+      .optional(),
+  })
+  .transform(({ website, ...contact }) => ({
+    ...contact,
+    ...(website ? { website } : {}),
+  }));
+
+export const landingSearchRequestSchema = z.union([
+  waitlistSignupSchema,
+  searchBriefSchema,
+]);
 
 export const landingSearchSubmissionSchema = z.strictObject({
   requestId: z.uuidv4(),

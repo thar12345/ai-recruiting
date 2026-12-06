@@ -334,7 +334,7 @@ async function checkAcross(
   width: number,
   scheme: "light" | "dark",
 ): Promise<void> {
-  const main = await openAcross(page);
+  await openAcross(page);
 
   await expectFitsViewport(page);
   await expectNoAccessibilityViolations({
@@ -342,16 +342,6 @@ async function checkAcross(
     page,
     testInfo,
   });
-  await attachScreenshot(
-    region(main, cost.heading),
-    testInfo,
-    `outcome-cost-across-${width}-${scheme}`,
-  );
-  await attachScreenshot(
-    region(main, outcomes.heading),
-    testInfo,
-    `outcome-rates-across-${width}-${scheme}`,
-  );
 }
 
 test.describe("on a phone and a desktop", () => {
@@ -396,4 +386,37 @@ test.describe("on a phone and a desktop", () => {
       });
     }
   });
+});
+
+// Capture after the scans so the fixtures' retained metric history does not
+// expand the cross-Role tables that still need accessibility checks.
+test.describe("cross-Role cost and outcome evidence", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    test.describe(`in ${scheme} mode`, () => {
+      test.use({ colorScheme: scheme });
+
+      for (const width of [320, 390, 1280] as const) {
+        test(`captures both sections across Roles at ${width} px`, async ({
+          fixture,
+          page,
+        }, testInfo) => {
+          void fixture;
+          await page.setViewportSize({ height: 900, width });
+          const main = await openAcross(page);
+
+          await expectFitsViewport(page);
+          await attachScreenshot(
+            region(main, cost.heading),
+            testInfo,
+            `outcome-cost-across-${width}-${scheme}`,
+          );
+          await attachScreenshot(
+            region(main, outcomes.heading),
+            testInfo,
+            `outcome-rates-across-${width}-${scheme}`,
+          );
+        });
+      }
+    });
+  }
 });

@@ -53,56 +53,49 @@ Staging specifics: the shared `release-lane` lock serializes the controller,
 observer and both deployment workflows. Mutually exclusive bridge inputs
 (`bootstrap_foundation`, `empty_staging_contract_upgrade`,
 `staging_contract_bridge`, `scoped_sending_contract_bridge`,
-`slack_contract_bridge`, `linkedin_staging_bridge`) each allow one exact
-reviewed head and floor transition.
+`slack_contract_bridge`, `linkedin_staging_bridge`, `runtime_staging_bridge`)
+each allow one exact reviewed head and floor transition.
 Bridges route canonical domains to recorded database-independent bootstrap
 deployments before migrating. Once migration starts, recovery is forward only.
 
-The LinkedIn staging bridge admits only the reviewed staging project, its
-recorded source window, and the committed intermediate schema boundaries. It
-requires a fresh encrypted staging snapshot for the same commit and restore
-evidence. It rechecks maintenance before provisioning, then waits for the
-operator to unarchive the canonical staging worker before registry sync. The
-production bridge has a separate admission contract.
+The shared `runtime_20261129` source profile pins the source ledger and both
+serving runtime windows in `scripts/backup/staging-maintenance-source-profile.ts`.
+The provisioner admits only the source and committed intermediate ledger pairs
+through its exact target head and floor. A substituted project, wrong floor or
+later checked target fails closed. Historical source profiles remain available
+for snapshot validation; each older bridge retains its original target pin.
 
-The opt-in `resume_archived_workflows` staging input admits a separate operator
-checkpoint. It requires manual main admission, paused release automation, closed
-sending gates and an archived app registered to the canonical staging worker.
-The retained web and worker must also report disabled sending and provider
-execution before provisioning, so rollback cannot resume provider work.
-It excludes release batches and schema bridges. After canonical worker readiness,
-the workflow waits within a bounded window for the operator to unarchive the
-same app before registry sync. The checkpoint reads app state without changing
-it. Ordinary schema compatibility, registry, canary and rollback checks remain
-required; the input grants no sending authority.
+The staging bridge requires a fresh encrypted snapshot for the same commit,
+restore evidence, closed provider gates, an archived Inngest app and the recorded
+maintenance deployments. It rechecks maintenance before provisioning and waits
+for operator unarchive after canonical worker readiness, before registry sync.
 
-The manual production path is a push to `production-release` that changes
-the release request file. The workflow reads that file from the branch, and it is
-not present on `main`. Authorization requires that the
-commit is the branch tip, the release SHA is the current `main` tip, and GitHub has
-a successful `staging` deployment for that SHA. Approval comes from branch
-protection on `production-release`. This maintenance path requires automation
-to be paused and the environment policy to permit the branch. Automated admission
-uses the batch ledger instead of requiring the source to remain the main tip.
-A disposable local `local:setup` and `db:test`
-run precedes hosted provisioning. Slack secrets reach web only when the Slack gate
-is exactly `1`.
+The opt-in `resume_archived_workflows` staging input is a separate operator
+checkpoint. It requires manual main admission, paused releases, closed sending
+gates and an archived app registered to the canonical worker. The retained
+runtimes must report disabled sending and provider execution, so rollback cannot
+resume provider work. It excludes batches and schema bridges. After canonical
+worker readiness it waits for operator unarchive within a bounded window.
+The checkpoint reads app state without changing it. Ordinary compatibility,
+registry, canary and rollback checks remain required; it grants no sending authority.
 
-The production `linkedInProductionBridge` request selects one project-pinned
-maintenance transition: the LinkedIn schema floor raise from head
-`20261127080900` (floor `20261117030958`) to head `20261129093717` (floor
-`20261127081500`). It shares the `linkedin` source profile and the committed
-intermediate boundaries with the staging LinkedIn bridge. The retired
-`outreachContractBridge` key is accepted only as `false`. Its read-only preflight requires closed provider gates,
-archived workflow admission, canonical maintenance deployments, a fresh encrypted
-snapshot and restore evidence. The provisioner admits only the reviewed source,
-committed intermediate migration boundaries and exact target head/floor.
-It refuses later targets and retired production bridge requests. Provisioning
-rechecks maintenance immediately before applying once. The workflow requires
-operator unarchive after canonical worker readiness and before registry sync.
-Changing a bridge does not create sending authority or enable provider execution.
-A schema head advance retires the pinned bridge before database or platform
-access, even when the compatible runtime floor stays unchanged.
+The manual branch path changes the release request on `production-release`.
+The file is absent from `main`. Authorization requires the
+branch tip, a release SHA equal to current main, and successful staging proof for
+that SHA. Branch protection supplies approval. This path requires paused automation
+and an environment policy permitting the branch. Automated admission uses the
+batch ledger instead of requiring the source to remain main's tip. Disposable
+`local:setup` and `db:test` precede hosted provisioning. Slack secrets reach web
+only when its gate is exactly `1`.
+
+Production selects the runtime bridge with `runtime_production_bridge` through
+explicit candidate dispatch. Its read-only preflight also requires closed provider
+gates, archived workflow admission, canonical maintenance deployments, a fresh
+encrypted snapshot and restore evidence. Maintenance is rechecked immediately
+before applying once. Workflows become canonical before web, with an operator
+unarchive checkpoint before registry sync. Changing a bridge creates no sending
+authority. A checked schema head advance retires its exact target pin before
+platform access, even when the floor stays unchanged.
 
 Historical production snapshot replay gives the checked LinkedIn suppression
 index a bounded execution budget through
@@ -112,30 +105,16 @@ limit and every other statement budget. The complete migration and its original
 ledger statements commit atomically. Hosted provisioning and read-only preflight
 do not invoke this executor.
 
-Chat sourcing on Exa uses the retained staging `slack_contract_bridge` and
-production `outreach_contract_bridge` selectors. It raises the database floor
-from `20261030202059` to `20261101021046` and moves the head from
-`20261030235629` to `20261102070056`. Both selectors admit the same finite source
-and intermediate migration boundaries, with separate project pins. They reject
-every older source, including the retired Company Brain transition, and any
-target outside the reviewed head and floor. An ordinary release refuses this
-transition, because the target floor passes the serving runtimes' maximum, so
-the batch ledger blocks it as `maintenance_required`.
-Staging requires both canonical domains to already use the recorded maintenance
-deployments before the bridge proceeds. The `chat_sourcing_exa` source profile pins
-the source ledger and both serving runtime windows in
-`scripts/backup/staging-maintenance-source-profile.ts`.
-Historical source profiles remain available for snapshot validation.
-
-LinkedIn maintenance also accepts an immutable `release-candidate/<source-sha>`
-through explicit dispatch. Preparation, snapshot and deployment require the exact
-current main commit with successful CI and Database runs. The shared source check
-is `scripts/infrastructure/verify-production-maintenance-source.sh`.
-The deployment input `linkedin_production_bridge` is mutually exclusive with a
-release batch and retains staging proof and all maintenance checks. Snapshot proof
-must match the dispatch branch and commit. This path uses the existing candidate
-environment policy; it does not grant production access to main or enable automatic
-maintenance transitions.
+Explicit runtime and LinkedIn maintenance accept an immutable
+`release-candidate/<source-sha>` for production. Preparation, snapshot and
+deployment require the exact current main commit with successful CI and Database
+runs. The shared source check is
+`scripts/infrastructure/verify-production-maintenance-source.sh`.
+The runtime and LinkedIn selectors are mutually exclusive and exclude release
+batches and gate restoration. Production retains successful staging proof for the
+same source. Snapshot proof must match the dispatch branch and commit. This path
+uses the existing candidate environment policy and grants no automatic maintenance
+or production access to main.
 
 The explicit `restore_outreach_gates` operation performs an ordinary compatible
 redeployment after the same candidate has a successful production release. It is
