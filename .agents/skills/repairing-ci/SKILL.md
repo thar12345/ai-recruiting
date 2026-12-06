@@ -27,7 +27,7 @@ Running this skill with a PR number is the request to repair that PR's CI, and s
 1. **Ground yourself.** Run `git status --short --branch`. Preserve unrelated work. Confirm the local branch is the PR's head branch. Fix problems in this branch only.
 2. **Check status.** Read `references/status-script.md`. Run `bash scripts/codex/ci-status.sh <pr-number>`. If `gh` has no credentials, use the GitHub tools described in that file. Use whichever works. Never invent or assume a result.
 3. **Act on the exit code.**
-   - `0`: both workflows succeeded for the head. Go to the report.
+   - `0`: `CI` and `Database` succeeded for the head. The script does not read `PR readiness`, so run `gh pr checks <pr-number>` before reporting green. If `PR readiness` failed for the head, the PR is not green: name its problems in the report. Completing the Readiness section belongs to `opening-a-pull-request`, never to an edit of its workflow or script. Then go to the report.
    - `2`: pending, missing, or the PR head moved. Give a one-line progress update and wait (see Waiting). If a workflow stays `missing`, see "Missing runs" in `references/status-script.md`.
    - `3`: the check could not be performed (authentication, permission, API, usage). Report it as a blocker. Do not retry in a loop.
    - `1`: a completed workflow did not succeed. Continue to step 4.
@@ -52,7 +52,7 @@ Send one block per failing job when blocked or after a fix, and a short summary 
 ```text
 PR: #<number>
 Head SHA: <40 hex characters>
-Workflow: CI | Database
+Workflow: CI | Database | PR readiness
 Job: <job name from references/ci-lanes.md>
 Conclusion: <status script value>
 Cause: <one sentence, with the evidence line or file>
