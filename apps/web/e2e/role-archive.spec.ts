@@ -158,6 +158,20 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
+    // The card hides its overflow, so the page width cannot show an address
+    // cut off at the card's edge.
+    expect(
+      await register.evaluate((card) => {
+        const cardBox = card.getBoundingClientRect();
+        return [...card.querySelectorAll("*")].filter((element) => {
+          const box = element.getBoundingClientRect();
+          return (
+            box.width > 0 &&
+            (box.left < cardBox.left - 1 || box.right > cardBox.right + 1)
+          );
+        }).length;
+      }),
+    ).toBe(0);
     await testInfo.attach(`archived-role-company-register-${width}`, {
       body: await register.screenshot({ animations: "disabled" }),
       contentType: "image/png",

@@ -246,7 +246,7 @@ export function CompanySendingRegister({
       {domains.map((domain) => (
         <div key={domain.domainId} className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-col gap-0.5">
+            <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
               <span className="font-medium">{domain.domainName}</span>
               {domain.orderedAt === null ? null : (
                 <span className="text-xs text-muted-foreground">
@@ -272,7 +272,7 @@ export function CompanySendingRegister({
                 key={inbox.inboxId}
                 className="flex flex-wrap items-center justify-between gap-2"
               >
-                <div className="flex flex-col gap-0.5">
+                <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
                   <span className="font-medium">{inbox.email}</span>
                   <span className="text-xs text-muted-foreground">
                     {isReleased(inbox)
