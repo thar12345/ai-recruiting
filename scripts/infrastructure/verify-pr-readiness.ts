@@ -278,7 +278,7 @@ export function readinessProblems(
           `This PR changes user-visible web files (${visible}). "Browser evidence" must name the phone and desktop widths checked with testing-in-the-browser, or start with "Not user-visible:" and say why.`,
         );
       const visual = sectionText(body, "Visual evidence");
-      if (visual === null || visual === "" || admitsNotDone(visual))
+      if (visual === null || visual === "" || admitsNotDone(plain(visual)))
         problems.push(
           `This PR changes user-visible web files (${visible}). "## Visual evidence" must point at the screenshots uploaded with attaching-visual-evidence, not N/A.`,
         );

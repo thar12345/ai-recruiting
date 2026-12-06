@@ -518,6 +518,8 @@ test("N/A in any spelling, judged on the first line, still means not done", () =
     "N/A, screenshots pending",
     "N/A\nNo screenshots this time.",
     "None (no upload access)",
+    "**N/A**",
+    "`N/A`",
   ])
     assert.match(
       readinessProblems(
