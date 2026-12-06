@@ -140,7 +140,7 @@ begin
   if scenario in ('pending','claimed','ambiguous') then
    result_value:=reply.outcome='deferred' and reply.transition_id is null
     and (select desired_generation=1 and desired_state='active' and observed_state='paused'
-      and status_readback_generation=1
+      and last_status_read_generation=1 and status_readback_generation is null
       and authorization_state='confirmed' and authorized_ledger_day=current_date-1
       from app.provider_campaigns where id=pg_temp.s241(13))
     and not exists(select 1 from app.provider_campaign_transitions where inputs_json->>'recoveryReason'='authorization_drift');

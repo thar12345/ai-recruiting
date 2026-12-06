@@ -1,7 +1,7 @@
 -- Only a mapped Instantly status readback records the desired generation it saw,
 -- and the v3 sending-state read reports whether that readback is current.
 begin;
-select plan(20);
+select plan(32);
 select set_config('TimeZone',case when extract(hour from clock_timestamp() at time zone 'UTC') between 6 and 17 then 'UTC' else 'Etc/GMT-12' end,true);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
@@ -48,6 +48,12 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
   (pg_temp.s411(7),pg_temp.s411(6),pg_temp.s411(3),'sender',
    'sender@s411.example'::extensions.citext,'Synthetic','Sender','Recruiter',
    'ready',true,pg_temp.s411(5),'2026-08-02T00:00:00Z');
+insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+  first_name,last_name,title,warmup_status,warmup_enabled,provider_connection_id,
+  warmup_started_at) values
+  (pg_temp.s411(15),pg_temp.s411(6),pg_temp.s411(3),'standby',
+   'standby@s411.example'::extensions.citext,'Synthetic','Standby','Recruiter',
+   'ready',true,pg_temp.s411(5),'2026-08-02T00:00:00Z');
 insert into app.campaigns(id,company_id,role_id,created_by_member_id,status) values
   (pg_temp.s411(8),pg_temp.s411(3),pg_temp.s411(4),pg_temp.s411(2),'draft');
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,
@@ -71,6 +77,15 @@ insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inb
   desired_generation,observed_generation,observed_state) values
   (pg_temp.s411(13),pg_temp.s411(8),pg_temp.s411(4),pg_temp.s411(3),pg_temp.s411(7),
    pg_temp.s411(5),pg_temp.s411(12),'live','active',1,1,'active');
+insert into app.provider_object_mappings(id,provider_connection_id,object_type,
+  internal_type,internal_id,external_id,metadata_json,first_seen_at) values
+  (pg_temp.s411(16),pg_temp.s411(5),'campaign','provider_campaign',pg_temp.s411(17),
+   'provider-campaign-411-standby','{}','2026-09-10T08:00:00Z');
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+  provider_connection_id,provider_mapping_id,launch_state,desired_state,
+  desired_generation,observed_generation,observed_state) values
+  (pg_temp.s411(17),pg_temp.s411(8),pg_temp.s411(4),pg_temp.s411(3),pg_temp.s411(15),
+   pg_temp.s411(5),pg_temp.s411(16),'live','active',1,1,'active');
 insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
   policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
   ramp_day,sent_count,released_count,projected_followup_count) values
@@ -91,29 +106,47 @@ update app.provider_campaigns set authorized_ledger_day=current_date,
 where id=pg_temp.s411(13);
 reset role;
 
--- Each scenario runs the worker's recovery door inside a rolled-back
--- subtransaction and reports (readback generation, desired generation,
--- observed state), so scenarios never see each other's writes.
-create function pg_temp.readback_case(outcome text, status text, daily_limit integer)
+-- Each scenario runs a sequence of worker recovery reads inside a rolled-back
+-- subtransaction, so scenarios never see each other's writes. A step is an
+-- Instantly status, 'unavailable', 'missing', or 'intent' (a newer pause intent
+-- recorded between two reads, as an archive records one). The result is
+-- last read generation/readback generation/desired generation/observed state/
+-- open drift Pauses.
+create function pg_temp.reads_case(steps text[], daily_limit integer)
 returns text language plpgsql as $case$
-declare result_value text;
+declare result_value text; step text; outcome text;
 begin
  begin
-  set local role provena_worker;
-  perform private.record_provider_campaign_recovery(
-   pg_temp.s411(13),outcome,'provider-campaign-411',
-   case when outcome='observed' then status end,
-   case when outcome='observed' then daily_limit end,
-   case when outcome='observed' then 30 end,
-   case when outcome='observed' then current_date end,
-   case when outcome='observed' then current_setting('TimeZone') end,
-   case when outcome='observed' then '00:00' end,
-   case when outcome='observed' then '23:59' end,
-   clock_timestamp(),pg_temp.s411(30));
+  foreach step in array steps loop
+   if step = 'intent' then
+    set local role provena_migrator;
+    update app.provider_campaigns set desired_state='paused',
+      desired_generation=desired_generation+1
+    where id=pg_temp.s411(13);
+    continue;
+   end if;
+   outcome := case when step in ('unavailable','missing') then step else 'observed' end;
+   set local role provena_worker;
+   perform private.record_provider_campaign_recovery(
+    pg_temp.s411(13),outcome,'provider-campaign-411',
+    case when outcome='observed' then step end,
+    case when outcome='observed' then daily_limit end,
+    case when outcome='observed' then 30 end,
+    case when outcome='observed' then current_date end,
+    case when outcome='observed' then current_setting('TimeZone') end,
+    case when outcome='observed' then '00:00' end,
+    case when outcome='observed' then '23:59' end,
+    clock_timestamp(),pg_temp.s411(30));
+  end loop;
   reset role;
-  select coalesce(status_readback_generation::text,'null')||'/'||desired_generation::text
-    ||'/'||coalesce(observed_state,'null')
-  into result_value from app.provider_campaigns where id=pg_temp.s411(13);
+  select coalesce(campaign.last_status_read_generation::text,'null')||'/'
+    ||coalesce(campaign.status_readback_generation::text,'null')||'/'
+    ||campaign.desired_generation::text||'/'||coalesce(campaign.observed_state,'null')
+    ||'/'||(select count(*) from app.provider_campaign_transitions transition
+      where transition.provider_campaign_id=campaign.id and transition.kind='pause'
+        and transition.state='pending'
+        and transition.inputs_json->>'recoveryReason'='authorization_drift')::text
+  into result_value from app.provider_campaigns campaign where campaign.id=pg_temp.s411(13);
   raise exception using errcode='PT411',message='rollback synthetic scenario';
  exception when sqlstate 'PT411' then null;
  end;
@@ -121,24 +154,40 @@ begin
 end
 $case$;
 
-select is((select status_readback_generation from app.provider_campaigns where id=pg_temp.s411(13)),
-  null::bigint, 'a campaign never read back has no readback generation');
-select is(pg_temp.readback_case('observed','paused',10),'1/1/paused',
-  'a mapped Paused readback records the current desired generation');
-select is(pg_temp.readback_case('observed','completed',10),'1/1/active',
-  'a mapped Completed readback records the current desired generation');
-select is(pg_temp.readback_case('unavailable',null,null),'null/1/active',
-  'a failed read records no readback generation');
-select is(pg_temp.readback_case('observed','unknown',10),'null/1/active',
-  'an unmapped status records no readback generation');
-select is(pg_temp.readback_case('missing',null,null),'null/2/missing',
-  'a missing campaign records no readback generation');
-select is(pg_temp.readback_case('observed','completed',9),'2/2/stopped',
-  'a Completed readback that queues a drift Pause is current at the new generation');
-select is(pg_temp.readback_case('observed','paused',9),'2/2/paused',
-  'a Paused readback that settles drift is current at the new generation');
-select is(pg_temp.readback_case('observed','unknown',9),'null/2/active',
-  'an unmapped status that queues a drift Pause stays unproven at the new generation');
+select is((select array[last_status_read_generation,status_readback_generation]
+    from app.provider_campaigns where id=pg_temp.s411(13)),
+  array[null,null]::bigint[], 'a campaign never read back has no read generations');
+select is(pg_temp.reads_case(array['paused'],10),'1/null/1/paused/0',
+  'a first mapped Paused read records its generation but is not yet current evidence');
+select is(pg_temp.reads_case(array['completed'],10),'1/null/1/active/0',
+  'a first mapped Completed read records its generation but is not yet current evidence');
+select is(pg_temp.reads_case(array['unavailable'],null),'null/null/1/active/0',
+  'a failed read records no read generation');
+select is(pg_temp.reads_case(array['unknown'],10),'null/null/1/active/0',
+  'an unmapped status records no read generation');
+select is(pg_temp.reads_case(array['missing'],null),'null/null/2/missing/0',
+  'a missing campaign records no read generation');
+select is(pg_temp.reads_case(array['completed'],9),'2/null/2/stopped/1',
+  'a Completed read that queues a drift Pause records the new generation without proving it');
+select is(pg_temp.reads_case(array['paused'],9),'2/null/2/paused/0',
+  'a Paused read that settles drift records the new generation without proving it');
+select is(pg_temp.reads_case(array['unknown'],9),'null/null/2/active/1',
+  'an unmapped status that queues a drift Pause records no read generation');
+select is(pg_temp.reads_case(array['paused','paused'],10),'1/1/1/paused/0',
+  'a second mapped read at the same generation is current evidence');
+select is(pg_temp.reads_case(array['paused','unavailable','paused'],10),'1/1/1/paused/0',
+  'a failed read between two mapped reads does not reset the evidence');
+select is(pg_temp.reads_case(array['paused','intent','paused'],10),'2/null/2/paused/0',
+  'a read recorded after a newer intent, and possibly fetched before it, is not current evidence');
+select is(pg_temp.reads_case(array['paused','intent','paused','paused'],10),'2/2/2/paused/0',
+  'the next read after a newer intent is current evidence at its generation');
+-- An archived Completed campaign keeps reading Completed while the drift Pause
+-- it queued stays open. Recovery treats the repeat as an observation of that
+-- Pause's generation, so no new Pause is queued and the repeat is current.
+select is(pg_temp.reads_case(array['completed','completed'],9),'2/2/2/stopped/1',
+  'a repeat Completed read while the drift Pause is open is current at its generation');
+select is(pg_temp.reads_case(array['completed','completed','unknown'],9),'null/null/2/stopped/1',
+  'an unmapped status after current evidence clears it');
 
 -- The v3 read compares the recorded readback generation with the projected
 -- desired generation of an archived campaign.
@@ -148,6 +197,51 @@ update app.provider_campaigns set desired_state='paused',desired_generation=2,
   observed_state='stopped',status_readback_generation=1
 where id=pg_temp.s411(13);
 reset role;
+
+-- A recovery readback that commits while v3 runs must not pair its fresh
+-- generation with the older observation v2 projected. The stand-in v2 returns
+-- the real projection, then records an Active readback at the current
+-- generation, as a concurrent recovery commit would. It runs before any other
+-- v3 call so no cached plan still names the real v2.
+create function pg_temp.race_case() returns jsonb language plpgsql as $case$
+declare result_value jsonb;
+begin
+ begin
+  set local role provena_migrator;
+  alter function private.load_campaign_sending_state_v2(uuid,uuid,uuid)
+    rename to load_campaign_sending_state_v2_s411;
+  create function private.load_campaign_sending_state_v2(
+    p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid)
+  returns jsonb language plpgsql security definer set search_path = '' as $standin$
+  declare projection jsonb;
+  begin
+    projection := private.load_campaign_sending_state_v2_s411(
+      p_actor_member_id, p_actor_auth_user_id, p_role_id);
+    update app.provider_campaigns
+    set status_readback_generation = desired_generation, observed_state = 'active'
+    where id = '41100000-0000-4000-8000-000000000013';
+    return projection;
+  end
+  $standin$;
+  reset role;
+  set local role provena_web;
+  result_value := private.load_campaign_sending_state_v3(
+    pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4)) #> '{providerCampaigns,0}';
+  reset role;
+  raise exception using errcode='PT411',message='rollback synthetic race';
+ exception when sqlstate 'PT411' then null;
+ end;
+ return result_value;
+end
+$case$;
+create temporary table race_result as select pg_temp.race_case() as provider;
+select is((select provider->>'observedState' from race_result),'stopped',
+  'the race case pairs v3 with the observation projected before the concurrent readback');
+select is((select provider#>>'{currentEvidence,statusReadback}' from race_result),'false',
+  'a readback committed after the generations are read cannot confirm the older observation');
+select ok(pg_catalog.to_regprocedure('private.load_campaign_sending_state_v2_s411(uuid,uuid,uuid)') is null
+    and (select status_readback_generation from app.provider_campaigns where id=pg_temp.s411(13)) = 1,
+  'the race stand-in and its write roll back');
 
 set local role provena_web;
 select is(private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4))
@@ -176,6 +270,32 @@ select is((private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(1
 select is(private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(9),pg_temp.s411(4)),
   '{"outcome":"role_not_found"}'::jsonb, 'an actor mismatch reads nothing');
 reset role;
+
+-- Each provider campaign carries its own readback evidence.
+set local role provena_migrator;
+update app.provider_campaigns set status_readback_generation=1 where id=pg_temp.s411(13);
+update app.provider_campaigns set desired_state='paused',desired_generation=3,
+  observed_state='paused',status_readback_generation=3
+where id=pg_temp.s411(17);
+reset role;
+set local role provena_web;
+create temporary table multi_result as select
+  private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4)) as v3,
+  private.load_campaign_sending_state_v2(pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4)) as v2;
+reset role;
+select is((select item#>>'{currentEvidence,statusReadback}' from multi_result,
+    pg_catalog.jsonb_array_elements(v3->'providerCampaigns') item
+    where item->>'id' = pg_temp.s411(13)::text),
+  'false', 'a mailbox read back before its newest intent stays unproven beside a current one');
+select is((select item#>>'{currentEvidence,statusReadback}' from multi_result,
+    pg_catalog.jsonb_array_elements(v3->'providerCampaigns') item
+    where item->>'id' = pg_temp.s411(17)::text),
+  'true', 'a mailbox read back at its desired generation is current beside a stale one');
+select is((select pg_catalog.jsonb_agg(item.value #- '{currentEvidence,statusReadback}'
+      order by item.position) from multi_result,
+    pg_catalog.jsonb_array_elements(v3->'providerCampaigns') with ordinality as item(value, position)),
+  (select v2->'providerCampaigns' from multi_result),
+  'v3 keeps every provider campaign, in v2 order, with only the readback flag added');
 
 select * from finish();
 rollback;
