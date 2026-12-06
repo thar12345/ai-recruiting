@@ -435,6 +435,38 @@ describe("CampaignSendingProgress", () => {
     },
   );
 
+  it("keeps an archived Paused mailbox waiting until Instantly is read back at its generation", () => {
+    const initial = view().providerCampaigns[0]!;
+    const paused = {
+      ...initial,
+      mailboxHealthHalt: null,
+      launchState: known("paused" as const),
+      desiredState: known("paused" as const),
+      observedState: known("paused" as const),
+      currentEvidence: {
+        ...initial.currentEvidence,
+        generation: true,
+        statusReadback: false,
+      },
+    };
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={archivedView([paused])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    const mailboxes = screen.getByRole("list", {
+      name: sendingCopy.progress.mailboxesLabel,
+    });
+    expect(
+      within(mailboxes).getByText(sendingCopy.progress.waitingForConfirmation),
+    ).toBeVisible();
+    expect(
+      within(mailboxes).queryByText(sendingCopy.progress.launchStates.paused),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows an earlier failed step calmly once an archived mailbox's stop is confirmed", () => {
     const failedPause = {
       ...view().providerCampaigns[0]!.latestTransition!,

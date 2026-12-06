@@ -164,11 +164,14 @@ export function CampaignSendingProgress({
             archivedStop === null
               ? null
               : (provider.latestTransition?.failureCode ?? null);
+          // An archived Role's stop counts only through the same readback rule
+          // as its banner, so a stopped launch state alone still waits.
           const hasCurrentStateEvidence =
             launchState === "live"
               ? providerCampaignIsLive(provider)
               : launchState === "paused" || launchState === "stopped"
-                ? provider.currentEvidence.generation &&
+                ? !archived &&
+                  provider.currentEvidence.generation &&
                   known(provider.observedState) === launchState
                 : true;
           return (
