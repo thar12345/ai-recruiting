@@ -1390,6 +1390,25 @@ describe("schema compatibility", () => {
     // name, and no worker calls it, so the ledger floor and the worker minimum stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261205035245");
   });
+  it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
+    // The Company register adapter always selects inbox_released_at, which the released mailboxes
+    // revision added as the read's last column, and refuses a row without it rather than reading a
+    // released mailbox as held. Later migrations can move the web minimum on, so the revision the
+    // adapter needs is named here and the minimum stays at least it.
+    const releasedMailboxesRevision = "20261205035245";
+    expect(WEB_MIN_SCHEMA_REVISION >= releasedMailboxesRevision).toBe(true);
+    for (const [currentRevision, status] of [
+      ["20261203043659", "incompatible"],
+      [releasedMailboxesRevision, "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          { currentRevision, minimumRuntimeRevision: "20261130133859" },
+          releasedMailboxesRevision,
+        ).status,
+      ).toBe(status);
+    }
+  });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
     // and refuses a door that returns fourteen or a signal with no function key, so it must not run against
