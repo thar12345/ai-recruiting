@@ -246,7 +246,8 @@ describe("the Company sending register", () => {
       expect(screen.queryByText("Set up for Sr SDR")).toBeNull();
       expect(screen.queryByText("Ready")).toBeNull();
       expect(screen.queryByText(/safe to send/iu)).toBeNull();
-      expect(screen.getByText("Sends as Sarah Chen")).toBeVisible();
+      // A released mailbox sends for no Role, so it names no sender.
+      expect(screen.queryByText(/sends as/iu)).toBeNull();
       // The domain badge and the mailbox badge both read Released, each with
       // an icon beside its colour.
       const badges = screen
@@ -331,6 +332,8 @@ describe("the Company sending register", () => {
       expect(screen.queryByText("Ready")).toBeNull();
       expect(screen.getByText("Set up for Sr SDR")).toBeVisible();
       expect(screen.getByText("Released from Sr SDR")).toBeVisible();
+      // Both fixtures send as Sarah Chen; only the held mailbox names her.
+      expect(screen.getAllByText("Sends as Sarah Chen")).toHaveLength(1);
     });
   });
 

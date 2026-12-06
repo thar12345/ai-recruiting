@@ -287,22 +287,25 @@ export function CompanySendingRegister({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {isReleased(inbox) ? (
-                    <ReleasedBadge label={t("mailboxStatuses.released")} />
-                  ) : (
-                    <MailboxStatusBadge status={inbox.warmupStatus} />
-                  )}
                   {/*
                     The person, not a cap. Every mailbox sends the same number a
                     day under Provena's policy, so a per-mailbox cap badge here
                     carried no information and could disagree with the Outreach
-                    tab; who a mailbox sends as is what differs between them.
+                    tab; who a mailbox sends as is what differs between them. A
+                    released mailbox sends for no Role, so it names no sender.
                   */}
-                  <Badge variant="outline">
-                    {t("sendsAs", {
-                      person: `${inbox.firstName} ${inbox.lastName}`,
-                    })}
-                  </Badge>
+                  {isReleased(inbox) ? (
+                    <ReleasedBadge label={t("mailboxStatuses.released")} />
+                  ) : (
+                    <>
+                      <MailboxStatusBadge status={inbox.warmupStatus} />
+                      <Badge variant="outline">
+                        {t("sendsAs", {
+                          person: `${inbox.firstName} ${inbox.lastName}`,
+                        })}
+                      </Badge>
+                    </>
+                  )}
                 </div>
               </div>
             ))}
