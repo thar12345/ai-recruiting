@@ -98,6 +98,8 @@ admission and inactive provider preparation are in
     `private.release_members`. One transaction freezes an immutable
     `send_release_batches` row and members, creates `pending` enrollments, debits
     the day ledger, records address ownership and writes `contact_safety_checks`.
+    It reads every candidate's outreach policy in one
+    `private.outreach_conflict_reasons` call before deciding each candidate.
     Only then does `packages/application/src/sending/ordered-leads-add.ts` call
     the provider `leads.bulkAdd`, once, under fences. Each lead carries the custom
     variable `provena_enrollment_id`.

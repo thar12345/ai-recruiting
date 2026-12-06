@@ -6,7 +6,7 @@
 -- statement timeout. Synthetic rows only; the fixture skips the doors that
 -- create them, so it writes with triggers off.
 begin;
-select plan(18);
+select plan(19);
 set local track_functions = 'all';
 
 create function pg_temp.oc(n integer) returns uuid language sql immutable as $fn$
@@ -223,6 +223,25 @@ from (values(1002),(1006),(1007),(1009),(1013)) people(person);
 select pg_temp.history(6001,21,1001,31),pg_temp.history(6099,99,1001,32);
 insert into app.outreach_contact_identity_keys(contact_history_id,kind,normalized_value)
 values(pg_temp.oc(7013),'linkedin_url',private.normalize_linkedin_url('https://www.linkedin.com/in/oc412-1012/'));
+-- 1014 and 1016 are live Role 31 recipients matched only through a LinkedIn
+-- URL written in another form: 1014's profile is the one Role 32's live
+-- LinkedIn enrollment of 1015 targets, and 1015 carries no identifier of its
+-- own; 1016 shares a profile identifier, recorded through another connection,
+-- with 1017, whom Role 33 contacted.
+select pg_temp.person(person,'person'||person||'@example.test',null) from pg_catalog.generate_series(1014,1017) person;
+insert into app.person_identifiers(person_id,kind,provider_connection_id,raw_value,normalized_value,is_primary,first_seen_at,last_seen_at) values
+  (pg_temp.oc(1014),'linkedin_url',null,'http://LinkedIn.com/in/OC412-Profile-14?trk=public_profile','linkedin.com/in/oc412-profile-14',true,now(),now()),
+  (pg_temp.oc(1016),'linkedin_url',pg_temp.oc(41),'https://www.linkedin.com/m/in/OC412-Shared-16/','linkedin.com/in/oc412-shared-16',true,now(),now()),
+  (pg_temp.oc(1017),'linkedin_url',null,'linkedin.com/in/oc412-shared-16#experience','linkedin.com/in/oc412-shared-16',true,now(),now());
+select pg_temp.enroll(2000+person,person,21,31,61,51,'active') from (values(1014),(1016)) people(person);
+insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,status,published_at)
+values(pg_temp.oc(104015),pg_temp.oc(62),pg_temp.oc(72),pg_temp.oc(82),pg_temp.oc(204015),pg_temp.oc(32),pg_temp.oc(1015),'enrolled',now());
+insert into app.sequence_enrollments(id,campaign_membership_id,candidacy_id,person_id,channel,status,provider_connection_id,idempotency_key,company_id,
+  linkedin_version_id,linkedin_sender_context_id,linkedin_sender_account_id,linkedin_review_id,linkedin_rendering_json,linkedin_profile_url,
+  linkedin_first_eligible_at,linkedin_queue_entered_at)
+values(pg_temp.oc(4015),pg_temp.oc(104015),pg_temp.oc(204015),pg_temp.oc(1015),'linkedin','active',pg_temp.oc(41),'oc412-4015',pg_temp.oc(21),
+  pg_temp.oc(4115),pg_temp.oc(4215),pg_temp.oc(4315),pg_temp.oc(4415),'{}','https://www.linkedin.com/in/oc412-profile-14/',now(),now());
+select pg_temp.history(7017,21,1017,33);
 
 -- Controls: activation of each provider campaign, an activation whose subject
 -- belongs to the other provider campaign, a resume for every enrollment, a
@@ -236,7 +255,7 @@ select pg_temp.control(8001,81,1,'provider_campaign_transition',91,'activate'),
   pg_temp.control(8007,82,2,'send_release_batch',9002,'leads_add');
 select pg_temp.resume(8500+person,2000+person,person,case person when 1006 then 82 else 81 end,'resume'),
   pg_temp.control(8100+person,case person when 1006 then 82 else 81 end,10+person-1000,'enrollment_control_transition',8500+person,'lead_resume')
-from pg_catalog.generate_series(1001,1012) person where person not in (1009,1010);
+from pg_catalog.generate_series(1001,1016) person where person not in (1009,1010,1013,1015);
 select pg_temp.resume(8599,3001,1001,81,'stop'),pg_temp.control(8199,81,99,'enrollment_control_transition',8599,'lead_resume');
 -- Batch 9001 on mailbox 51 holds 1001, 1003 and 1004 unsettled and 1002
 -- settled as not dispatched; batch 9002 on mailbox 52 holds 1006.
@@ -250,7 +269,7 @@ insert into controls values
   ('leads batch 9001',pg_temp.oc(8005)),('leads with another campaign''s batch',pg_temp.oc(8006)),
   ('leads batch 9002',pg_temp.oc(8007)),('resume naming a stop',pg_temp.oc(8199)),('missing',pg_temp.oc(8999));
 insert into controls select 'resume '||person,pg_temp.oc(8100+person)
-from pg_catalog.generate_series(1001,1012) person where person not in (1009,1010);
+from pg_catalog.generate_series(1001,1016) person where person not in (1009,1010,1013,1015);
 insert into batches values('batch 9001',pg_temp.oc(9001)),('batch 9002',pg_temp.oc(9002)),('missing batch',pg_temp.oc(9999));
 
 -- State 1: every conflict present.
@@ -260,11 +279,11 @@ delete from app.outreach_contact_identity_keys where contact_history_id in (sele
 delete from app.outreach_contact_history where company_id=pg_temp.oc(21) and role_id<>pg_temp.oc(31);
 select pg_temp.compare(2);
 -- State 3: Role 32's live work stopped without proof, so it is only uncertain.
-update app.sequence_enrollments set status='stopped',completed_at=now(),stop_reason='manual' where id in (pg_temp.oc(4003),pg_temp.oc(4010));
+update app.sequence_enrollments set status='stopped',completed_at=now(),stop_reason='manual' where id in (pg_temp.oc(4003),pg_temp.oc(4010),pg_temp.oc(4015));
 select pg_temp.compare(3);
 -- State 4: Role 32's work and reservations are gone.
 delete from app.outreach_person_reservations where company_id=pg_temp.oc(21);
-delete from app.sequence_enrollments where id in (select pg_temp.oc(3000+person) from (values(1003),(1004),(1010),(1011)) people(person));
+delete from app.sequence_enrollments where id in (select pg_temp.oc(3000+person) from (values(1003),(1004),(1010),(1011),(1015)) people(person));
 select pg_temp.compare(4);
 reset role;
 
@@ -280,8 +299,10 @@ select is((select pg_catalog.array_agg(distinct coalesce(legacy,'none') order by
 select is((select pg_catalog.jsonb_object_agg(label,coalesce(current_form,'none')) from compared where state=1 and label like 'resume %'),
   '{"resume 1001":"none","resume 1002":"prior_role_contact","resume 1003":"concurrent_outreach","resume 1004":"outcome_uncertain",
     "resume 1005":"prior_role_contact","resume 1006":"prior_role_contact","resume 1007":"prior_role_contact","resume 1008":"concurrent_outreach",
-    "resume 1011":"outcome_uncertain","resume 1012":"prior_role_contact","resume naming a stop":"none"}'::jsonb,
-  'a resume reads only its own recipient, whatever its status: same person, shared address, frozen key, live and kept reservations');
+    "resume 1011":"outcome_uncertain","resume 1012":"prior_role_contact","resume 1014":"concurrent_outreach","resume 1016":"prior_role_contact",
+    "resume naming a stop":"none"}'::jsonb,
+  'a resume reads only its own recipient, whatever its status: same person, shared address, frozen key, live and kept reservations, '
+    ||'and a LinkedIn URL in another form shared with an identifier or another Role''s enrollment');
 select is((select pg_catalog.jsonb_object_agg(label,coalesce(current_form,'none')) from compared where state=2 and label in
     ('activate mailbox 52','activate with another campaign''s transition','pause','missing','leads with another campaign''s batch','resume 1007')),
   '{"activate mailbox 52":"none","activate with another campaign''s transition":"none","pause":"none","missing":"none",
@@ -293,10 +314,13 @@ select is((select pg_catalog.jsonb_object_agg(label,coalesce(current_form,'none'
     "leads batch 9002":"prior_role_contact","missing batch":"none"}'::jsonb,
   'an activation reads only its own mailbox and a batch only its unsettled members');
 
--- Cost at the size of the Company whose activations timed out: 500 live
--- recipients on one mailbox, 3,500 contact-history rows for another Role over
--- 1,750 people, 500 of that Role's finished enrollments and 1,700 messages.
--- Recipient 10001 shares an address with 20001, whom the other Role contacted.
+-- Cost at the size of the Company whose activations timed out, in the shape
+-- production writes it: 524 enrollments, 500 of them live recipients on one
+-- mailbox; 3,556 contact-history rows for two other Roles over 1,778 people,
+-- each with the identity keys record_outreach_contact freezes for it; and 1,668
+-- sent messages. A Company message always carries its Role
+-- (messages_matching_check), so none can reach the Role-less message branch.
+-- Recipient 10001 shares an address with 20001, whom another Role contacted.
 set local session_replication_role = replica;
 set local role provena_migrator;
 insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
@@ -306,21 +330,25 @@ values(pg_temp.oc(181),pg_temp.oc(161),pg_temp.oc(131),pg_temp.oc(121),pg_temp.o
 insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json,ledger_day)
 values(pg_temp.oc(191),pg_temp.oc(181),pg_temp.oc(161),pg_temp.oc(131),pg_temp.oc(121),'authorize_day','activate','running',1,pg_catalog.repeat('1',64),'{}',current_date);
 select pg_temp.person(person,'string'||person||'@example.test','oc412-string-'||person) from pg_catalog.generate_series(10001,10500) person;
-select pg_temp.person(person,'string'||person||'@example.test','oc412-string-'||person) from pg_catalog.generate_series(20001,21750) person;
+select pg_temp.person(person,'string'||person||'@example.test','oc412-string-'||person) from pg_catalog.generate_series(20001,21778) person;
 select pg_temp.address(610001,10001,'shared.string@example.test'),pg_temp.address(620001,20001,'shared.string@example.test');
 select pg_temp.enroll(person+100000,person,121,131,161,151,'active') from pg_catalog.generate_series(10001,10500) person;
-select pg_temp.enroll(person+100000,person,121,132,162,152,'completed_no_response') from pg_catalog.generate_series(20001,20500) person;
-select pg_temp.history(person+30000,121,person,132),pg_temp.history(person+60000,121,person,132) from pg_catalog.generate_series(20001,21750) person;
+select pg_temp.enroll(person+100000,person,121,132,162,152,'completed_no_response') from pg_catalog.generate_series(20001,20024) person;
+select pg_temp.history(person+30000,121,person,132),pg_temp.history(person+60000,121,person,133) from pg_catalog.generate_series(20001,21778) person;
+insert into app.outreach_contact_identity_keys(contact_history_id,kind,normalized_value)
+select history.id,identifier.kind,identifier.normalized_value
+from app.outreach_contact_history history cross join lateral private.person_contact_identifiers(history.person_id) identifier
+where history.company_id=pg_temp.oc(121);
 insert into app.messages(conversation_id,company_id,role_id,candidacy_id,person_id,channel,direction,sender_actor_kind,body_text,
   provider_connection_id,delivery_status,occurred_at,sent_at)
 select pg_temp.oc(400000+n),pg_temp.oc(121),pg_temp.oc(132),pg_temp.oc(410000+n),pg_temp.oc(20000+n),'email','outbound','system','Synthetic',
   pg_temp.oc(41),'sent',now()-interval '2 days',now()-interval '2 days'
-from pg_catalog.generate_series(1,1700) n;
+from pg_catalog.generate_series(1,1668) n;
 select pg_temp.control(8401,181,1,'provider_campaign_transition',191,'activate'),pg_temp.control(8402,181,2,'send_release_batch',9401,'leads_add');
 select pg_temp.batch(9401,121,131,161,181,151);
 select pg_temp.member(9401,person+100000,person,151,'not_observed') from pg_catalog.generate_series(10001,10500) person;
-analyze app.sequence_enrollments,app.campaign_memberships,app.outreach_contact_history,app.person_identifiers,app.contact_methods,
-  app.messages,app.send_release_batch_members;
+analyze app.sequence_enrollments,app.campaign_memberships,app.outreach_contact_history,app.outreach_contact_identity_keys,
+  app.person_identifiers,app.contact_methods,app.messages,app.send_release_batch_members;
 reset role;
 set local session_replication_role = origin;
 
@@ -341,6 +369,14 @@ update cost set sets=pg_temp.calls('private.outreach_conflict_reasons(uuid,uuid,
   normalized=pg_temp.calls('private.normalize_linkedin_url(text)')-normalized,elapsed=pg_catalog.clock_timestamp()-started_at where check_name='leads';
 reset role;
 
+select is(pg_catalog.jsonb_build_object(
+    'enrollments',(select pg_catalog.count(*) from app.sequence_enrollments where company_id=pg_temp.oc(121)),
+    'history',(select pg_catalog.count(*) from app.outreach_contact_history where company_id=pg_temp.oc(121)),
+    'unkeyedHistory',(select pg_catalog.count(*) from app.outreach_contact_history history where history.company_id=pg_temp.oc(121)
+      and not exists(select 1 from app.outreach_contact_identity_keys frozen where frozen.contact_history_id=history.id)),
+    'messages',(select pg_catalog.count(*) from app.messages where company_id=pg_temp.oc(121))),
+  '{"enrollments":524,"history":3556,"unkeyedHistory":0,"messages":1668}'::jsonb,
+  'the Company has the production volumes, and every contact-history row carries its frozen identity keys');
 select is((select pg_catalog.jsonb_object_agg(check_name,result) from cost),'{"activate":"prior_role_contact","leads":"prior_role_contact"}'::jsonb,
   'at that size both checks still find the one recipient another Role contacted');
 select is((select pg_catalog.jsonb_object_agg(check_name,sets) from cost),'{"activate":1,"leads":1}'::jsonb,
@@ -351,12 +387,13 @@ select is((select pg_catalog.jsonb_object_agg(check_name,singles) from cost),'{"
 -- in scope and once per enrollment, not once per recipient for each of them.
 select cmp_ok((select pg_catalog.max(normalized) from cost),'<=',
   (select pg_catalog.count(*) from app.person_identifiers identifier where identifier.kind='linkedin_url' and identifier.person_id in
-    (select pg_temp.oc(person) from pg_catalog.generate_series(10001,10500) person union all select pg_temp.oc(person) from pg_catalog.generate_series(20001,21750) person))
+    (select pg_temp.oc(person) from pg_catalog.generate_series(10001,10500) person union all select pg_temp.oc(person) from pg_catalog.generate_series(20001,21778) person))
   +(select pg_catalog.count(*) from app.sequence_enrollments where company_id=pg_temp.oc(121)),
   'profile URLs are normalized a bounded number of times, not once per recipient per row');
 select cmp_ok((select pg_catalog.max(normalized) from cost),'>',0::bigint,'the workload does normalize profile URLs');
--- Backstop only; the structural assertions above are the guard.
-select cmp_ok((select pg_catalog.max(elapsed) from cost),'<',interval '20 seconds',
+-- Backstop only; the structural assertions above are the guard. The first
+-- check after the bulk load is the slower one, at about 4 seconds locally.
+select cmp_ok((select pg_catalog.max(elapsed) from cost),'<',interval '10 seconds',
   'each check finishes far inside the worker''s 60-second statement timeout');
 
 select * from finish();
