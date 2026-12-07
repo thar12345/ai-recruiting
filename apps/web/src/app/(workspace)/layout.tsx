@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { deploymentEnvironmentAccent } from "@/design-system/environment-accent";
 import { loadChatShellData } from "@/features/chat/chat-shell-data";
 import { ChatShell } from "@/features/chat/components/chat-shell";
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
@@ -28,6 +29,7 @@ export default async function WorkspaceLayout({
   return (
     <SequenceDraftProvider memberId={activeMember.id}>
       <ChatShell
+        environment={deploymentEnvironmentAccent}
         hasMoreRecent={shell.status === "ready" && shell.hasMore}
         member={member}
         recent={shell.status === "ready" ? shell.recent : null}

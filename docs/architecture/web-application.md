@@ -119,8 +119,8 @@ Layouts:
 
 - `layout.tsx` is the root: intl provider, theme provider, tooltip provider, font
   and metadata from the `App` catalog.
-- `v2/layout.tsx` is the shell of the UI preview. It loads the Figtree and Fraunces
-  fonts for `/v2` only and renders the sidebar. The sidebar's held-reply count is
+- `v2/layout.tsx` is the shell of the UI preview. It defines its own Figtree and
+  Fraunces font variables and renders the sidebar. The sidebar's held-reply count is
   `sampleHeldReplyCountPlaceholder` from `features/v2/shell/`, a sample value until
   the Triage screen is wired. The layout imports no auth, database, workflow or
   sample-data code.
@@ -366,23 +366,29 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 - Primitives are shadcn components on Base UI in `apps/web/src/components/ui/`.
   Product components are in `apps/web/src/components/product/`.
 - `apps/web/src/app/globals.css` (Tailwind) maps semantic colour tokens as
-  `--color-*`, with light values in `:root` and dark in `.dark`. The root layout
-  sets `data-environment-accent` from `NEXT_PUBLIC_APP_ENV` through
-  `apps/web/src/design-system/environment-accent.ts`. The environment palette
-  colours actions, focus rings, the warning status and the chart ramp. Staging
-  uses orange, production uses purple, and local and test use blue. Type roles
-  are `type-*` utilities such as `type-page-title`, `type-body` and
+  `--color-*`, with light values in `:root` and dark in `.dark`. The palette
+  follows the public landing page: cool white surfaces, navy text and sidebar,
+  and one slate-blue accent. It is the same in every environment. Staging and
+  local show a badge under the sidebar wordmark and beside the phone header's,
+  named from `NEXT_PUBLIC_APP_ENV` by
+  `apps/web/src/design-system/environment-accent.ts`.
+  Type roles are `type-*` utilities such as `type-page-title`, `type-body` and
   `type-label`. Explicit `text-sm` and `text-xs` compatibility sizes exist.
+- Text uses Figtree (`font-sans`). Page, display and brand titles use Fraunces
+  (`font-display`), as the landing page's headlines do. The root layout imports
+  both Fontsource stylesheets, which cover Latin and Latin Extended.
 - The `/v2` preview adds `--v2-*` colour tokens, `type-v2-*` type roles and the
   `font-v2-sans` and `font-v2-serif` families. They have the same value in every
-  environment, so the preview keeps one green accent, and the environment shows as
-  a badge instead. The fonts come from `next/font/local` over Fontsource files and
-  load only under `/v2`. Every other route keeps Instrument Sans.
+  environment, so the preview keeps one green accent and shows the environment as
+  a badge.
 - `apps/web/src/design-system/colour-registry.ts` groups specimens, with label keys
   typed against `apps/web/messages/en.json`. `/dev/design-system` renders it.
 - Policy tests: `apps/web/src/test/policies/colour-policy.test.ts` audits CSS, TSX
-  and SVG for raw colours, palette utilities, registry drift and environment
-  accents that do not override the same mapped tokens in both modes.
+  and SVG for raw colours, palette utilities and registry drift. Raw colours are
+  allowed only in the `:root` and `.dark` token blocks, so a block that recolours
+  one environment fails it, and
+  `apps/web/src/design-system/environment-accent.test.ts` checks that no such
+  block exists.
   `localized-copy-policy.test.ts` runs the real ESLint config to prove raw JSX text
   and text-like props are rejected.
 - i18n uses next-intl with the single locale `en`, in `apps/web/src/i18n/`. The

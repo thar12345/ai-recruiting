@@ -6,10 +6,17 @@
 
 @theme inline {
   --font-heading: var(--font-sans);
+  /*
+   * The root layout imports both Fontsource stylesheets, which cover Latin and
+   * Latin Extended through unicode-range. The full Fraunces file carries the
+   * SOFT and WONK axes the landing page's headlines set.
+   */
   --font-sans:
-    "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui,
-    sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-    "Noto Color Emoji";
+    "Figtree Variable", ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  /* Page, display and brand titles, set like the landing page's headlines. */
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-display--font-variation-settings: "SOFT" 100, "WONK" 0;
   --text-hero-title: 2.75rem;
   --text-hero-title--line-height: 1.15;
   --text-display-title: 1.875rem;
@@ -18,8 +25,8 @@
   --text-brand-title--line-height: 1.3;
   --text-overlay-title: 1rem;
   --text-overlay-title--line-height: 1.3;
-  --text-page-title: 1.125rem;
-  --text-page-title--line-height: 1.3;
+  --text-page-title: 1.5rem;
+  --text-page-title--line-height: 1.2;
   --text-section-title: 0.875rem;
   --text-section-title--line-height: 1.4;
   --text-body: 0.8125rem;
@@ -64,7 +71,7 @@
   --text-v2-label--line-height: 1.4;
   --text-v2-mono: 0.78125rem;
   --text-v2-mono--line-height: 1.45;
-  --tracking-page-title: -0.01em;
+  --tracking-page-title: -0.015em;
   --tracking-display-title: -0.025em;
   --tracking-table-heading: 0.06em;
   /* Wider than 768px: Triage's list and thread sit side by side (\`split:\`). */
@@ -264,55 +271,51 @@
   --sidebar-width: 11.75rem;
   --sidebar-width-mobile: 18rem;
   --sidebar-width-icon: 3rem;
-  --background: #faf9f7;
-  --foreground: #1c1917;
+  --background: #f8fafb;
+  --foreground: #0e1c2a;
   --card: #ffffff;
-  --card-foreground: #1c1917;
+  --card-foreground: #0e1c2a;
   --popover: #ffffff;
-  --popover-foreground: #1c1917;
-  --primary: #ad3c00;
-  --primary-hover: #8e3000;
+  --popover-foreground: #0e1c2a;
+  --primary: #315970;
+  --primary-hover: #244457;
   --primary-foreground: #ffffff;
-  --secondary: #f3f1ec;
-  --secondary-foreground: #1c1917;
+  --secondary: #f2f5f6;
+  --secondary-foreground: #0e1c2a;
   --secondary-hover: color-mix(
     in oklch,
     var(--secondary),
     var(--foreground) 5%
   );
-  --muted: #f3f1ec;
-  --muted-foreground: #686158;
-  --accent: #fee9db;
-  --accent-foreground: #8e3000;
+  --muted: #f2f5f6;
+  --muted-foreground: #4e616c;
+  --accent: #e6eef2;
+  --accent-foreground: #244457;
   --destructive: #a03830;
   --success: #2f6338;
   --success-foreground: #ffffff;
-  --warning: #963900;
+  --warning: #8a4b00;
   --warning-foreground: #ffffff;
-  --info: #3b638f;
+  --info: #364b58;
   --info-foreground: #ffffff;
-  --border: #e8e4dd;
-  --input: #d8d3ca;
-  --ring: #ad3c00;
-  --chart-1: #ffd7bd;
-  --chart-2: #ed903f;
-  --chart-3: #ad3c00;
-  --chart-4: #792c06;
-  --chart-5: #3f1b0a;
+  --border: #d6e1e6;
+  --input: #c4d3db;
+  --ring: #315970;
+  --chart-1: #c9e0eb;
+  --chart-2: #8fb3c7;
+  --chart-3: #5a8199;
+  --chart-4: #315970;
+  --chart-5: #19323e;
   --radius: 0.625rem;
-  --sidebar: #211d18;
-  --sidebar-foreground: #cfc7ba;
-  --sidebar-primary: #ad3c00;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #383026;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #383026;
-  --sidebar-ring: #ef8f46;
-  /*
-   * The --v2-* tokens hold in every environment. The warning pair is written as
-   * oklch() because environment-accent.test.ts reads any warm six-digit hex in
-   * these blocks as the brand gold that each environment must recolour.
-   */
+  --sidebar: #0e1c2a;
+  --sidebar-foreground: #c4d3db;
+  --sidebar-primary: #b5d4e4;
+  --sidebar-primary-foreground: #0e1c2a;
+  --sidebar-accent: #19323e;
+  --sidebar-accent-foreground: #f6f9fa;
+  --sidebar-border: #19323e;
+  --sidebar-ring: #b5d4e4;
+  /* The /v2 preview's palette. */
   --v2-surface: #ffffff;
   --v2-foreground: #171816;
   --v2-muted-foreground: #555751;
@@ -335,49 +338,49 @@
 
 .dark {
   color-scheme: dark;
-  --background: #000000;
-  --foreground: #f4f4f5;
-  --card: #0b0b0d;
-  --card-foreground: #f4f4f5;
-  --popover: #151517;
-  --popover-foreground: #f4f4f5;
-  --primary: #e36b16;
-  --primary-hover: #f58a34;
-  --primary-foreground: #09090b;
-  --secondary: #202023;
-  --secondary-foreground: #f4f4f5;
+  --background: #0b1620;
+  --foreground: #f6f9fa;
+  --card: #0e1c2a;
+  --card-foreground: #f6f9fa;
+  --popover: #12232f;
+  --popover-foreground: #f6f9fa;
+  --primary: #b5d4e4;
+  --primary-hover: #c9e0eb;
+  --primary-foreground: #0b1620;
+  --secondary: #19323e;
+  --secondary-foreground: #f6f9fa;
   --secondary-hover: color-mix(
     in oklch,
     var(--secondary),
     var(--foreground) 5%
   );
-  --muted: #19191c;
-  --muted-foreground: #a9a9b1;
-  --accent: #44220f;
-  --accent-foreground: #f4f4f5;
+  --muted: #13232f;
+  --muted-foreground: #a9bcc7;
+  --accent: #19323e;
+  --accent-foreground: #f6f9fa;
   --destructive: #df8a82;
   --success: #8bc991;
-  --success-foreground: #09090b;
-  --warning: #ff9b4f;
-  --warning-foreground: #09090b;
-  --info: #8fb5e5;
-  --info-foreground: #09090b;
-  --border: #2d2d32;
-  --input: #626269;
-  --ring: #e36b16;
-  --chart-1: #ffb987;
-  --chart-2: #e36b16;
-  --chart-3: #ad3c00;
-  --chart-4: #792c06;
-  --chart-5: #44220f;
-  --sidebar: #000000;
-  --sidebar-foreground: #d4d4d8;
-  --sidebar-primary: #e36b16;
-  --sidebar-primary-foreground: #09090b;
-  --sidebar-accent: #202023;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #2d2d32;
-  --sidebar-ring: #f58a34;
+  --success-foreground: #0b1620;
+  --warning: #e8b465;
+  --warning-foreground: #0b1620;
+  --info: #9fb8c6;
+  --info-foreground: #0b1620;
+  --border: #24404f;
+  --input: #4e6a7a;
+  --ring: #b5d4e4;
+  --chart-1: #e6eef2;
+  --chart-2: #b5d4e4;
+  --chart-3: #7fa3b8;
+  --chart-4: #4d7790;
+  --chart-5: #2b4a5c;
+  --sidebar: #08121b;
+  --sidebar-foreground: #c4d3db;
+  --sidebar-primary: #b5d4e4;
+  --sidebar-primary-foreground: #0b1620;
+  --sidebar-accent: #19323e;
+  --sidebar-accent-foreground: #f6f9fa;
+  --sidebar-border: #19323e;
+  --sidebar-ring: #c9e0eb;
   --v2-surface: #000000;
   --v2-foreground: #f4f4f5;
   --v2-muted-foreground: #a1a1aa;
@@ -396,77 +399,6 @@
   --v2-error: #ec9a91;
   --v2-chart-1: #5fa548;
   --v2-chart-2: #9a80e0;
-}
-
-/*
- * The root layout names the deployment's accent so people can tell which
- * environment they are in: staging keeps the base orange above, production is
- * purple and local development is blue. Each accent recolours the actions,
- * focus rings, warning status and chart ramp, and overrides the same tokens
- * in both modes; `:root.dark` outranks the light override in dark mode.
- */
-:root[data-environment-accent="production"] {
-  --primary: #6222b3;
-  --primary-hover: #4e138e;
-  --accent: #efe3ff;
-  --accent-foreground: #4e138e;
-  --ring: #6222b3;
-  --sidebar-primary: #6222b3;
-  --sidebar-ring: #b183f6;
-  --warning: #541c91;
-  --chart-1: #e3cfff;
-  --chart-2: #a776ef;
-  --chart-3: #6222b3;
-  --chart-4: #46137f;
-  --chart-5: #2b104a;
-}
-
-:root.dark[data-environment-accent="production"] {
-  --primary: #ad70ff;
-  --primary-hover: #c095ff;
-  --accent: #351951;
-  --accent-foreground: #f4f4f5;
-  --ring: #ad70ff;
-  --sidebar-primary: #ad70ff;
-  --sidebar-ring: #c095ff;
-  --warning: #c293ff;
-  --chart-1: #d7b5ff;
-  --chart-2: #ad70ff;
-  --chart-3: #6222b3;
-  --chart-4: #46137f;
-  --chart-5: #351951;
-}
-
-:root[data-environment-accent="local"] {
-  --primary: #1742bc;
-  --primary-hover: #123397;
-  --accent: #e2ebff;
-  --accent-foreground: #123397;
-  --ring: #1742bc;
-  --sidebar-primary: #1742bc;
-  --sidebar-ring: #7da5ff;
-  --warning: #15378f;
-  --chart-1: #ceddff;
-  --chart-2: #709aff;
-  --chart-3: #1742bc;
-  --chart-4: #18317b;
-  --chart-5: #112247;
-}
-
-:root.dark[data-environment-accent="local"] {
-  --primary: #4a86ff;
-  --primary-hover: #679aff;
-  --accent: #182b53;
-  --accent-foreground: #f4f4f5;
-  --ring: #4a86ff;
-  --sidebar-primary: #4a86ff;
-  --sidebar-ring: #679aff;
-  --warning: #79a9ff;
-  --chart-1: #b6ceff;
-  --chart-2: #4a86ff;
-  --chart-3: #1742bc;
-  --chart-4: #18317b;
-  --chart-5: #182b53;
 }
 
 @layer base {
