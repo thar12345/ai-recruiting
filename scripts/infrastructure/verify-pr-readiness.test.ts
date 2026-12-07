@@ -435,7 +435,10 @@ test("the CLI fails closed on an unknown range and rejects bad arguments", () =>
       "HEAD",
     ]);
     assert.equal(unknown.status, 1);
-    assert.match(unknown.stdout, /Could not list the files changed/u);
+    assert.match(
+      unknown.stdout,
+      /Could not (?:read the commits|list the files changed)/u,
+    );
 
     for (const args of [
       ["--body"],
@@ -600,40 +603,68 @@ test("Review needs the final-pass form, and a state named Pending is evidence", 
   );
 });
 
+const revertCommit =
+  'Revert "Show the roles screen"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.\n';
+const revertMerge =
+  'Revert "Merge pull request #1201"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to 89abcdef0123456789abcdef0123456789abcdef.\n';
+
 test("a dependency bot's update and a GitHub revert are not checked", () => {
   for (const bot of ["dependabot[bot]", "renovate[bot]"])
-    assert.match(exemptionReason("", bot) ?? "", /dependency bot/u, bot);
+    assert.match(exemptionReason("", bot, []) ?? "", /dependency bot/u, bot);
   for (const author of ["Copilot", "some-coding-agent[bot]", "octocat"])
-    assert.equal(exemptionReason(body(), author), null, author);
+    assert.equal(exemptionReason(body(), author, []), null, author);
   for (const revert of [
     "Reverts provena-eng/provena-os#1201",
     "Reverts provena-eng/provena-os#1201\r\n\r\nBroke the roles screen at phone width.",
   ])
-    assert.match(exemptionReason(revert, "octocat") ?? "", /revert/u, revert);
+    for (const commits of [[revertCommit], [revertMerge, revertCommit]])
+      assert.match(
+        exemptionReason(revert, "octocat", commits) ?? "",
+        /revert/u,
+        revert,
+      );
   for (const checked of [
     body(),
     "This reverts provena-eng/provena-os#1201 and adds a guard.",
     "Reverts #1201",
   ])
-    assert.equal(exemptionReason(checked, "octocat"), null, checked);
+    assert.equal(
+      exemptionReason(checked, "octocat", [revertCommit]),
+      null,
+      checked,
+    );
+  // A revert body is not enough: every commit must be a git revert.
+  for (const commits of [
+    [],
+    [revertCommit, "fix(roles): keep the empty state\n"],
+    ["Revert the roles screen by hand\n"],
+  ])
+    assert.equal(
+      exemptionReason(
+        "Reverts provena-eng/provena-os#1201",
+        "octocat",
+        commits,
+      ),
+      null,
+      commits.join("|"),
+    );
 });
 
 test("the CLI reports an exempt pull request without checking it", () => {
   const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
   try {
     const template = join(directory, "template.md");
-    const revert = join(directory, "revert.md");
     writeFileSync(template, read(".github/PULL_REQUEST_TEMPLATE.md"));
-    writeFileSync(revert, "Reverts provena-eng/provena-os#1201\n");
     const range = ["--base", "HEAD", "--head", "HEAD"];
-    for (const args of [
-      ["--body-file", template, ...range, "--author", "dependabot[bot]"],
-      ["--body-file", revert, ...range, "--author", "octocat"],
-    ]) {
-      const result = cli(args);
-      assert.equal(result.status, 0, args.join(" "));
-      assert.match(result.stdout, /^PR readiness: not checked: /mu);
-    }
+    const result = cli([
+      "--body-file",
+      template,
+      ...range,
+      "--author",
+      "dependabot[bot]",
+    ]);
+    assert.equal(result.status, 0, result.stdout);
+    assert.match(result.stdout, /^PR readiness: not checked: /mu);
     assert.equal(
       cli([
         "--body-file",
@@ -829,4 +860,36 @@ test("emphasis and code spans do not hide N/A or a placeholder", () => {
     ),
     [],
   );
+});
+
+test("the CLI exempts a revert body only when every commit is a git revert", () => {
+  const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
+  try {
+    const repository = join(directory, "repository");
+    const revert = join(directory, "revert.md");
+    writeFileSync(revert, "Reverts provena-eng/provena-os#1201\n");
+    fixtureGit(directory, ["init", "-q", "-b", "main", repository]);
+    writeFileSync(join(repository, "card.tsx"), "export {};\n");
+    fixtureGit(repository, ["add", "card.tsx"]);
+    fixtureGit(repository, ["commit", "-q", "-m", "add the card"]);
+    fixtureGit(repository, ["revert", "--no-edit", "HEAD"]);
+    const run = (base: string) =>
+      spawnSync(
+        process.execPath,
+        [script, "--body-file", revert, "--base", base, "--head", "HEAD"],
+        { cwd: repository, encoding: "utf8" },
+      );
+    const reverted = run("HEAD~1");
+    assert.equal(reverted.status, 0, reverted.stdout);
+    assert.match(reverted.stdout, /^PR readiness: not checked: /mu);
+
+    writeFileSync(join(repository, "card.tsx"), "export const card = 1;\n");
+    fixtureGit(repository, ["add", "card.tsx"]);
+    fixtureGit(repository, ["commit", "-q", "-m", "keep part of the card"]);
+    const mixed = run("HEAD~2");
+    assert.equal(mixed.status, 1, mixed.stdout);
+    assert.match(mixed.stdout, /Add the `## Readiness` section/u);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 });

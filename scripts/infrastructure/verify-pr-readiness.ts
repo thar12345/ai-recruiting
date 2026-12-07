@@ -37,6 +37,9 @@ const DEFAULT_BRANCH = "origin/main";
 const DEPENDENCY_BOTS = new Set(["dependabot[bot]", "renovate[bot]"]);
 // The first line GitHub's Revert button writes into the pull request body.
 const GITHUB_REVERT = /^Reverts [\w.-]+\/[\w.-]+#\d+$/u;
+// The line `git revert` writes, for a plain commit and for a merge commit.
+const REVERT_COMMIT =
+  /^This reverts commit [0-9a-f]{7,40}(?:\.|, reversing)$/mu;
 const BARE_NEGATIVE =
   /^(?:n\/?a|none|no|nothing|not applicable|not needed|not run|-+)\.?$/iu;
 // A label such as "None:" or "Not needed:" with nothing after the colon.
@@ -202,12 +205,20 @@ function hasReason(value: string, prefix: string): boolean {
 /**
  * Pull requests the Readiness section does not describe: a dependency bot's
  * version update, and a pull request GitHub's Revert button opened, which undoes
- * a merged change rather than adding one.
+ * a merged change rather than adding one. The body is the author's to edit, so a
+ * revert also needs every commit to be a `git revert`; a forward fix pushed onto
+ * the revert branch makes it an ordinary pull request again.
  */
-export function exemptionReason(body: string, author: string): string | null {
+export function exemptionReason(
+  body: string,
+  author: string,
+  commitMessages: readonly string[],
+): string | null {
   if (DEPENDENCY_BOTS.has(author)) return "a dependency bot opened it";
   const first = normalizeBody(body).trim().split("\n")[0]?.trim() ?? "";
-  return GITHUB_REVERT.test(first)
+  return GITHUB_REVERT.test(first) &&
+    commitMessages.length > 0 &&
+    commitMessages.every((message) => REVERT_COMMIT.test(message))
     ? "it is a GitHub revert of a merged pull request"
     : null;
 }
@@ -318,6 +329,20 @@ function checkedSince(): Date | null {
   return committed === "" ? null : new Date(committed);
 }
 
+function commitMessages(base: string, head: string): string[] {
+  const result = spawnSync(
+    "git",
+    ["log", "--format=%B%x00", `${base}..${head}`],
+    {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (result.status !== 0)
+    throw new Error(`Could not read the commits between ${base} and ${head}.`);
+  return result.stdout.split("\0").filter((message) => message.trim() !== "");
+}
+
 function changedFiles(base: string, head: string): string[] {
   const result = spawnSync(
     "git",
@@ -393,14 +418,18 @@ function main(argv: readonly string[]): number {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
-  const exempt = exemptionReason(body, options.author);
-  if (exempt !== null) {
-    process.stdout.write(`PR readiness: not checked: ${exempt}.\n`);
-    return 0;
-  }
   let problems: string[];
   let grandfathered = false;
   try {
+    const exempt = exemptionReason(
+      body,
+      options.author,
+      commitMessages(options.base, options.head),
+    );
+    if (exempt !== null) {
+      process.stdout.write(`PR readiness: not checked: ${exempt}.\n`);
+      return 0;
+    }
     const since = options.createdAt === undefined ? null : checkedSince();
     grandfathered =
       since !== null &&
