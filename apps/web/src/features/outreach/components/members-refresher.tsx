@@ -70,7 +70,11 @@ export function MembersRefreshProvider({
   const [announced, setAnnounced] = useState(false);
   const run = useCallback(
     (announce: boolean) => {
-      if (refreshing) return;
+      if (refreshing) {
+        // A Member who asks during an automatic refresh still hears that one.
+        if (announce) setAnnounced(true);
+        return;
+      }
       setAnnounced(announce);
       startRefresh(() => router.refresh());
     },
@@ -83,10 +87,12 @@ export function MembersRefreshProvider({
     const background = () => {
       if (!outreachRefreshIsBlocked()) run(false);
     };
-    const timer = window.setInterval(
-      background,
-      pendingMembers ? 20_000 : settledRecheckMilliseconds,
-    );
+    if (pendingMembers) {
+      const timer = window.setInterval(background, 20_000);
+      return () => window.clearInterval(timer);
+    }
+    // Only the settled re-check refreshes on tab return; a live page's Sending card already does.
+    const timer = window.setInterval(background, settledRecheckMilliseconds);
     document.addEventListener("visibilitychange", background);
     return () => {
       window.clearInterval(timer);

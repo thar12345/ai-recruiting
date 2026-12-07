@@ -525,13 +525,27 @@ describe("persisted Members card", () => {
     advance();
     const refresh = screen.getByRole("button", { name: "Refresh members" });
     expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
     fireEvent.click(refresh);
+    expect(screen.getByText("Updating…")).toBeInTheDocument();
     advance(60_000);
     expect(mocks.router.refresh).toHaveBeenCalledOnce();
     await act(async () => {
       complete?.();
     });
     expect(refresh).toHaveAttribute("aria-disabled", "false");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+  });
+
+  it("leaves refresh on return to the tab to the Sending card while members are pending", () => {
+    vi.useFakeTimers();
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
   });
 
   it("polls at 20 seconds, pauses for any open dialog/sheet, then stops without pending members", () => {

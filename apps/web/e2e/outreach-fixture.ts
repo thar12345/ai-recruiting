@@ -726,8 +726,11 @@ export async function setSyntheticProviderPauseEvidence(
  * makes no provider call and leaves its provider campaigns as they were.
  * `private.archive_role` refuses outreach that can still send, and the live
  * fixture's one member is still enrolled, so that member is first written as
- * `completed`, the state a finished sequence leaves. No producer this fixture
- * can call finishes a sequence, so that one row is written as the migrator.
+ * `completed`, the state a finished sequence leaves. Its producer is the
+ * worker's confirmation of the final send, which needs a send observation and
+ * attribution this fixture cannot stage, so that one row is written as the
+ * migrator. `supabase/tests/105_final_send_completion.test.sql` produces the
+ * same `completed` membership through `private.record_send_confirmed`.
  */
 export async function archiveSyntheticOutreachRole(
   roleId: string,

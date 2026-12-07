@@ -95,10 +95,13 @@ $migration$;
 -- requires the newest mapped read to be under an hour old. Failed reads leave
 -- the read time behind, so a stop stops counting as confirmed once Instantly
 -- cannot be read. Recovery reads at most 50 campaigns oldest-attempt-first
--- every 5 minutes, 600 an hour, and no campaign is ever retired from that scan:
--- at about 600 mapped campaigns a re-read takes the whole hour, and beyond that
--- a confirmed stop alternates with waiting. Both fail toward waiting. The readbacks are read before the v2 projection: under read committed
--- each statement takes a fresh snapshot, so a readback read afterwards could be
+-- every 5 minutes, so at most 600 an hour, and fewer when slow reads or the
+-- deadline its pass shares with the rest of the run cut it short. No campaign
+-- is ever retired from that scan, so once a re-read takes longer than an hour a
+-- confirmed stop alternates with waiting. Both fail toward waiting.
+--
+-- The readbacks are read before the v2 projection: under read committed each
+-- statement takes a fresh snapshot, so a readback read afterwards could be
 -- newer than the observation it is paired with.
 create function private.load_campaign_sending_state_v3(
   p_actor_member_id uuid,

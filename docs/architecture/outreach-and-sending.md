@@ -456,9 +456,11 @@ and is unavailable under scoped acceptance configuration.
   read is under an hour old. A confirmed stop lapses back to waiting once
   Instantly goes unread for an hour, and the next mapped read restores it.
   Recovery reads at most 50 campaigns, oldest attempt first, every 5 minutes,
-  which is 600 an hour, and never retires a campaign from that scan, archived
-  ones included. Near 600 mapped campaigns a re-read takes the whole hour, and
-  beyond that an archived Role's confirmed stop alternates with waiting.
+  so at most 600 an hour. A pass reads fewer when slow Instantly reads or the
+  deadline it shares with the run's earlier control steps cut it short. It
+  never retires a campaign from that scan, archived ones included. Once a
+  re-read takes longer than an hour, an archived Role's confirmed stop
+  alternates with waiting.
   `observedProviderCampaignStop` in
   `apps/web/src/features/outreach/campaign-sending-state-view-model.ts` confirms a
   mailbox only when Instantly reads it Paused or Completed and `statusReadback`
@@ -478,7 +480,8 @@ and is unavailable under scoped acceptance configuration.
 
 - Managed LinkedIn provider work ends at inactive preparation. See
   [linkedin-outreach.md](linkedin-outreach.md).
-- Provider campaign recovery has a fixed throughput and keeps every archived
-  campaign in its scan, so the age of each Instantly read grows with history.
+- Provider campaign recovery reads at most 600 campaigns an hour and keeps
+  every archived campaign in its scan, so the age of each Instantly read grows
+  with history.
   Nothing alerts when it passes the hour that archived stop confirmation
   allows.
