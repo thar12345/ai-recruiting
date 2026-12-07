@@ -1634,7 +1634,7 @@ describe("semantic colour policy", () => {
   });
 
   it.each([
-    ["public/brand/provena-logo.svg", "#F3F2E9"],
+    ["public/brand/provena-logo.svg", "#FFFFFF"],
     ["public/brand/provena-logo-black.svg", "#000000"],
   ])("allows only the supplied brand fill in %s", (brandPath, fill) => {
     const brandSource = `<svg><path fill="${fill}" /></svg>`;
