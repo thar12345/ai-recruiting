@@ -91,7 +91,7 @@ export function MembersRefreshProvider({
       const timer = window.setInterval(background, 20_000);
       return () => window.clearInterval(timer);
     }
-    // Only the settled re-check refreshes on tab return; a live page's Sending card already does.
+    // Tab return re-checks a settled page, whose 5-minute poll is slow; the 20-second poll never did.
     const timer = window.setInterval(background, settledRecheckMilliseconds);
     document.addEventListener("visibilitychange", background);
     return () => {

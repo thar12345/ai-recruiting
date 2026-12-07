@@ -516,11 +516,13 @@ describe("persisted Members card", () => {
   it("serializes automatic and manual refresh requests under one card owner", async () => {
     vi.useFakeTimers();
     let complete: (() => void) | undefined;
-    mocks.router.refresh.mockReturnValueOnce(
+    const inFlight = () =>
       new Promise<void>((resolve) => {
         complete = resolve;
-      }),
-    );
+      });
+    mocks.router.refresh
+      .mockImplementationOnce(inFlight)
+      .mockImplementationOnce(inFlight);
     renderWithIntl(<MembersCard data={data()} gate="open" />);
     advance();
     const refresh = screen.getByRole("button", { name: "Refresh members" });
@@ -535,6 +537,13 @@ describe("persisted Members card", () => {
     });
     expect(refresh).toHaveAttribute("aria-disabled", "false");
     expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    await act(async () => {
+      complete?.();
+    });
   });
 
   it("leaves refresh on return to the tab to the Sending card while members are pending", () => {
