@@ -3056,13 +3056,13 @@ function auditSvgSource(
     }
 
     for (const attribute of tag.attributes) {
-      // The supplied brand artwork keeps its fixed black and ivory fills. An
+      // The supplied brand artwork keeps its fixed black and white fills. An
       // external SVG rendered by <img> cannot inherit the page's colour tokens.
       const isProvenaBrandFill =
         tag.name === "path" &&
         attribute.name === "fill" &&
         ((file.path === "public/brand/provena-logo.svg" &&
-          attribute.value === "#F3F2E9") ||
+          attribute.value === "#FFFFFF") ||
           (file.path === "public/brand/provena-logo-black.svg" &&
             attribute.value === "#000000"));
       if (
