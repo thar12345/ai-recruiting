@@ -335,11 +335,11 @@ test("the workflow reruns on body edits and never puts the body in shell text", 
   assert.match(run, /^ {10}printf '%s' "\$\{PR_BODY\}" > "\$\{body_file\}"$/mu);
   assert.match(
     run,
-    /^ {10}node scripts\/infrastructure\/verify-pr-readiness\.ts --body-file "\$\{body_file\}" --base "\$\{PR_BASE_SHA\}" --head "\$\{PR_HEAD_SHA\}" --draft "\$\{PR_DRAFT\}" --created-at "\$\{PR_CREATED_AT\}" --author-type "\$\{PR_AUTHOR_TYPE\}" --format github$/mu,
+    /^ {10}node scripts\/infrastructure\/verify-pr-readiness\.ts --body-file "\$\{body_file\}" --base "\$\{PR_BASE_SHA\}" --head "\$\{PR_HEAD_SHA\}" --draft "\$\{PR_DRAFT\}" --created-at "\$\{PR_CREATED_AT\}" --author "\$\{PR_AUTHOR\}" --format github$/mu,
   );
   for (const [name, field] of [
     ["PR_CREATED_AT", "created_at"],
-    ["PR_AUTHOR_TYPE", "user\\.type"],
+    ["PR_AUTHOR", "user\\.login"],
   ])
     assert.match(
       workflow,
@@ -600,19 +600,22 @@ test("Review needs the final-pass form, and a state named Pending is evidence", 
   );
 });
 
-test("a bot's pull request and a GitHub revert are not checked", () => {
-  assert.match(exemptionReason("", "Bot") ?? "", /bot/u);
+test("a dependency bot's update and a GitHub revert are not checked", () => {
+  for (const bot of ["dependabot[bot]", "renovate[bot]"])
+    assert.match(exemptionReason("", bot) ?? "", /dependency bot/u, bot);
+  for (const author of ["Copilot", "some-coding-agent[bot]", "octocat"])
+    assert.equal(exemptionReason(body(), author), null, author);
   for (const revert of [
     "Reverts provena-eng/provena-os#1201",
     "Reverts provena-eng/provena-os#1201\r\n\r\nBroke the roles screen at phone width.",
   ])
-    assert.match(exemptionReason(revert, "User") ?? "", /revert/u, revert);
+    assert.match(exemptionReason(revert, "octocat") ?? "", /revert/u, revert);
   for (const checked of [
     body(),
     "This reverts provena-eng/provena-os#1201 and adds a guard.",
     "Reverts #1201",
   ])
-    assert.equal(exemptionReason(checked, "User"), null, checked);
+    assert.equal(exemptionReason(checked, "octocat"), null, checked);
 });
 
 test("the CLI reports an exempt pull request without checking it", () => {
@@ -624,15 +627,21 @@ test("the CLI reports an exempt pull request without checking it", () => {
     writeFileSync(revert, "Reverts provena-eng/provena-os#1201\n");
     const range = ["--base", "HEAD", "--head", "HEAD"];
     for (const args of [
-      ["--body-file", template, ...range, "--author-type", "Bot"],
-      ["--body-file", revert, ...range, "--author-type", "User"],
+      ["--body-file", template, ...range, "--author", "dependabot[bot]"],
+      ["--body-file", revert, ...range, "--author", "octocat"],
     ]) {
       const result = cli(args);
       assert.equal(result.status, 0, args.join(" "));
       assert.match(result.stdout, /^PR readiness: not checked: /mu);
     }
     assert.equal(
-      cli(["--body-file", template, ...range, "--author-type", "User"]).status,
+      cli([
+        "--body-file",
+        template,
+        ...range,
+        "--author",
+        "some-coding-agent[bot]",
+      ]).status,
       1,
     );
   } finally {

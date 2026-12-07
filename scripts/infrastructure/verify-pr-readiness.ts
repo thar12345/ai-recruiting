@@ -29,10 +29,12 @@ const DOCS_VERDICTS = [
 ] as const;
 
 const USAGE =
-  "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--created-at <ISO time>] [--author-type <GitHub user type>] [--format text|github]";
+  "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--created-at <ISO time>] [--author <GitHub login>] [--format text|github]";
 const WORKFLOW = ".github/workflows/pr-readiness.yml";
 // The workflow's checkout fetches every branch, so this ref exists in CI.
 const DEFAULT_BRANCH = "origin/main";
+// Version updates only. Other GitHub Apps, coding agents among them, are checked.
+const DEPENDENCY_BOTS = new Set(["dependabot[bot]", "renovate[bot]"]);
 // The first line GitHub's Revert button writes into the pull request body.
 const GITHUB_REVERT = /^Reverts [\w.-]+\/[\w.-]+#\d+$/u;
 const BARE_NEGATIVE =
@@ -198,15 +200,12 @@ function hasReason(value: string, prefix: string): boolean {
 }
 
 /**
- * Pull requests the Readiness section does not describe: a bot's dependency or
- * tooling update, and a pull request GitHub's Revert button opened, which undoes
+ * Pull requests the Readiness section does not describe: a dependency bot's
+ * version update, and a pull request GitHub's Revert button opened, which undoes
  * a merged change rather than adding one.
  */
-export function exemptionReason(
-  body: string,
-  authorType: string,
-): string | null {
-  if (authorType === "Bot") return "a bot opened it";
+export function exemptionReason(body: string, author: string): string | null {
+  if (DEPENDENCY_BOTS.has(author)) return "a dependency bot opened it";
   const first = normalizeBody(body).trim().split("\n")[0]?.trim() ?? "";
   return GITHUB_REVERT.test(first)
     ? "it is a GitHub revert of a merged pull request"
@@ -347,7 +346,7 @@ type Options = {
   head: string;
   draft: boolean;
   createdAt?: Date;
-  authorType: string;
+  author: string;
   format: "text" | "github";
 };
 
@@ -356,7 +355,7 @@ function parseOptions(argv: readonly string[]): Options {
     base: "origin/main",
     head: "HEAD",
     draft: false,
-    authorType: "User",
+    author: "",
     format: "text",
   };
   const args = argv.filter((arg) => arg !== "--");
@@ -374,8 +373,8 @@ function parseOptions(argv: readonly string[]): Options {
       !Number.isNaN(Date.parse(value))
     )
       options.createdAt = new Date(value);
-    else if (flag === "--author-type" && /^[A-Za-z]+$/u.test(value))
-      options.authorType = value;
+    else if (flag === "--author" && /^[A-Za-z0-9-]+(?:\[bot\])?$/u.test(value))
+      options.author = value;
     else if (flag === "--format" && (value === "text" || value === "github"))
       options.format = value;
     else throw new Error(USAGE);
@@ -394,7 +393,7 @@ function main(argv: readonly string[]): number {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
-  const exempt = exemptionReason(body, options.authorType);
+  const exempt = exemptionReason(body, options.author);
   if (exempt !== null) {
     process.stdout.write(`PR readiness: not checked: ${exempt}.\n`);
     return 0;
