@@ -4,7 +4,7 @@ Source: the Readiness section of `.github/PULL_REQUEST_TEMPLATE.md` and the rule
 
 ## What the check enforces
 
-It reads the body of every pull request with three exemptions: a production release request into `production-release`, a version update that Dependabot or Renovate opened, and one GitHub's Revert button opened, whose body starts `Reverts <owner>/<repo>#<number>` and whose commits are all `git revert` commits. A forward fix pushed onto a revert branch makes it an ordinary pull request again. A pull request opened before the check reached `main` only gets warnings. So does a draft. On any other PR that is ready for review it fails on any of these:
+It reads the body of every pull request with two exemptions: a production release request into `production-release`, and one GitHub's Revert button opened, whose body starts `Reverts <owner>/<repo>#<number>` and whose commits are all `git revert` commits. A forward fix or a merge pushed onto a revert branch makes it an ordinary pull request again, so update a revert branch by rebasing it. No author is exempt, bots included. A pull request opened before the check reached `main` only gets warnings. So does a draft. On any other PR that is ready for review it fails on any of these:
 
 - The `## Readiness` section is missing, or a line is missing, repeated, empty, `TODO`, or still holds a template slot such as `<reason>`.
 - A line other than Out of scope says only `N/A`, `None`, `No`, `Not needed` or `Not run`, or any line ends at a colon with no reason after it.

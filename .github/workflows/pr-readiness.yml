@@ -42,8 +42,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           body_file="${RUNNER_TEMP}/pr-body.md"
           printf '%s' "${PR_BODY}" > "${body_file}"
-          node scripts/infrastructure/verify-pr-readiness.ts --body-file "${body_file}" --base "${PR_BASE_SHA}" --head "${PR_HEAD_SHA}" --draft "${PR_DRAFT}" --created-at "${PR_CREATED_AT}" --author "${PR_AUTHOR}" --format github
+          node scripts/infrastructure/verify-pr-readiness.ts --body-file "${body_file}" --base "${PR_BASE_SHA}" --head "${PR_HEAD_SHA}" --draft "${PR_DRAFT}" --created-at "${PR_CREATED_AT}" --format github

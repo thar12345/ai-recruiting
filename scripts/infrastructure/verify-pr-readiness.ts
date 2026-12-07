@@ -29,12 +29,10 @@ const DOCS_VERDICTS = [
 ] as const;
 
 const USAGE =
-  "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--created-at <ISO time>] [--author <GitHub login>] [--format text|github]";
+  "usage: verify-pr-readiness.ts --body-file <path> [--base <rev>] [--head <rev>] [--draft true|false] [--created-at <ISO time>] [--format text|github]";
 const WORKFLOW = ".github/workflows/pr-readiness.yml";
 // The workflow's checkout fetches every branch, so this ref exists in CI.
 const DEFAULT_BRANCH = "origin/main";
-// Version updates only. Other GitHub Apps, coding agents among them, are checked.
-const DEPENDENCY_BOTS = new Set(["dependabot[bot]", "renovate[bot]"]);
 // The first line GitHub's Revert button writes into the pull request body.
 const GITHUB_REVERT = /^Reverts [\w.-]+\/[\w.-]+#\d+$/u;
 // The line `git revert` writes, for a plain commit and for a merge commit.
@@ -203,18 +201,17 @@ function hasReason(value: string, prefix: string): boolean {
 }
 
 /**
- * Pull requests the Readiness section does not describe: a dependency bot's
- * version update, and a pull request GitHub's Revert button opened, which undoes
- * a merged change rather than adding one. The body is the author's to edit, so a
- * revert also needs every commit to be a `git revert`; a forward fix pushed onto
- * the revert branch makes it an ordinary pull request again.
+ * A pull request GitHub's Revert button opened undoes a merged change rather
+ * than adding one, so the Readiness section does not describe it. The body is
+ * the author's to edit, so every commit must also be a `git revert`: a forward
+ * fix or a merge pushed onto the revert branch makes it an ordinary pull request.
+ * No author is exempt. No bot opens pull requests here, and exempting one by
+ * login would also pass whatever anyone else pushes onto its branch.
  */
 export function exemptionReason(
   body: string,
-  author: string,
   commitMessages: readonly string[],
 ): string | null {
-  if (DEPENDENCY_BOTS.has(author)) return "a dependency bot opened it";
   const first = normalizeBody(body).trim().split("\n")[0]?.trim() ?? "";
   return GITHUB_REVERT.test(first) &&
     commitMessages.length > 0 &&
@@ -371,7 +368,6 @@ type Options = {
   head: string;
   draft: boolean;
   createdAt?: Date;
-  author: string;
   format: "text" | "github";
 };
 
@@ -380,7 +376,6 @@ function parseOptions(argv: readonly string[]): Options {
     base: "origin/main",
     head: "HEAD",
     draft: false,
-    author: "",
     format: "text",
   };
   const args = argv.filter((arg) => arg !== "--");
@@ -398,8 +393,6 @@ function parseOptions(argv: readonly string[]): Options {
       !Number.isNaN(Date.parse(value))
     )
       options.createdAt = new Date(value);
-    else if (flag === "--author" && /^[A-Za-z0-9-]+(?:\[bot\])?$/u.test(value))
-      options.author = value;
     else if (flag === "--format" && (value === "text" || value === "github"))
       options.format = value;
     else throw new Error(USAGE);
@@ -423,7 +416,6 @@ function main(argv: readonly string[]): number {
   try {
     const exempt = exemptionReason(
       body,
-      options.author,
       commitMessages(options.base, options.head),
     );
     if (exempt !== null) {
