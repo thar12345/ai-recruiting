@@ -203,9 +203,10 @@ test.describe("v2 shell on desktop", () => {
   test("v2 shell leaves the current app's fonts alone", async ({ page }) => {
     await page.goto("/roles");
 
-    await expect(page.locator("body")).toHaveCSS(
+    await expect(page.locator("body")).toHaveCSS("font-family", /figtree/iu);
+    await expect(page.locator("body")).not.toHaveCSS(
       "font-family",
-      /Instrument Sans/u,
+      /fraunces/iu,
     );
   });
 

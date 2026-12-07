@@ -27,7 +27,7 @@ export function PageState({
               {eyebrow}
             </p>
           ) : null}
-          <h1 className="font-heading type-display-title font-semibold tracking-display-title text-balance">
+          <h1 className="font-display type-display-title font-normal tracking-display-title text-balance">
             {title}
           </h1>
           {description ? (

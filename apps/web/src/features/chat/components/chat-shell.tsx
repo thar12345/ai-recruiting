@@ -17,6 +17,7 @@ import {
 import { AccountMenu } from "@/components/product/account-menu";
 import { ProvenaMark } from "@/components/product/provena-mark";
 import { useNavigationBadges } from "@/components/product/use-navigation-badges";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -52,6 +53,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import type { EnvironmentAccent } from "@/design-system/environment-accent";
 import type { ChatRecentItem } from "@/features/chat/chat-shell-data";
 import {
   chatDetailsQueryKey,
@@ -70,6 +72,8 @@ import { cn } from "@/lib/utils";
 
 export type ChatShellProps = Readonly<{
   children: ReactNode;
+  /** Staging and local show a badge with the brand; production shows none. */
+  environment?: EnvironmentAccent | undefined;
   hasMoreRecent: boolean;
   member: AccountMenuMember;
   /** Where the next page of recent chats starts, when there is one. */
@@ -518,21 +522,53 @@ function NewChatLink() {
   );
 }
 
-function BrandLink() {
+/** Names a non-production deployment so nobody mistakes it for production. */
+function EnvironmentBadge({
+  className,
+  environment,
+}: Readonly<{
+  className?: string;
+  environment: EnvironmentAccent | undefined;
+}>) {
+  const t = useTranslations("Product.Shell.environment");
+
+  if (environment !== "local" && environment !== "staging") return null;
+
+  // The space keeps the brand's accessible name two words, "Provena OS Staging";
+  // flex layout ignores it visually.
+  return (
+    <>
+      {" "}
+      <Badge className={className} data-slot="environment-badge">
+        {environment === "local" ? t("local") : t("staging")}
+      </Badge>
+    </>
+  );
+}
+
+function BrandLink({
+  environment,
+}: Readonly<{ environment: EnvironmentAccent | undefined }>) {
   const t = useTranslations("Product.Shell");
   const { isMobile, setOpenMobile } = useSidebar();
 
   return (
     <Link
       href="/chat"
-      className="flex h-10 items-center gap-2 rounded-lg px-2 font-heading type-reading font-semibold text-sidebar-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring @max-[10rem]/chat-sidebar:h-auto @max-[10rem]/chat-sidebar:min-h-10 @max-[10rem]/chat-sidebar:px-1"
+      className="flex min-h-10 items-start gap-2 rounded-lg px-2 py-1.5 font-display type-brand-title font-normal tracking-tight text-sidebar-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring @max-[10rem]/chat-sidebar:px-1"
       onClick={() => {
         if (isMobile) setOpenMobile(false);
       }}
     >
       <ProvenaMark className="size-6" surface="sidebar" />
-      <span className="@max-[10rem]/chat-sidebar:min-w-0 @max-[10rem]/chat-sidebar:wrap-anywhere">
-        {t("appName")}
+      <span className="flex min-w-0 flex-col items-start gap-1">
+        <span className="@max-[10rem]/chat-sidebar:wrap-anywhere">
+          {t("appName")}
+        </span>
+        <EnvironmentBadge
+          className="bg-sidebar-primary text-sidebar-primary-foreground"
+          environment={environment}
+        />
       </span>
     </Link>
   );
@@ -541,6 +577,7 @@ function BrandLink() {
 /** The persistent workspace frame, including the sidebar drawer on phones. */
 export function ChatShell({
   children,
+  environment,
   hasMoreRecent,
   member,
   recent,
@@ -587,7 +624,7 @@ export function ChatShell({
         mobileTitle={t("mobile.title")}
       >
         <SidebarHeader className="px-3 pt-3 pb-2 @max-[10rem]/chat-sidebar:px-2">
-          <BrandLink />
+          <BrandLink environment={environment} />
         </SidebarHeader>
         <SidebarContent>
           <NewChatLink />
@@ -613,9 +650,10 @@ export function ChatShell({
       <SidebarInset className="min-w-0 overflow-clip lg:has-data-[slot=role-sourcing-page]:h-svh">
         <div className="flex min-h-12 items-center gap-2 border-b bg-card px-3 md:hidden">
           <SidebarTrigger label={t("mobile.toggle")} />
-          <div className="flex items-center gap-2 font-heading type-reading font-semibold">
+          <div className="flex items-center gap-2 font-display type-brand-title font-normal tracking-tight">
             <ProvenaMark className="size-5" />
             <span>{t("appName")}</span>
+            <EnvironmentBadge environment={environment} />
           </div>
         </div>
         {children}

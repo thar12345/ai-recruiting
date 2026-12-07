@@ -1,12 +1,12 @@
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
-import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/figtree";
+import "@fontsource-variable/fraunces/full.css";
 import "./globals.css";
 
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { deploymentEnvironmentAccent } from "@/design-system/environment-accent";
 import { localeDirections } from "@/i18n/config";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -38,12 +38,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const locale = await getLocale();
 
   return (
-    <html
-      lang={locale}
-      dir={localeDirections[locale]}
-      data-environment-accent={deploymentEnvironmentAccent}
-      suppressHydrationWarning
-    >
+    <html lang={locale} dir={localeDirections[locale]} suppressHydrationWarning>
       <body>
         <NextIntlClientProvider>
           <ThemeProvider
