@@ -8,6 +8,7 @@ Contents:
 - CI workflow (`ci.yml`)
 - Database workflow (`database.yml`)
 - Regression workflow (`regression.yml`)
+- PR readiness workflow (`pr-readiness.yml`)
 - What local runs cannot prove
 - Change classification
 
@@ -54,6 +55,10 @@ Runs on `pull_request`, `workflow_dispatch` and `push` to `main`. A new run canc
 The `foundation` job's last step needs the GitHub-owned database. Locally, `pnpm test:slack-decision-concurrency` refuses unless `CI=true` and `GITHUB_ACTIONS=true` (`packages/config/src/provider-free-test.ts`) and the arguments admit port 54322 with `--ci-owned-database`, or use the private port 55832 (`scripts/local/slack-decision-concurrency.ts`). For that lane, the Database workflow result is the only valid evidence. Never set the variables by hand.
 
 The clean-tree check means a local lane must not leave tracked or untracked files behind. Run `git status --short` after a stateful run.
+
+## PR readiness workflow (`.github/workflows/pr-readiness.yml`)
+
+Runs on pull request events only. Its `readiness` job (Readiness section) checks the PR body's Readiness section against the diff. The local equivalent is `pnpm pr:readiness -- --body-file <file> --base <base>` on the body saved to a file. `pnpm check` runs the checker's tests, not the check.
 
 ## Regression workflow (`.github/workflows/regression.yml`)
 

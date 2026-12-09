@@ -75,14 +75,15 @@ Treat the implementer's report as a claim. In its worktree:
 3. Read the full diff against the base. Check each acceptance criterion against code and tests. Read `.agents/skills/finishing-a-change/references/diff-review-checklist.md` while reviewing.
 4. Run `git log --format=%B <base>..HEAD` and confirm no AI attribution. Rewrite unpushed commits that carry it.
 5. Confirm the evidence holds exact commands and results and the `maintaining-architecture-docs` verdict line. Rerun `pnpm check` yourself when the evidence is missing or unclear.
+6. Follow `opening-a-pull-request` steps 4 and 6 to 11 for the branch: browser evidence for a user-visible change, the forked review with its findings fixed and re-reviewed, and a Readiness section that `pnpm pr:readiness` accepts. A review fix reruns the section 5 lanes for what it changed before the re-review. A ticket that cannot meet a line opens as a draft, and the report says why.
 
 ## 7. Open the pull request
 
-1. Commits, message and body follow `finishing-a-change`: `.github/COMMIT_MESSAGE_TEMPLATE.md` and `.github/PULL_REQUEST_TEMPLATE.md`, with the Linear ticket under Tracking, exact validation commands and results, and the base and dependencies under Stack.
-2. A ticket on `origin/main`: `git push -u origin <branch>`, then `gh pr create --base main --title <title> --body-file <file>`.
-3. A stacked ticket: if the `gh stack` extension is installed, init it over every branch of the existing stack, then `gh stack submit --auto --open` and set the title and body with `gh pr edit`. Otherwise use `gh pr create --base <predecessor branch>`.
+1. Commits, message and body follow `finishing-a-change`: `.github/COMMIT_MESSAGE_TEMPLATE.md` and `.github/PULL_REQUEST_TEMPLATE.md`, with the Linear ticket under Tracking, exact validation commands and results, the base and dependencies under Stack, and the Readiness section from step 6.
+2. A ticket on `origin/main`: `git push -u origin <branch>`, then `gh pr create --base main --title <title> --body-file <file>`, with `--draft` when step 6 left a Readiness problem.
+3. A stacked ticket: if the `gh stack` extension is installed, init it over every branch of the existing stack, then `gh stack submit --auto --open` and set the title and body with `gh pr edit`. Otherwise use `gh pr create --base <predecessor branch>`. A ticket with a Readiness problem stays a draft: pass `--draft`, or run `gh pr ready <number> --undo` after `gh stack submit`.
 4. Move the ticket to In Review and comment the pull request link on it.
-5. Run `bash scripts/codex/ci-status.sh <pr-number>` once for the report. Hand off to `repairing-ci` only when the input asks for CI repair.
+5. Follow `repairing-ci` for each pull request until `CI` and `Database` succeed for its head, or report the blocker (`opening-a-pull-request`, step 13).
 
 ## 8. Report
 

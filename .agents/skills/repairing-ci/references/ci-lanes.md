@@ -5,6 +5,7 @@
 - How a PR gets its checks
 - CI workflow jobs
 - Database workflow jobs
+- PR readiness workflow
 - Not blocking
 - Check names
 
@@ -64,6 +65,14 @@ Notes:
 - The first step of the sequence is `pnpm local:setup`. A bare `pnpm db:reset` is not equivalent (`AGENTS.md`).
 - The last step runs `git status --porcelain=v1 --untracked-files=all` and fails on any output. It prints the offending paths. See `failure-classes.md`.
 - `pnpm test:integration` and `pnpm backup:recovery:smoke` have order rules against `pnpm test:e2e`. They are in `AGENTS.md` ("Validation contract"). Read them before running locally.
+
+## PR readiness workflow
+
+`.github/workflows/pr-readiness.yml` runs on pull request events only: opened, edited, reopened, synchronize, ready for review and converted to draft. Its one job, `Readiness section`, runs `scripts/infrastructure/verify-pr-readiness.ts` on the PR body against the diff. `gh pr checks <pr-number>` lists it as `Readiness section`, and `ci-status.sh` does not read it.
+
+- Local equivalent: save the body to a file outside the repository and run `pnpm pr:readiness -- --body-file <file> --base <base>`.
+- A failure's annotations name each Readiness line that does not hold. Completing them belongs to `opening-a-pull-request`. Editing the body reruns the check; never edit the workflow or the script to pass it.
+- A draft, and a PR opened before the check reached `main`, get warnings and pass. `production-release` PRs are not checked (`.agents/skills/opening-a-pull-request/references/readiness-section.md`).
 
 ## Not blocking
 
