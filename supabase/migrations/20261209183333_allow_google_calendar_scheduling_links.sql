@@ -6,8 +6,9 @@ set role provena_migrator;
 set search_path = '';
 
 -- One rule for a Role's scheduling link, shared by the four doors that check
--- it, so the database cannot drift from normalizeRoleSchedulingUrl in
--- packages/domain/src/role-intake.ts.
+-- it so they cannot disagree. It mirrors normalizeRoleSchedulingUrl in
+-- packages/domain/src/role-intake.ts by hand; the accept and refuse cases in
+-- both packages' tests are what keep the two in step.
 create function private.is_role_scheduling_url(p_url text)
 returns boolean language sql immutable set search_path = '' as $function$
   select pg_catalog.lower(p_url) ~ (

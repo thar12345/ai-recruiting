@@ -1388,9 +1388,11 @@ describe("schema compatibility", () => {
     // runtimes, and replaces nothing a deployed build calls, so both minimums move with the head.
     // The estimator's new event is claimed only by workers whose registry lists it, so an older
     // worker leaves it pending and the ledger floor stays where it was.
-    // The Google Calendar scheduling link revision keeps the signatures and results of the four doors it
-    // patches and only widens which links they accept, and nothing outside the database calls its helper,
-    // so only the head moves.
+    // The Google Calendar scheduling link revision keeps the signatures of the four doors it patches
+    // and only widens which links they accept. A web build that sends a Google link against a database
+    // without it would fail at the Member's save, so the web minimum follows the head and readiness
+    // fails first. No worker sends a scheduling link and an older build never sends a Google one, so the
+    // worker minimum and the ledger floor stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261209183333");
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
@@ -1591,7 +1593,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261205095732");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261209183333");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
