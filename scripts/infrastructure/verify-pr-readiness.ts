@@ -37,7 +37,7 @@ const DEFAULT_BRANCH = "origin/main";
 const GITHUB_REVERT = /^Reverts [\w.-]+\/[\w.-]+#\d+$/u;
 // The line `git revert` writes, for a plain commit and for a merge commit.
 const REVERT_COMMIT =
-  /^This reverts commit [0-9a-f]{7,40}(?:\.|, reversing)$/mu;
+  /^This reverts commit ([0-9a-f]{7,40})(?:\.|, reversing)$/mu;
 const BARE_NEGATIVE =
   /^(?:n\/?a|none|no|nothing|not applicable|not needed|not run|-+)\.?$/iu;
 // A label such as "None:" or "Not needed:" with nothing after the colon.
@@ -201,23 +201,16 @@ function hasReason(value: string, prefix: string): boolean {
 }
 
 /**
- * A pull request GitHub's Revert button opened undoes a merged change rather
- * than adding one, so the Readiness section does not describe it. The body is
- * the author's to edit, so every commit must also be a `git revert`: a forward
- * fix or a merge pushed onto the revert branch makes it an ordinary pull request.
- * No author is exempt. No bot opens pull requests here, and exempting one by
- * login would also pass whatever anyone else pushes onto its branch.
+ * Whether the body opens the way GitHub's Revert button writes it. That alone
+ * exempts nothing: the body is the author's to edit, so `provenRevert` must
+ * also show the commits undo a merged change. No author is exempt. No bot opens
+ * pull requests here, and exempting one by login would also pass whatever
+ * anyone else pushes onto its branch.
  */
-export function exemptionReason(
-  body: string,
-  commitMessages: readonly string[],
-): string | null {
-  const first = normalizeBody(body).trim().split("\n")[0]?.trim() ?? "";
-  return GITHUB_REVERT.test(first) &&
-    commitMessages.length > 0 &&
-    commitMessages.every((message) => REVERT_COMMIT.test(message))
-    ? "it is a GitHub revert of a merged pull request"
-    : null;
+export function isRevertBody(body: string): boolean {
+  return GITHUB_REVERT.test(
+    normalizeBody(body).trim().split("\n")[0]?.trim() ?? "",
+  );
 }
 
 export function readinessProblems(
@@ -326,18 +319,59 @@ function checkedSince(): Date | null {
   return committed === "" ? null : new Date(committed);
 }
 
-function commitMessages(base: string, head: string): string[] {
-  const result = spawnSync(
-    "git",
-    ["log", "--format=%B%x00", `${base}..${head}`],
-    {
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    },
+function git(args: readonly string[]): { ok: boolean; output: string } {
+  const result = spawnSync("git", args, {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return { ok: result.status === 0, output: (result.stdout ?? "").trim() };
+}
+
+/**
+ * Whether `commit` exactly undoes a commit already on `base`. Its message must
+ * name that commit, which must not itself be a revert (reverting a revert
+ * re-lands a change), and its tree must equal its parent with the named
+ * commit's change taken out, so an amended revert or a forged message fails.
+ * Any git error counts as not proven.
+ */
+function undoesCommitOnBase(commit: string, base: string): boolean {
+  const parents = git(["rev-list", "--parents", "-n", "1", commit]);
+  if (!parents.ok || parents.output.split(" ").length !== 2) return false;
+  const message = git(["log", "-1", "--format=%B", commit]);
+  const named = REVERT_COMMIT.exec(message.output)?.[1];
+  if (!message.ok || named === undefined) return false;
+  const reverted = git([
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${named}^{commit}`,
+  ]);
+  if (!reverted.ok) return false;
+  const target = reverted.output;
+  if (!git(["merge-base", "--is-ancestor", target, base]).ok) return false;
+  const targetMessage = git(["log", "-1", "--format=%B", target]);
+  if (!targetMessage.ok || REVERT_COMMIT.test(targetMessage.output))
+    return false;
+  const undone = git([
+    "merge-tree",
+    "--write-tree",
+    `--merge-base=${target}`,
+    `${commit}^`,
+    `${target}^1`,
+  ]);
+  const tree = git(["rev-parse", `${commit}^{tree}`]);
+  return undone.ok && tree.ok && undone.output.split("\n")[0] === tree.output;
+}
+
+/** Every commit between `base` and `head` undoes a commit already on `base`. */
+function provenRevert(base: string, head: string): boolean {
+  const commits = git(["rev-list", `${base}..${head}`]);
+  const list = commits.output.split("\n").filter((line) => line !== "");
+  return (
+    commits.ok &&
+    list.length > 0 &&
+    list.every((commit) => undoesCommitOnBase(commit, base))
   );
-  if (result.status !== 0)
-    throw new Error(`Could not read the commits between ${base} and ${head}.`);
-  return result.stdout.split("\0").filter((message) => message.trim() !== "");
 }
 
 function changedFiles(base: string, head: string): string[] {
@@ -414,12 +448,10 @@ function main(argv: readonly string[]): number {
   let problems: string[];
   let grandfathered = false;
   try {
-    const exempt = exemptionReason(
-      body,
-      commitMessages(options.base, options.head),
-    );
-    if (exempt !== null) {
-      process.stdout.write(`PR readiness: not checked: ${exempt}.\n`);
+    if (isRevertBody(body) && provenRevert(options.base, options.head)) {
+      process.stdout.write(
+        "PR readiness: not checked: it is a GitHub revert of a merged pull request.\n",
+      );
       return 0;
     }
     const since = options.createdAt === undefined ? null : checkedSince();
