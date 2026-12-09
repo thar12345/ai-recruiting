@@ -270,7 +270,7 @@ comment on function private.sourcing_compensation_pack_counts(uuid) is 'Presenta
 revoke all on function private.sourcing_compensation_pack_counts(uuid) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_release_operator,provena_backup;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20261205094041','20261205093624',null);
+values('20261205094041','20261130133859',null);
 reset search_path;
 reset role;
 commit;

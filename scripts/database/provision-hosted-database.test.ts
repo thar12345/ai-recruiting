@@ -5562,7 +5562,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
     );
   try {
     assert.equal(MAX_SCHEMA_REVISION, "20261205095732");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261205093624");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),

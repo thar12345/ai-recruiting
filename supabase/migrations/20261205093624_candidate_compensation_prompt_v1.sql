@@ -458,9 +458,11 @@ begin
 end
 $candidate_compensation_prompt_v1$;
 
--- The active estimator emits a new event that an older dispatcher cannot consume.
+-- The active estimator emits a new event type. Dispatchers claim only the event
+-- types in their own registry, so an older worker leaves it pending for the new
+-- worker and the runtime floor stays where it was.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261205093624', '20261205093624', null);
+values ('20261205093624', '20261130133859', null);
 reset search_path;
 reset role;
 commit;
