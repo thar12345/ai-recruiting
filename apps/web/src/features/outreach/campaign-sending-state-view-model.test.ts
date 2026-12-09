@@ -6,6 +6,7 @@ import type {
 import {
   aggregateCampaignSendingState,
   observedProviderCampaignStop,
+  statusReadbackLapseMilliseconds,
 } from "./campaign-sending-state-view-model";
 
 const known = <T extends string>(value: T) => ({
@@ -442,5 +443,50 @@ describe("archived campaign provider stop", () => {
   ])("does not confirm %s", (_label, item) => {
     expect(observedProviderCampaignStop(item)).toBeNull();
     expect(archived([item])).toBe("unknown");
+  });
+});
+
+describe("status readback lapse", () => {
+  const read = (lastStatusReadAt: string | null, statusReadback = true) => ({
+    ...row("paused", "paused"),
+    lastStatusReadAt,
+    currentEvidence: {
+      generation: true,
+      serializedVersion: true,
+      authorizationWindow: false,
+      statusReadback,
+    },
+  });
+  const observedAt = "2026-09-14T12:00:00Z";
+
+  it("counts from the read's own time to an hour after its oldest current readback", () => {
+    expect(
+      statusReadbackLapseMilliseconds({
+        observedAt,
+        providerCampaigns: [
+          read("2026-09-14T11:50:00Z"),
+          read("2026-09-14T11:15:00Z"),
+          read("2026-09-14T10:00:00Z", false),
+        ],
+      }),
+    ).toBe(900_000);
+  });
+
+  it("is due now for a readback exactly an hour old and absent without current readback", () => {
+    expect(
+      statusReadbackLapseMilliseconds({
+        observedAt,
+        providerCampaigns: [read("2026-09-14T11:00:00Z")],
+      }),
+    ).toBe(0);
+    expect(
+      statusReadbackLapseMilliseconds({
+        observedAt,
+        providerCampaigns: [read("2026-09-14T11:50:00Z", false), read(null)],
+      }),
+    ).toBeNull();
+    expect(
+      statusReadbackLapseMilliseconds({ observedAt, providerCampaigns: [] }),
+    ).toBeNull();
   });
 });

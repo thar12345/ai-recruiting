@@ -448,12 +448,15 @@ and is unavailable under scoped acceptance configuration.
   it. Recovery runs one pass at a time, so that read was fetched after the
   generation existed. An unknown status clears both. Failed and missing reads
   leave them unchanged. `provider_campaigns.last_status_read_at` is when the
-  newest mapped read happened. Unknown, failed and missing reads never move it,
-  although failed reads do move `last_reconciled_at`.
+  newest mapped read happened: the worker's time, capped at the database clock
+  so a worker clock running ahead cannot stretch how long the read counts.
+  Unknown, failed and missing reads never move it, although failed reads do
+  move `last_reconciled_at`.
   `private.load_campaign_sending_state_v3` reads those columns before its
   projection. It reports `lastStatusReadAt`, and reports `statusReadback` when
   the readback generation equals the desired generation and the newest mapped
-  read is under an hour old. A confirmed stop lapses back to waiting once
+  read is under an hour old at the read's `observedAt`, its transaction
+  timestamp. A confirmed stop lapses back to waiting once
   Instantly goes unread for an hour, and the next mapped read restores it.
   Recovery reads at most 50 campaigns, oldest attempt first, every 5 minutes,
   so at most 600 an hour. A pass reads fewer when slow Instantly reads or the
@@ -469,9 +472,10 @@ and is unavailable under scoped acceptance configuration.
   that is Active, draft, missing, unknown or ambiguous keeps the archived Role
   waiting for confirmation. An archived Role's mailbox list shows
   `lastStatusReadAt` rather than `lastReconciledAt`. Its Outreach page refreshes
-  every 20 seconds while it waits, then re-checks a confirmed stop every 5
-  minutes and whenever the tab becomes visible, so a lapse shows. Only a
-  refresh the Member asks for announces itself.
+  every 20 seconds while it waits. Once the stop is confirmed, it re-checks
+  just after the oldest readback turns an hour old, timed from `observedAt` so
+  the browser's clock plays no part, and also every 5 minutes and whenever the
+  tab becomes visible. Only a refresh the Member asks for announces itself.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.

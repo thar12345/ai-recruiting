@@ -171,15 +171,15 @@ export function MembersCard({
   data,
   gate,
   refreshSending = false,
-  recheckSending = false,
+  sendingLapseMilliseconds = null,
   triageUnmatchedHref = null,
 }: {
   data: MembersData;
   gate: MembersGate;
   /** Keep provider progress recoverable when the Sending setup refresh owner cannot mount. */
   refreshSending?: boolean;
-  /** Re-check settled provider evidence that can still lapse, such as a confirmed archived stop. */
-  recheckSending?: boolean;
+  /** Milliseconds until settled provider evidence lapses, such as a confirmed archived stop's readback. */
+  sendingLapseMilliseconds?: number | null;
   /**
    * The Role's unmatched replies in Triage, present only while the Triage
    * inbox gate is open. Null keeps the "not available here yet" copy.
@@ -222,7 +222,7 @@ export function MembersCard({
   const locked = brainLocked && !hasLinkedIn;
   return (
     <MembersRefreshProvider
-      recheckSettled={recheckSending}
+      settledLapseMilliseconds={sendingLapseMilliseconds}
       pendingMembers={
         refreshSending ||
         (data.status === "ready" &&

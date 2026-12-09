@@ -629,7 +629,7 @@ describe("persisted Members card", () => {
       <MembersCard
         data={data({ pending: false, preLaunch: false, archived: true })}
         gate="open"
-        recheckSending
+        sendingLapseMilliseconds={3_600_000}
       />,
     );
     advance(299_999);
@@ -651,6 +651,24 @@ describe("persisted Members card", () => {
     expect(screen.getByText("Updating…")).toBeInTheDocument();
     await finish();
     expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+  });
+
+  it("re-checks a confirmed stop just after its readback lapses and clears its timers on unmount", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={90_000}
+      />,
+    );
+    advance(90_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    rendered.unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("pauses automatic refresh while the sequence has unsaved changes", () => {

@@ -50,6 +50,8 @@ const MembersRefreshContext = createContext<Readonly<{
 
 /** Recovery re-reads Instantly every 5 minutes, so settled evidence is re-checked no faster. */
 const settledRecheckMilliseconds = 300_000;
+/** Lands the lapse re-check just after the lapse, so the server no longer counts the evidence. */
+const lapseMarginMilliseconds = 1_000;
 
 /**
  * One refresh owner for the card, including manual retries in its disclosures.
@@ -57,12 +59,15 @@ const settledRecheckMilliseconds = 300_000;
  */
 export function MembersRefreshProvider({
   pendingMembers,
-  recheckSettled = false,
+  settledLapseMilliseconds = null,
   children,
 }: {
   pendingMembers: boolean;
-  /** Re-check settled provider evidence at recovery's cadence and on return to the tab. */
-  recheckSettled?: boolean;
+  /**
+   * Settled provider evidence that lapses this long after the page's read:
+   * re-check it then, at recovery's cadence, and on return to the tab.
+   */
+  settledLapseMilliseconds?: number | null;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -83,7 +88,7 @@ export function MembersRefreshProvider({
   const refresh = useCallback(() => run(true), [run]);
 
   useEffect(() => {
-    if ((!pendingMembers && !recheckSettled) || refreshing) return;
+    if (refreshing) return;
     const background = () => {
       if (!outreachRefreshIsBlocked()) run(false);
     };
@@ -91,14 +96,20 @@ export function MembersRefreshProvider({
       const timer = window.setInterval(background, 20_000);
       return () => window.clearInterval(timer);
     }
+    if (settledLapseMilliseconds === null) return;
     // Tab return re-checks a settled page, whose 5-minute poll is slow; the 20-second poll never did.
     const timer = window.setInterval(background, settledRecheckMilliseconds);
+    const lapse = window.setTimeout(
+      background,
+      settledLapseMilliseconds + lapseMarginMilliseconds,
+    );
     document.addEventListener("visibilitychange", background);
     return () => {
       window.clearInterval(timer);
+      window.clearTimeout(lapse);
       document.removeEventListener("visibilitychange", background);
     };
-  }, [pendingMembers, recheckSettled, refreshing, run]);
+  }, [pendingMembers, settledLapseMilliseconds, refreshing, run]);
 
   return (
     <MembersRefreshContext

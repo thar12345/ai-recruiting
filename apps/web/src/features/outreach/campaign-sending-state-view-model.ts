@@ -110,6 +110,32 @@ export function observedProviderCampaignStop(
   return row.currentEvidence.generation || stopping ? observedState : null;
 }
 
+/** How long `private.load_campaign_sending_state_v3` counts an Instantly readback. */
+const statusReadbackLifetimeMilliseconds = 3_600_000;
+
+/**
+ * Milliseconds after this read until its oldest current Instantly readback is
+ * an hour old, when a confirmed stop lapses. The read time and `observedAt`
+ * both come from the database clock, so the browser's clock plays no part.
+ * Null when no provider campaign has current readback evidence.
+ */
+export function statusReadbackLapseMilliseconds(
+  view: Pick<CampaignSendingStateView, "observedAt" | "providerCampaigns">,
+): number | null {
+  const reads = view.providerCampaigns.flatMap((row) =>
+    row.currentEvidence.statusReadback && row.lastStatusReadAt !== null
+      ? [Date.parse(row.lastStatusReadAt)]
+      : [],
+  );
+  if (reads.length === 0) return null;
+  return Math.max(
+    0,
+    Math.min(...reads) +
+      statusReadbackLifetimeMilliseconds -
+      Date.parse(view.observedAt),
+  );
+}
+
 export function aggregateCampaignSendingState(
   state: CampaignSendingState,
 ): CampaignSendingAggregateState {
