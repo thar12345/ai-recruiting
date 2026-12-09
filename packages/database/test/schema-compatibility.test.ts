@@ -1384,7 +1384,10 @@ describe("schema compatibility", () => {
     // minimum and the ledger floor stay.
     // Both runtimes need the waitlist migration for the smaller payload and the worker's new claim
     // signature. The stored floor stays in place because older workers only claim full search briefs.
-    expect(MAX_SCHEMA_REVISION).toBe("20261203043659");
+    // The Google Calendar scheduling link revision keeps the signatures and results of the four doors it
+    // patches and only widens which links they accept, and nothing outside the database calls its helper,
+    // so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261209183333");
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
