@@ -19,6 +19,7 @@ const providerCall =
 
 /** Responses API adapters: each reads usage through `readResponsesUsage`. */
 const responsesAdapters = [
+  "packages/integrations/src/compensation/openai-compensation.ts",
   "packages/integrations/src/autonomous-sourcing/openai-fit-judge.ts",
   "packages/integrations/src/autonomous-sourcing/openai-learning-agent.ts",
   "packages/integrations/src/autonomous-sourcing/openai-move-reader.ts",

@@ -84,11 +84,6 @@ test("colour book supports accessible light and dark themes", async ({
 
   await expect(themeButton).toBeEnabled();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
-  // Browser suites run the test environment, which shares the local accent.
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-environment-accent",
-    "local",
-  );
   await expect(page.locator('[data-typography="hero-title"]')).toHaveCSS(
     "font-size",
     "44px",
@@ -102,8 +97,12 @@ test("colour book supports accessible light and dark themes", async ({
     "30px",
   );
   await expect(page.locator('[data-typography="display-title"]')).toHaveCSS(
+    "font-family",
+    /fraunces/i,
+  );
+  await expect(page.locator('[data-typography="display-title"]')).toHaveCSS(
     "font-weight",
-    "600",
+    "400",
   );
   await expect(page.locator('[data-typography="brand-title"]')).toHaveCSS(
     "font-size",
@@ -115,19 +114,19 @@ test("colour book supports accessible light and dark themes", async ({
   );
   await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
     "font-family",
-    /Instrument Sans/,
+    /fraunces/i,
   );
   await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
     "font-size",
-    "18px",
+    "24px",
   );
   await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
     "font-weight",
-    "700",
+    "400",
   );
   await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
     "line-height",
-    "23.4px",
+    "28.8px",
   );
   await expect(page.locator('[data-typography="section-title"]')).toHaveCSS(
     "font-size",
@@ -243,8 +242,9 @@ test("colour book supports accessible light and dark themes", async ({
     "Primary hover",
   );
 
-  expect(primaryBackground).toBe("rgb(23, 66, 188)");
-  expect(await computedWarningBackground(page)).toBe("rgb(21, 55, 143)");
+  // One accent in every environment, so these hold wherever the suite runs.
+  expect(primaryBackground).toBe("rgb(49, 89, 112)");
+  expect(await computedWarningBackground(page)).toBe("rgb(138, 75, 0)");
   expect(primaryHoverBackground).not.toBe(primaryBackground);
   await primaryButton.hover();
   await expect
@@ -272,11 +272,11 @@ test("colour book supports accessible light and dark themes", async ({
     "Primary hover",
   );
 
-  expect(darkPrimaryBackground).toBe("rgb(74, 134, 255)");
+  expect(darkPrimaryBackground).toBe("rgb(181, 212, 228)");
   expect(await computedBackground(page, "UI refresh accent")).toBe(
     "rgb(169, 199, 156)",
   );
-  expect(await computedWarningBackground(page)).toBe("rgb(121, 169, 255)");
+  expect(await computedWarningBackground(page)).toBe("rgb(232, 180, 101)");
   expect(darkPrimaryHoverBackground).not.toBe(darkPrimaryBackground);
   await primaryButton.hover();
   await expect

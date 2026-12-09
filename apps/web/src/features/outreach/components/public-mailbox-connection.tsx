@@ -77,7 +77,7 @@ export function PublicMailboxConnection({
         <header className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <ProvenaMark className="size-8" priority />
-            <span className="type-brand-title font-semibold tracking-tight">
+            <span className="font-display type-brand-title font-normal tracking-tight">
               {t("brand")}
             </span>
           </div>
@@ -91,7 +91,9 @@ export function PublicMailboxConnection({
               {kind === "admin" ? t("adminEyebrow") : t("eyebrow")}
             </p>
             <CardTitle>
-              <h1 className="type-display-title tracking-tight">{title}</h1>
+              <h1 className="font-display type-display-title font-normal tracking-tight">
+                {title}
+              </h1>
             </CardTitle>
             <CardDescription className="text-pretty">
               {kind === "admin" ? t("adminDescription") : t("description")}

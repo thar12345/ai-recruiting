@@ -63,8 +63,13 @@ import {
 import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
 import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
+import { createOpenAICompensationEstimator } from "@provena/integrations/compensation/openai";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@provena/integrations/compensation/openai", () => ({
+  createOpenAICompensationEstimator: vi.fn(() => ({ estimate: vi.fn() })),
+  unavailableCompensationEstimator: { estimate: vi.fn() },
+}));
 vi.mock("@provena/integrations/heyreach/inbox", () => ({
   createHeyReachInbox: vi.fn(() => ({})),
   createHeyReachReplySender: vi.fn(() => ({ sendMessage: vi.fn() })),
@@ -878,7 +883,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 127,
+      function_count: 129,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -1162,6 +1167,35 @@ describe("Inngest serve route", () => {
       workspaceId: "12",
       fetchApi: fetch,
     });
+  });
+
+  it("selects compensation inference only when the shared model key is present", async () => {
+    vi.mocked(createOpenAICompensationEstimator).mockClear();
+    const withoutKey = { ...loadWorkflowsConfig() };
+    delete withoutKey.openAiApiKey;
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze(withoutKey),
+    );
+    await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(createOpenAICompensationEstimator).not.toHaveBeenCalled();
+    const sharedKey = "synthetic-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(createOpenAICompensationEstimator).toHaveBeenCalledExactlyOnceWith(
+      sharedKey,
+    );
   });
 
   it("keeps the shared key active for A2/A3 without activating A4", async () => {
@@ -2539,6 +2573,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
         ["provena-workflows-enrol-autonomous-sourcing-roles-v1", 1],
+        ["provena-workflows-estimate-candidate-compensation-v1", 1],
+        ["provena-workflows-estimate-candidate-compensation-v1-failure", 1],
         ["provena-workflows-evaluate-sourcing-run-v1", 1],
         ["provena-workflows-evaluate-sourcing-run-v1-failure", 1],
         ["provena-workflows-execute-provider-command-v1", 1],

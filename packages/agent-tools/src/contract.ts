@@ -20,6 +20,7 @@ import type {
   SourcingCardProfilesPort,
   SourcingPacksPort,
   SourcingRunPort,
+  SourcingCompensationPolicyReadPort,
 } from "@provena/application";
 import type {
   AgentCompanyLookupResponse,
@@ -98,7 +99,8 @@ export type AgentToolPorts = Pick<
   AgentSourcingFeedbackPort &
   SourcingHiddenVerdictsPort &
   AgentRoleBriefPort &
-  ActingMemberPort;
+  ActingMemberPort &
+  SourcingCompensationPolicyReadPort;
 
 /** What a tool proposes; the host adds the turn and the runner's fence. */
 export type ToolProposal = Readonly<{

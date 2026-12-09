@@ -39,7 +39,7 @@ export function AutonomousSourcingRoleHeader({
         </BreadcrumbList>
       </Breadcrumb>
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="font-heading type-page-title font-bold tracking-page-title">
+        <h1 className="font-display type-page-title font-normal tracking-page-title">
           {view.roleTitle}
         </h1>
         <Badge variant={view.enabled ? "success" : "secondary"}>

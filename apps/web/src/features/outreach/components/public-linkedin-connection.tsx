@@ -262,14 +262,16 @@ function ConnectionFrame({
       <div className="mx-auto flex w-full max-w-md flex-col gap-7">
         <header className="flex items-center gap-2.5">
           <ProvenaMark className="size-8" priority />
-          <span className="type-brand-title font-semibold tracking-tight">
+          <span className="font-display type-brand-title font-normal tracking-tight">
             {brand}
           </span>
         </header>
         <Card className="gap-6 rounded-2xl py-6 shadow-sm sm:py-8">
           <CardHeader className="gap-2 px-5 sm:px-8">
             <CardTitle>
-              <h1 className="type-display-title tracking-tight">{title}</h1>
+              <h1 className="font-display type-display-title font-normal tracking-tight">
+                {title}
+              </h1>
             </CardTitle>
             {description === undefined ? null : (
               <CardDescription className="text-pretty">

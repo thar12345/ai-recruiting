@@ -11,6 +11,10 @@ import {
   sourcingRequirementVerdict,
   type AgentSourcingPackRequirement,
 } from "@provena/application";
+import {
+  candidateCompensationViewSchema,
+  type CandidateCompensationView,
+} from "@/features/roles/compensation-contract";
 import type { Database } from "@provena/database";
 
 import {
@@ -131,6 +135,7 @@ export async function readPackPreview(
 
 /** The same filters supply the tab rows and their totals. */
 const tabQuery = {
+  above_budget: { band: "all", review: "above_budget" },
   decided: { band: "all", review: "decided" },
   matches: { band: "match", review: "undecided" },
   near_misses: { band: "near_miss", review: "undecided" },
@@ -292,6 +297,7 @@ export async function readPackPanel(
     nearMissesTotal,
     previouslySeenTotal,
     decidedTotal,
+    aboveBudgetTotal,
   ] = await Promise.all([
     readSourcingCardsPage(database, actor, {
       band,
@@ -306,6 +312,7 @@ export async function readPackPanel(
     otherTotal("near_misses"),
     otherTotal("previously_seen"),
     otherTotal("decided"),
+    otherTotal("above_budget"),
   ]);
   if (!active.ok) {
     return refused(
@@ -322,11 +329,13 @@ export async function readPackPanel(
   const nearMisses = count("near_misses", nearMissesTotal);
   const previouslySeen = count("previously_seen", previouslySeenTotal);
   const decided = count("decided", decidedTotal);
+  const aboveBudget = count("above_budget", aboveBudgetTotal);
   if (
     matches === null ||
     nearMisses === null ||
     previouslySeen === null ||
-    decided === null
+    decided === null ||
+    aboveBudget === null
   )
     return refused("unavailable");
 
@@ -351,12 +360,48 @@ export async function readPackPanel(
     roleId: input.roleId,
     rows: active.rows,
   });
+  const compensations = new Map<string, CandidateCompensationView>();
+  let compensationPolicy: PackPanelData["compensationPolicy"] = null;
+  try {
+    const read = await database.loadCandidateCompensations({
+      ...identity,
+      roleId: input.roleId,
+      resultIds: active.rows.map((row) => row.resultId),
+      source: "regular",
+    });
+    if (read.outcome === "loaded") {
+      for (const row of read.rows) {
+        compensations.set(
+          row.resultId,
+          candidateCompensationViewSchema.parse({
+            status: row.status,
+            estimate: row.estimate,
+            estimatedAt: row.estimatedAt,
+          }),
+        );
+      }
+    }
+  } catch {
+    // Compensation availability cannot withdraw an otherwise reviewable profile.
+  }
+  try {
+    const policyRead = await database.loadSourcingCompensationPolicy({
+      ...identity,
+      roleId: input.roleId,
+      runId: input.packId,
+    });
+    if (policyRead.outcome === "loaded") compensationPolicy = policyRead.policy;
+  } catch {
+    // A historical or unavailable budget cannot prevent a candidate decision.
+  }
 
   // The schema is the browser's own, so what leaves here is what it accepts.
   const data = packPanelDataSchema.parse({
+    compensationPolicy,
     asOfUtc: new Date().toISOString().slice(0, 10),
     counts: {
       decided,
+      aboveBudget,
       matches,
       nearMisses,
       previouslySeen,
@@ -376,6 +421,7 @@ export async function readPackPanel(
     roleId: input.roleId,
     rows: active.rows.map((row) => ({
       ...row,
+      compensation: compensations.get(row.resultId) ?? null,
       decisionSwitch: decisionSwitches.get(row.resultId) ?? null,
       verdicts: verdictsOf(pack.requirements, row),
     })),

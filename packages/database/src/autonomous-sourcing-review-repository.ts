@@ -1,5 +1,6 @@
 import {
   decodeCandidateReviewProfile,
+  readSourcingCompensationPolicy,
   type ApproveAutonomousSourcingResultCommand,
   type ApproveAutonomousSourcingResultOutcome,
   type ApproveAutonomousSourcingResultResult,
@@ -83,6 +84,7 @@ const queueKeys = [
   "decidedJson",
 ] as const;
 const summaryKeys = [
+  "aboveBudgetCount",
   "waitingCount",
   "strongCount",
   "maybeCount",
@@ -92,6 +94,7 @@ const summaryKeys = [
   "truncated",
 ] as const;
 const cardKeys = [
+  "compensationPolicy",
   "resultId",
   "cycleNumber",
   "judgedAt",
@@ -216,6 +219,7 @@ function readCount(value: unknown): number {
 function readSummary(value: unknown): AutonomousSourcingReviewSummary {
   const record = readRecord(value, summaryKeys);
   const summary = Object.freeze({
+    aboveBudgetCount: readCount(record.aboveBudgetCount),
     inPipelineCount: readCount(record.inPipelineCount),
     maybeCount: readCount(record.maybeCount),
     rejectSampleCount: readCount(record.rejectSampleCount),
@@ -317,6 +321,11 @@ function readSeniority(value: unknown): AutonomousSourcingReviewSeniority {
 
 function readCard(value: unknown): AutonomousSourcingReviewCard {
   const record = readRecord(value, cardKeys);
+  const compensationPolicy =
+    record.compensationPolicy === null
+      ? null
+      : readSourcingCompensationPolicy(record.compensationPolicy);
+  if (record.compensationPolicy !== null && compensationPolicy === null) fail();
   const company = readRecord(record.company, companyKeys);
   const search = readRecord(record.search, searchKeys);
   const domain = readNullableString(company.domain);
@@ -335,6 +344,7 @@ function readCard(value: unknown): AutonomousSourcingReviewCard {
   }
   return Object.freeze({
     antiPatterns: readKeyed(record.antiPatterns, readAntiPattern),
+    compensationPolicy,
     company: Object.freeze({
       domain,
       name: readText(company.name),
@@ -542,6 +552,7 @@ export function createAutonomousSourcingReviewRepository(
     async loadAutonomousSourcingReviewQueue(
       actor: AutonomousSourcingActor,
       roleId: string,
+      includeAboveBudget = false,
     ): Promise<LoadAutonomousSourcingReviewQueuePortResult> {
       try {
         const { authUserId, memberId } = readActor(actor);
@@ -549,9 +560,10 @@ export function createAutonomousSourcingReviewRepository(
         const rows = await execute`
           select loaded.outcome, loaded.summary_json as "summaryJson",
             loaded.cards_json as "cardsJson", loaded.decided_json as "decidedJson"
-          from private.load_autonomous_sourcing_review_queue_v4(
+          from private.load_autonomous_sourcing_review_queue_v5(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
-            ${role}::pg_catalog.uuid) as loaded
+            ${role}::pg_catalog.uuid,
+            ${includeAboveBudget}::pg_catalog.bool) as loaded
         `;
         const row = readSingleRow(rows, queueKeys);
         if (

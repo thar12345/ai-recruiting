@@ -1,3 +1,5 @@
+import { sourcingCompensationPolicySchema } from "./sourcing-compensation.ts";
+
 import {
   candidateReviewStandardReasonCodes,
   companyBrainSections,
@@ -252,25 +254,34 @@ const searchProposalTooLarge = {
  * Brain supplied. The search lines sent to the provider are not part of it.
  * Nothing runs until the Member approves the card.
  */
-export const sourcingSearchProposalDataSchema = z
-  .strictObject({
-    ...searchProposalFields,
-    prompt: z
-      .strictObject({
-        additions: z
-          .array(searchPromptAdditionSchema)
-          .max(sourcingProposalMaximumAdditions),
-        promptText: z
-          .string()
-          .min(1)
-          .max(sourcingPromptTextMaximumLength)
-          .refine((value) => value.trim().length > 0, {
-            message: "The prompt text must not be blank.",
-          }),
-      })
-      .superRefine(validateProposalAdditions),
-  })
-  .refine(searchProposalFitsItsCard, searchProposalTooLarge);
+const sourcingSearchProposalDataObject = z.strictObject({
+  ...searchProposalFields,
+  compensationPolicy: sourcingCompensationPolicySchema.nullable().default(null),
+  prompt: z
+    .strictObject({
+      additions: z
+        .array(searchPromptAdditionSchema)
+        .max(sourcingProposalMaximumAdditions),
+      promptText: z
+        .string()
+        .min(1)
+        .max(sourcingPromptTextMaximumLength)
+        .refine((value) => value.trim().length > 0, {
+          message: "The prompt text must not be blank.",
+        }),
+    })
+    .superRefine(validateProposalAdditions),
+});
+
+export const sourcingSearchProposalDataSchema =
+  sourcingSearchProposalDataObject.refine(
+    searchProposalFitsItsCard,
+    searchProposalTooLarge,
+  );
+const priorPromptSourcingSearchProposalDataSchema =
+  sourcingSearchProposalDataObject
+    .omit({ compensationPolicy: true })
+    .refine(searchProposalFitsItsCard, searchProposalTooLarge);
 
 /**
  * The search proposal as it was stored before it carried a prompt: the brief
@@ -307,6 +318,7 @@ const legacySourcingSearchProposalDataSchema = z
 
 const storedSourcingSearchProposalDataSchema = z.union([
   sourcingSearchProposalDataSchema,
+  priorPromptSourcingSearchProposalDataSchema,
   legacySourcingSearchProposalDataSchema,
 ]);
 
@@ -530,6 +542,9 @@ export const toolResultDataSchemas = Object.freeze({
    * runs until the Member confirms the card.
    */
   sourcing_find_more_proposal: z.strictObject({
+    compensationPolicy: sourcingCompensationPolicySchema
+      .nullable()
+      .default(null),
     briefVersionNumber: z.int().min(1),
     companyName: z.string(),
     costCapMicroUsd: z.int().min(0),
