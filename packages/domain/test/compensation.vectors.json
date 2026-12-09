@@ -1,0 +1,319 @@
+[
+  {
+    "name": "below the band stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 140000,
+        "max": 180000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "below_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "inside the band stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 210000,
+        "max": 240000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "within_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "overlapping the cap stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 230000,
+        "max": 280000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "overlaps_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "touching the cap stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 250000,
+        "max": 280000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "overlaps_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "one unit above the cap is hidden",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 250001,
+        "max": 280000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "above_budget",
+      "hideByDefault": true
+    }
+  },
+  {
+    "name": "a low confidence breach stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 310000,
+        "max": 370000
+      },
+      "confidence": 3,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "above_budget",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "touching the lower bound stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 180000,
+        "max": 200000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "overlaps_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "maximum alone compares below it",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 0,
+        "max": 190000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": null,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "within_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "minimum alone cannot hide higher pay",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 310000,
+        "max": 370000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": null,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "within_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "currency mismatch stays visible",
+    "estimate": {
+      "currency": "USD",
+      "range": {
+        "min": 310000,
+        "max": 370000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "unknown",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "no bounds stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 310000,
+        "max": 370000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": null,
+      "max": null,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "unknown",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "explicit zero is a known amount",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 0,
+        "max": 0
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "below_band",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "missing estimate stays visible",
+    "estimate": null,
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "total"
+    },
+    "expected": {
+      "status": "unknown",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "missing budget stays visible",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 140000,
+        "max": 180000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": null,
+    "expected": {
+      "status": "unknown",
+      "hideByDefault": false
+    }
+  },
+  {
+    "name": "total estimate cannot be compared to a base cap",
+    "estimate": {
+      "currency": "CAD",
+      "range": {
+        "min": 250001,
+        "max": 280000
+      },
+      "confidence": 4,
+      "basis": "total"
+    },
+    "budget": {
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000,
+      "basis": "base"
+    },
+    "expected": {
+      "status": "unknown",
+      "hideByDefault": false
+    }
+  }
+]
