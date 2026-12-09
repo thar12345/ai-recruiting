@@ -16,7 +16,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   const heading = (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <h1 className="font-heading type-page-title font-bold tracking-page-title">
+      <h1 className="font-display type-page-title font-normal tracking-page-title">
         {title}
       </h1>
       {description ? (

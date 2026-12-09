@@ -14,7 +14,8 @@ import {
 } from "@/test/publish-selection-fixture";
 import { formats } from "@/i18n/formats";
 import messages from "../../messages/en.json";
-import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/figtree";
+import "@fontsource-variable/fraunces/full.css";
 import "@/app/globals.css";
 
 const parameters = new URLSearchParams(window.location.search);
