@@ -12,6 +12,7 @@ import {
   deadLetterSendingLaunch,
 } from "./launch-campaign";
 
+vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", async (load) => ({
   ...(await load<typeof import("@provena/application")>()),
   runSendingLaunch: vi.fn(),

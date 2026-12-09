@@ -1103,6 +1103,35 @@ describe("ordered control executor preparation", () => {
     );
   });
 
+  it("names a timed-out admission apart from an outage and never performs", async () => {
+    const timedOut = harness();
+    vi.mocked(timedOut.store.admit).mockResolvedValue({
+      outcome: "unavailable",
+      cause: "database_timeout",
+    });
+    await expect(timedOut.run()).resolves.toEqual({
+      outcome: "blocked",
+      reason: "release_authority_timeout",
+    });
+    expect(timedOut.effect.perform).not.toHaveBeenCalled();
+    expect(timedOut.receipts.at(-1)?.observation.resolution).toBe(
+      "not_dispatched",
+    );
+
+    for (const failure of [
+      () => Promise.resolve({ outcome: "unavailable" as const }),
+      () => Promise.reject(new Error("synthetic outage")),
+    ]) {
+      const h = harness();
+      vi.mocked(h.store.admit).mockImplementation(failure);
+      await expect(h.run()).resolves.toEqual({
+        outcome: "blocked",
+        reason: "release_authority_unavailable",
+      });
+      expect(h.effect.perform).not.toHaveBeenCalled();
+    }
+  });
+
   it("does not demand fresh authority while reconciling an uncertain activation", async () => {
     const h = harness();
     vi.mocked(h.effect.perform).mockRejectedValue(new Error("synthetic"));

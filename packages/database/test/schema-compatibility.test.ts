@@ -1388,7 +1388,10 @@ describe("schema compatibility", () => {
     // runtimes, and replaces nothing a deployed build calls, so both minimums move with the head.
     // The estimator's new event is claimed only by workers whose registry lists it, so an older
     // worker leaves it pending and the ledger floor stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261205095732");
+    // Release admission replaces its two outreach checks, and the email release rewrites its body to read
+    // the same policy in one call, with the same signatures, results, owner and grants. No runtime calls
+    // anything new, so both runtime minimums and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261206002915");
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,

@@ -3673,6 +3673,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 562"]),
     version: "20261205095732",
   }),
+  Object.freeze({
+    filename: "20261206002915_outreach_conflict_set_admission.sql",
+    name: "outreach_conflict_set_admission",
+    statements: Object.freeze(["select 563"]),
+    version: "20261206002915",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5561,7 +5567,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261205095732");
+    assert.equal(MAX_SCHEMA_REVISION, "20261206002915");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
