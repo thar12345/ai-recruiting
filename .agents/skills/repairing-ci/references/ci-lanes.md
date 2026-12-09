@@ -72,7 +72,7 @@ Notes:
 
 - Local equivalent: save the body to a file outside the repository and run `pnpm pr:readiness -- --body-file <file> --base <base>`.
 - A failure's annotations name each Readiness line that does not hold. Completing them belongs to `opening-a-pull-request`. Editing the body reruns the check; never edit the workflow or the script to pass it.
-- A draft, and a PR opened before the check reached `main`, get warnings and pass. GitHub revert and `production-release` PRs are not checked (`.agents/skills/opening-a-pull-request/references/readiness-section.md`).
+- A draft, and a PR opened before the check reached `main`, get warnings and pass. `production-release` PRs are not checked (`.agents/skills/opening-a-pull-request/references/readiness-section.md`).
 
 ## Not blocking
 

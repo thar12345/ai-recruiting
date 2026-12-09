@@ -13,7 +13,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   READINESS_FIELDS,
-  isRevertBody,
   isUserVisible,
   parseReadiness,
   readinessProblems,
@@ -596,20 +595,6 @@ test("Review needs the final-pass form, and a state named Pending is evidence", 
   );
 });
 
-test("only GitHub's revert line marks a body as a revert", () => {
-  for (const revert of [
-    "Reverts provena-eng/provena-os#1201",
-    "Reverts provena-eng/provena-os#1201\r\n\r\nBroke the roles screen at phone width.",
-  ])
-    assert.equal(isRevertBody(revert), true, revert);
-  for (const checked of [
-    body(),
-    "This reverts provena-eng/provena-os#1201 and adds a guard.",
-    "Reverts #1201",
-  ])
-    assert.equal(isRevertBody(checked), false, checked);
-});
-
 const fixtureEnvironment = {
   PATH: "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -792,7 +777,7 @@ test("emphasis and code spans do not hide N/A or a placeholder", () => {
   );
 });
 
-test("a revert is exempt only when each commit exactly undoes a commit on the base", () => {
+test("a GitHub revert carries the Readiness section like any other pull request", () => {
   const directory = mkdtempSync(join(tmpdir(), "provena-pr-readiness-"));
   try {
     const repository = join(directory, "repository");
@@ -808,7 +793,6 @@ test("a revert is exempt only when each commit exactly undoes a commit on the ba
     commit("README.md", "fixture\n", "start");
     git(["checkout", "-q", "-b", "feature"]);
     commit("card.tsx", "export const card = 1;\n", "add the card");
-    const card = git(["rev-parse", "HEAD"]);
     git(["checkout", "-q", "main"]);
     git([
       "merge",
@@ -819,69 +803,16 @@ test("a revert is exempt only when each commit exactly undoes a commit on the ba
       "Merge pull request #1201",
     ]);
     const merge = git(["rev-parse", "HEAD"]);
-
-    const scenario = (name: string) =>
-      git(["checkout", "-q", "-B", name, "main"]);
-    const run = () =>
-      spawnSync(
-        process.execPath,
-        [script, "--body-file", revert, "--base", "main", "--head", "HEAD"],
-        { cwd: repository, encoding: "utf8" },
-      );
-    const exempt = (name: string) => {
-      const result = run();
-      assert.equal(result.status, 0, `${name}: ${result.stdout}`);
-      assert.match(result.stdout, /^PR readiness: not checked: /mu, name);
-    };
-    const checked = (name: string) => {
-      const result = run();
-      assert.equal(result.status, 1, `${name}: ${result.stdout}`);
-      assert.match(result.stdout, /Add the `## Readiness` section/u, name);
-    };
-
-    scenario("revert-merge");
+    git(["checkout", "-q", "-b", "revert-1201-feature"]);
     git(["revert", "--no-edit", "-m", "1", merge]);
-    exempt("GitHub's revert of a merge commit");
-
-    scenario("revert-commit");
-    git(["revert", "--no-edit", card]);
-    exempt("a revert of a commit");
-    commit("card.tsx", "export const card = 2;\n", "keep part of the card");
-    checked("a forward fix after the revert");
-
-    scenario("forged");
-    commit(
-      "card.tsx",
-      "export const card = 3;\n",
-      `Revert "add the card"\n\nThis reverts commit ${card}.`,
+    const result = spawnSync(
+      process.execPath,
+      [script, "--body-file", revert, "--base", "main", "--head", "HEAD"],
+      { cwd: repository, encoding: "utf8" },
     );
-    checked("a forged revert line");
-
-    scenario("missing");
-    commit(
-      "card.tsx",
-      "export const card = 4;\n",
-      'Revert "add the card"\n\nThis reverts commit deadbee.',
-    );
-    checked("a revert line naming no commit");
-
-    scenario("amended");
-    git(["revert", "--no-commit", card]);
-    writeFileSync(join(repository, "README.md"), "fixture, edited\n");
-    git(["add", "README.md"]);
-    git(["commit", "-q", "--no-edit"]);
-    assert.match(
-      git(["log", "-1", "--format=%B"]),
-      /This reverts commit [0-9a-f]+\./u,
-    );
-    checked("a revert with extra edits under git's own message");
-
-    git(["checkout", "-q", "main"]);
-    git(["revert", "--no-edit", card]);
-    const undone = git(["rev-parse", "HEAD"]);
-    scenario("reapply");
-    git(["revert", "--no-edit", undone]);
-    checked("a reapply, which re-lands the change");
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, /Add the `## Readiness` section/u);
+    assert.doesNotMatch(result.stdout, /not checked/u);
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
