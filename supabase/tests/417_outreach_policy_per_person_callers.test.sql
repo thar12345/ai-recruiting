@@ -4,12 +4,14 @@
 -- 60-second statement timeout while it held its locks. A path over many people
 -- passes all of them to one private.outreach_conflict_reasons call instead.
 -- Neither the shape of a call nor the way its array is built can be checked
--- reliably, so every function body in app, private and public that reaches
--- the policy, directly or through another such function, is enumerated with
--- what it calls, and a new one fails here until it is reviewed and listed.
--- Views and policies are not scanned; none reads the policy. The names say
--- which form a function calls, not how often: the email doors' call counts are
--- guarded by suites 416 and 418, and LinkedIn delivery's are out of scope here.
+-- reliably, so every function in app, private and public whose body names a
+-- function that reaches the policy is enumerated with what it calls, and a new
+-- one fails here until it is reviewed and listed. A call assembled in dynamic
+-- SQL, and views, policies, defaults, constraints and trigger conditions, are
+-- not scanned; none reads the policy today. The names say which form a
+-- function calls, not how often, so a new loop inside a listed function over a
+-- callee it already calls goes unseen here: the email doors' call counts are
+-- guarded by suites 416 and 418, and LinkedIn delivery's are not guarded.
 begin;
 select plan(2);
 
@@ -47,11 +49,15 @@ select is(pg_temp.policy_readers(),
     -- Both checks before and after its locks, and the pre-send recheck: one set
     -- evaluation each (suite 418).
     'private.admit_scoped_sending_control(uuid,uuid,uuid,bigint,uuid,bigint,text,uuid) <- outreach_provider_effect_conflict, recheck_release_before_send',
+    -- Thin wrapper: one call to the pre-scoped door.
     'private.admit_sending_release_effect(uuid,uuid,bigint,uuid,bigint,text,uuid) <- admit_sending_release_effect_pre_scoped',
     -- One set evaluation before the replay read and one after its locks (418).
     'private.admit_sending_release_effect_pre_scoped(uuid,uuid,bigint,uuid,bigint,text,uuid) <- outreach_provider_effect_conflict',
-    -- Claims at most five slots per call and scans at most 50 heads, or 25 per
-    -- Role, per sender; each scanned head reads its own scope once.
+    -- Pre-existing and not bounded by its claim limit, because a refused head
+    -- claims nothing. Per authorized sender it reads one head's scope for each
+    -- of up to 50 requeued dispatches, up to 50 continuations, every startable
+    -- stage, and up to 25 invitation heads for each of up to 50 Roles, while
+    -- holding the fenced Roles' and campaigns' rows.
     'private.claim_linkedin_delivery_slots(integer,uuid,integer,text) <- linkedin_delivery_dispatch_refusal, linkedin_delivery_scope_holds, linkedin_delivery_scope_refusal',
     -- One dispatch per call, reading its recipients' scope once.
     'private.linkedin_delivery_dispatch_refusal(app.linkedin_delivery_dispatches) <- linkedin_delivery_recipients_held, linkedin_delivery_scope_refusal',
@@ -72,9 +78,11 @@ select is(pg_temp.policy_readers(),
     'private.outreach_provider_effect_conflict(uuid) <- outreach_conflict_reasons, outreach_release_batch_conflict',
     -- One set evaluation over the batch's unsettled members (416, 418).
     'private.outreach_release_batch_conflict(uuid) <- outreach_conflict_reasons',
+    -- Thin wrapper: one call to the pre-send recheck.
     'private.recheck_release_before_dispatch(uuid) <- recheck_release_before_send',
     -- One batch check per call (418).
     'private.recheck_release_before_send(uuid) <- outreach_release_batch_conflict',
+    -- Thin wrapper: one call to the pre-scoped release.
     'private.release_members(uuid,uuid,uuid[],uuid,text,uuid) <- release_members_pre_scoped',
     -- One set evaluation over every candidate, before its candidate loop (418).
     'private.release_members_pre_scoped(uuid,uuid,uuid[],uuid,text,uuid) <- outreach_conflict_reasons'
