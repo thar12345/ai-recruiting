@@ -179,7 +179,7 @@ export default async function DesignSystemPage() {
                   {t("typography.heroTitle")}
                 </code>
                 <p
-                  className="font-serif type-hero-title tracking-display-title"
+                  className="font-display type-hero-title tracking-display-title"
                   data-typography="hero-title"
                 >
                   {t("typography.heroTitleSample")}
@@ -190,7 +190,7 @@ export default async function DesignSystemPage() {
                   {t("typography.displayTitle")}
                 </code>
                 <p
-                  className="font-heading type-display-title font-semibold tracking-display-title"
+                  className="font-display type-display-title font-normal tracking-display-title"
                   data-typography="display-title"
                 >
                   {t("typography.displayTitleSample")}
@@ -201,7 +201,7 @@ export default async function DesignSystemPage() {
                   {t("typography.brandTitle")}
                 </code>
                 <p
-                  className="font-heading type-brand-title font-semibold"
+                  className="font-display type-brand-title font-normal tracking-tight"
                   data-typography="brand-title"
                 >
                   {t("typography.brandTitleSample")}
@@ -223,7 +223,7 @@ export default async function DesignSystemPage() {
                   {t("typography.pageTitle")}
                 </code>
                 <p
-                  className="font-heading type-page-title font-bold tracking-page-title"
+                  className="font-display type-page-title font-normal tracking-page-title"
                   data-typography="page-title"
                 >
                   {t("typography.pageTitleSample")}

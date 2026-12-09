@@ -1062,6 +1062,7 @@ export const sourcingRunProposalUntitledFixture: ToolResultData<"sourcing_run_pr
 
 export const sourcingFindMoreProposalFixture: ToolResultData<"sourcing_find_more_proposal"> =
   {
+    compensationPolicy: null,
     briefVersionNumber: 7,
     companyName: "Northwind Synthetic",
     costCapMicroUsd: 2_500_000,

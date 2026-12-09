@@ -138,6 +138,9 @@ jobs:
       - name: Verify autonomous reject redaction concurrency
         run: pnpm test:autonomous-reject-redaction-concurrency
 
+      - name: Verify candidate compensation concurrency
+        run: pnpm test:candidate-compensation-concurrency
+
       - name: Verify autonomous sourcing learnings concurrency
         run: pnpm test:autonomous-sourcing-learnings-concurrency
 

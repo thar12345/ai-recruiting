@@ -8,6 +8,7 @@ import {
   type RequestedSourcingRun,
 } from "@provena/application";
 import { z } from "zod";
+import { sourcingCompensationPolicySchema } from "@provena/contracts";
 
 import {
   defineProposalExecutor,
@@ -16,6 +17,7 @@ import {
 
 /** What the proposal was drawn with; the tool writes exactly these keys. */
 const payload = z.strictObject({
+  compensationPolicy: sourcingCompensationPolicySchema.optional(),
   batchSize: z.int(),
   briefId: z.uuid(),
   briefVersionNumber: z.int().min(1),
@@ -198,6 +200,9 @@ export const sourcingProposeSearchExecutor = defineProposalExecutor({
       context.ports,
       {
         ...context.actor,
+        ...(proposal.compensationPolicy === undefined
+          ? {}
+          : { compensationPolicy: proposal.compensationPolicy }),
         correlationId: context.correlationId,
         expectedLockVersion: BigInt(proposal.expectedLockVersion),
         expectedRoleLockVersion: null,
@@ -221,8 +226,8 @@ export const sourcingProposeSearchExecutor = defineProposalExecutor({
   gates: ["exa_search"],
   name: "sourcing_propose_search",
   payload,
-  // Version 1 proposals carried this payload too; one still pending or held
+  // Older proposals may omit compensation. One still pending or held
   // across the change to the prompt card must stay confirmable and takeable.
-  previousVersions: [1],
-  version: 2,
+  previousVersions: [1, 2],
+  version: 3,
 });

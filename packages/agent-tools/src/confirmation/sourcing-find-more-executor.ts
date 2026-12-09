@@ -7,6 +7,7 @@ import {
   type RequestedSourcingRun,
 } from "@provena/application";
 import { z } from "zod";
+import { sourcingCompensationPolicySchema } from "@provena/contracts";
 
 import {
   defineProposalExecutor,
@@ -15,6 +16,7 @@ import {
 
 /** What the proposal was drawn with; the tool writes exactly these keys. */
 const payload = z.strictObject({
+  compensationPolicy: sourcingCompensationPolicySchema.nullable().optional(),
   batchSize: z.int(),
   briefId: z.uuid(),
   briefVersionNumber: z.int().min(1),

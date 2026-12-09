@@ -724,13 +724,21 @@ test.describe("persisted Company page", () => {
       }),
     ).toBeVisible();
 
+    // The register reads the first 50 active Companies by name. Other browser
+    // fixtures retain history, so this listing fixture needs a first-window name.
     const fixture = await createCompanyBrainFixture(
       syntheticSession.ids.memberId,
       "pending",
       "00 Company Directory",
     );
     await page.goto("/companies");
-    const companyLink = page.getByRole("link", {
+    await waitForLandmark(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Companies.title,
+      }),
+    );
+    const companyLink = workspaceMain(page).getByRole("link", {
       name: fixture.companyName,
       exact: true,
     });

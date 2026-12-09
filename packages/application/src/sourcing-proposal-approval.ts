@@ -16,6 +16,8 @@
 import {
   isSourcingChecklistV2Spec,
   sourcingRunDefaultCostCapMicroUsd,
+  sourcingCompensationPolicySchema,
+  type SourcingCompensationPolicy,
 } from "@provena/contracts";
 
 import {
@@ -52,6 +54,7 @@ export const sourcingProposalRunSettings = Object.freeze({
 } as const);
 
 export type RequestExaSourcingRunRequest = Readonly<{
+  compensationPolicy?: SourcingCompensationPolicy | null;
   actorAuthUserId: string;
   actorMemberId: string;
   correlationId: string;
@@ -75,6 +78,9 @@ export function requestExaSourcingRun(
 ): Promise<RequestSourcingRunResult> {
   return requestSourcingRun(port, {
     ...sourcingProposalRunSettings,
+    ...(request.compensationPolicy === undefined
+      ? {}
+      : { compensationPolicy: request.compensationPolicy }),
     actorAuthUserId: request.actorAuthUserId,
     actorMemberId: request.actorMemberId,
     correlationId: request.correlationId,
@@ -211,6 +217,7 @@ export type ApproveAndRunSourcingProposalPort = SourcingWorkspacePort &
   Pick<SourcingRunPort, "requestSourcingRun">;
 
 export type ApproveAndRunSourcingProposalCommand = Readonly<{
+  compensationPolicy?: SourcingCompensationPolicy | null;
   actorAuthUserId: string;
   actorMemberId: string;
   correlationId: string;
@@ -296,6 +303,18 @@ export async function approveAndRunSourcingProposal(
   command: ApproveAndRunSourcingProposalCommand,
   clock: RunSourcingRunClock,
 ): Promise<ApproveAndRunSourcingProposalOutcome> {
+  if (
+    command.compensationPolicy !== undefined &&
+    command.compensationPolicy !== null &&
+    !sourcingCompensationPolicySchema.safeParse(command.compensationPolicy)
+      .success
+  ) {
+    return {
+      outcome: "run_refused",
+      landed: { activation: "none", approval: "none" },
+      error: { kind: "conflict", code: "sourcing_run_conflict" },
+    };
+  }
   const actor = {
     actorAuthUserId: command.actorAuthUserId,
     actorMemberId: command.actorMemberId,
@@ -445,6 +464,9 @@ export async function approveAndRunSourcingProposal(
       port,
       {
         ...actor,
+        ...(command.compensationPolicy === undefined
+          ? {}
+          : { compensationPolicy: command.compensationPolicy }),
         correlationId: command.correlationId,
         idempotencyKey: command.idempotencyKey,
         roleId: command.roleId,

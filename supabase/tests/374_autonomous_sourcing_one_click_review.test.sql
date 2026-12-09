@@ -601,14 +601,16 @@ create function pg_temp.view(p_n integer, p_role integer default 1) returns text
     from app.autonomous_sourcing_results as result_row where result_row.id = %L$q$, pg_temp.rid(p_n)))
 $function$;
 -- What nothing but a stored answer may change: decisions, candidacies, contact safety subjects,
--- state events, audit rows, outbox rows and idempotency records.
+-- state events, audit rows, outbox rows and idempotency records. Compensation estimate requests
+-- are queued when a card becomes reviewable, never by a decision, so they are left out.
 create function pg_temp.world() returns text language sql as $function$
   select pg_temp.q($q$select (select pg_catalog.count(*) from app.autonomous_sourcing_review_decisions)::text
     || ':' || (select pg_catalog.count(*) from app.candidacies)::text
     || ':' || (select pg_catalog.count(*) from app.contact_safety_subjects)::text
     || ':' || (select pg_catalog.count(*) from app.candidate_state_events)::text
     || ':' || (select pg_catalog.count(*) from app.audit_events)::text
-    || ':' || (select pg_catalog.count(*) from app.outbox_events)::text
+    || ':' || (select pg_catalog.count(*) from app.outbox_events
+      where event_type <> 'provena/candidate-compensation.estimate.requested.v1')::text
     || ':' || (select pg_catalog.count(*) from app.idempotency_records)::text$q$)
 $function$;
 -- The number of idempotency records the review doors stored.

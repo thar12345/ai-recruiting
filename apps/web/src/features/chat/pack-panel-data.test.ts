@@ -254,6 +254,58 @@ describe("readPackPreview", () => {
 });
 
 describe("readPackPanel", () => {
+  it.each(["matches", "above_budget"] as const)(
+    "keeps the scoped above-budget count and rows on the %s tab",
+    async (tab) => {
+      const hiddenRow = packPanelRowFixture(4);
+      mocks.readSourcingCardsPage.mockResolvedValue(
+        tab === "matches"
+          ? pageOf("matches")
+          : {
+              ...pageOf("matches"),
+              rows: [hiddenRow],
+              pagination: { ...pageOf("matches").pagination, totalCount: 1 },
+            },
+      );
+      mocks.loadSourcingRunResultsPage.mockImplementation(
+        async (_db: unknown, query: { review: string }) =>
+          total(query.review === "above_budget" ? 1 : 2),
+      );
+      const read = await readPackPanel(database, actor, { ...input, tab });
+      expect(read).toMatchObject({
+        ok: true,
+        data: { counts: { aboveBudget: 1 }, tab },
+      });
+      if (tab === "above_budget") {
+        expect(read).toMatchObject({
+          data: {
+            rows: [expect.objectContaining({ resultId: hiddenRow.resultId })],
+          },
+        });
+      }
+      expect(mocks.readSourcingCardsPage).toHaveBeenCalledWith(
+        database,
+        actor,
+        expect.objectContaining({
+          roleId: input.roleId,
+          runId: input.packId,
+          strategyId: packPanelIds.thread,
+          review: tab === "above_budget" ? "above_budget" : "undecided",
+          band: tab === "above_budget" ? "all" : "match",
+        }),
+      );
+      for (const [, query] of mocks.loadSourcingRunResultsPage.mock.calls) {
+        expect(query).toMatchObject({
+          actorAuthUserId: actor.authUserId,
+          actorMemberId: actor.id,
+          roleId: input.roleId,
+          runId: input.packId,
+          strategyId: packPanelIds.thread,
+        });
+      }
+    },
+  );
+
   it("reads the Matches tab's undecided matches and counts the other band's undecided from its own read", async () => {
     const read = await readPackPanel(database, actor, input);
 
@@ -337,7 +389,7 @@ describe("readPackPanel", () => {
       mocks.loadSourcingRunResultsPage.mock.calls.map(
         (call: unknown[]) => (call[1] as { band: string }).band,
       ),
-    ).toEqual(["match", "near_miss", "all"]);
+    ).toEqual(["match", "near_miss", "all", "all"]);
   });
 
   it("gives each row one verdict per requirement, Not confirmed when the evidence is silent", async () => {

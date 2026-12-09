@@ -10,10 +10,10 @@ No test reads these roles from CSS. The development design system page and `apps
 
 | Role                 | Size (rem / px) | Line height | Use, with a repo example                                                                                                                    |
 | -------------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `type-display-title` | 1.875 / 30      | 1.2         | Full-page state headline. `apps/web/src/components/page-state.tsx`. Paired with `font-semibold tracking-display-title`.                     |
-| `type-brand-title`   | 1.25 / 20       | 1.3         | Product wordmark text. Sample is "Provena OS". Only the design system page uses it today.                                                   |
+| `type-display-title` | 1.875 / 30      | 1.2         | Full-page state headline. `apps/web/src/components/page-state.tsx`. Paired with `font-display font-normal tracking-display-title`.          |
+| `type-brand-title`   | 1.25 / 20       | 1.3         | Product wordmark text. Sample is "Provena OS". The sidebar brand and the public connect pages, with `font-display font-normal`.             |
 | `type-overlay-title` | 1 / 16          | 1.3         | Dialog and sheet titles. `apps/web/src/components/ui/dialog.tsx`, `apps/web/src/components/ui/sheet.tsx`.                                   |
-| `type-page-title`    | 1.125 / 18      | 1.3         | The one `h1` of a screen. `apps/web/src/components/product/page-header.tsx`. Paired with `font-bold tracking-page-title`.                   |
+| `type-page-title`    | 1.5 / 24        | 1.2         | The one `h1` of a screen. `apps/web/src/components/product/page-header.tsx`. Paired with `font-display font-normal tracking-page-title`.    |
 | `type-section-title` | 0.875 / 14      | 1.4         | Section and fieldset headings. `apps/web/src/components/ui/field.tsx` (legend variant).                                                     |
 | `type-body`          | 0.8125 / 13     | 1.45        | Default running text. Set on `body` in `globals.css`. Also alerts, tabs, empty states.                                                      |
 | `type-control`       | 0.78125 / 12.5  | 1.45        | Text inside buttons, inputs and selects. `apps/web/src/components/ui/button.tsx`.                                                           |
@@ -22,7 +22,7 @@ No test reads these roles from CSS. The development design system page and `apps
 | `type-caption`       | 0.6875 / 11     | 1.45        | Supporting metadata, timestamps, badges. `apps/web/src/components/ui/badge.tsx`.                                                            |
 | `type-table-heading` | 0.65625 / 10.5  | 1.45        | Column headers. `apps/web/src/components/ui/table.tsx`. Paired with `font-semibold tracking-table-heading uppercase text-muted-foreground`. |
 
-Tracking tokens registered alongside: `--tracking-page-title` (-0.01em), `--tracking-display-title` (-0.025em), `--tracking-table-heading` (0.06em). Use them as `tracking-page-title`, `tracking-display-title`, `tracking-table-heading`.
+Tracking tokens registered alongside: `--tracking-page-title` (-0.015em), `--tracking-display-title` (-0.025em), `--tracking-table-heading` (0.06em). Use them as `tracking-page-title`, `tracking-display-title`, `tracking-table-heading`.
 
 ## Compatibility sizes
 
@@ -32,7 +32,7 @@ Sizes that are not registered, such as `text-base`, `text-lg`, `text-2xl` and `t
 
 ## Weight and font
 
-`font-heading` maps to the sans family (`--font-heading: var(--font-sans)`) and is used on titles. Roles set size and line height only. Choose weight with `font-semibold` or `font-bold` as the examples above do.
+Text uses Figtree (`font-sans`). `font-display` is Fraunces, the landing page's headline serif, and carries its `SOFT` and `WONK` settings. Use it at regular weight (`font-normal`) on the page, display, hero and brand titles only. `font-heading` maps to the sans family (`--font-heading: var(--font-sans)`) and stays on the small titles: overlay, section, card and alert titles, with `font-semibold`. Roles set size and line height only, so pair each with its family and weight as the table shows.
 
 ## Adding a role
 

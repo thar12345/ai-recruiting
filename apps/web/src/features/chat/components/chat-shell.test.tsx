@@ -39,6 +39,7 @@ const recent = [
 function render(props: Partial<React.ComponentProps<typeof ChatShell>> = {}) {
   return renderWithIntl(
     <ChatShell
+      environment="production"
       hasMoreRecent={false}
       member={member}
       recent={recent}
@@ -69,6 +70,32 @@ describe("ChatShell", () => {
     );
     expect(screen.getByText("conversation")).toBeVisible();
   });
+
+  it.each([
+    ["staging", "Staging"],
+    ["local", "Local"],
+  ] as const)(
+    "names the %s environment with the brand in the sidebar and the phone header",
+    (environment, label) => {
+      render({ environment });
+
+      expect(
+        screen.getByRole("link", { name: `Provena OS ${label}` }),
+      ).toHaveAttribute("href", "/chat");
+      expect(screen.getAllByText(label, { exact: true })).toHaveLength(2);
+    },
+  );
+
+  it.each([["production"], [undefined]] as const)(
+    "shows no environment badge for %s",
+    (environment) => {
+      const { container } = render({ environment });
+
+      expect(
+        container.querySelector('[data-slot="environment-badge"]'),
+      ).toBeNull();
+    },
+  );
 
   it("lists recent chats with an unread mark in words, an answering mark, and a name for an untitled one", () => {
     render();

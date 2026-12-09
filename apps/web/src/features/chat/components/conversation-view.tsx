@@ -292,7 +292,7 @@ function ConversationBodyContent({
       <DocumentTitle>{t("conversationDocumentTitle", { title })}</DocumentTitle>
       <RunningTurnPoller active={storedRunning && !pending} />
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-3 sm:px-6">
-        <h1 className="min-w-0 font-heading type-page-title font-bold tracking-page-title break-words">
+        <h1 className="min-w-0 font-display type-page-title font-normal tracking-page-title break-words">
           {title}
         </h1>
         {view.focus.companyId === null ? null : (

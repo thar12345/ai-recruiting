@@ -80,13 +80,17 @@ test("the fast Database workflow and local core script run the same stateful seq
 });
 
 test("the full regression retains recovery, integration and later concurrency in their safe order", () => {
-  const full = scriptSteps(regressionWorkflow);
+  const foundation = regressionWorkflow.slice(
+    0,
+    regressionWorkflow.indexOf("\n  browser:"),
+  );
+  const full = scriptSteps(foundation);
   assert.deepEqual(localSteps("check:foundation"), ["check", ...full]);
   assert.deepEqual(
-    full.slice(0, 40),
-    scriptSteps(databaseWorkflow).slice(0, 40),
+    full.slice(0, 41),
+    scriptSteps(databaseWorkflow).slice(0, 41),
   );
-  assert.deepEqual(full.slice(40), [
+  assert.deepEqual(full.slice(41), [
     "local:setup",
     "test:sending-observation-concurrency",
     "backup:recovery:smoke",

@@ -1384,6 +1384,10 @@ describe("schema compatibility", () => {
     // minimum and the ledger floor stay.
     // Both runtimes need the waitlist migration for the smaller payload and the worker's new claim
     // signature. The stored floor stays in place because older workers only claim full search briefs.
+    // Compensation adds tables, two nullable policy columns, triggers and new doors for both
+    // runtimes, and replaces nothing a deployed build calls, so both minimums move with the head.
+    // The estimator's new event is claimed only by workers whose registry lists it, so an older
+    // worker leaves it pending and the ledger floor stays where it was.
     // Release admission replaces its two outreach checks, and the email release rewrites its body to read
     // the same policy in one call, with the same signatures, results, owner and grants. No runtime calls
     // anything new, so both runtime minimums and the ledger floor stay.
@@ -1587,8 +1591,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261203043659");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261203043659");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261205095732");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

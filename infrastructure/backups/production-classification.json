@@ -294,6 +294,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.candidate_compensation_estimates",
+      "disposition": "exported"
+    },
+    {
       "name": "app.candidate_evaluations",
       "disposition": "exported"
     },
@@ -1107,6 +1111,10 @@
     },
     {
       "name": "app.role_brains",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_compensation_clarifications",
       "disposition": "exported"
     },
     {
