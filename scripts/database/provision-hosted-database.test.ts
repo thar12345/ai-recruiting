@@ -3644,10 +3644,46 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261203043659",
   }),
   Object.freeze({
-    filename: "20261205035245_company_register_released_mailboxes.sql",
-    name: "company_register_released_mailboxes",
+    filename: "20261205093105_candidate_compensation_estimates.sql",
+    name: "candidate_compensation_estimates",
     statements: Object.freeze(["select 558"]),
-    version: "20261205035245",
+    version: "20261205093105",
+  }),
+  Object.freeze({
+    filename: "20261205093624_candidate_compensation_prompt_v1.sql",
+    name: "candidate_compensation_prompt_v1",
+    statements: Object.freeze(["select 559"]),
+    version: "20261205093624",
+  }),
+  Object.freeze({
+    filename: "20261205094041_sourcing_compensation_budgets.sql",
+    name: "sourcing_compensation_budgets",
+    statements: Object.freeze(["select 560"]),
+    version: "20261205094041",
+  }),
+  Object.freeze({
+    filename: "20261205094234_autonomous_compensation_review.sql",
+    name: "autonomous_compensation_review",
+    statements: Object.freeze(["select 561"]),
+    version: "20261205094234",
+  }),
+  Object.freeze({
+    filename: "20261205095732_role_compensation_clarifications.sql",
+    name: "role_compensation_clarifications",
+    statements: Object.freeze(["select 562"]),
+    version: "20261205095732",
+  }),
+  Object.freeze({
+    filename: "20261206002915_outreach_conflict_set_admission.sql",
+    name: "outreach_conflict_set_admission",
+    statements: Object.freeze(["select 563"]),
+    version: "20261206002915",
+  }),
+  Object.freeze({
+    filename: "20261209223436_company_register_released_mailboxes.sql",
+    name: "company_register_released_mailboxes",
+    statements: Object.freeze(["select 564"]),
+    version: "20261209223436",
   }),
 ]);
 
@@ -5537,7 +5573,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261205035245");
+    assert.equal(MAX_SCHEMA_REVISION, "20261209223436");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

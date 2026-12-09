@@ -204,6 +204,39 @@ describe("a candidate's photo", () => {
 });
 
 describe("reading a pack", () => {
+  it("preserves a returned above-budget count and opens that candidate group", async () => {
+    answers = {
+      matches: { counts: { aboveBudget: 1 } },
+      above_budget: {
+        counts: { aboveBudget: 1 },
+        rows: [packPanelRowFixture(4)],
+      },
+    };
+    openAt();
+    renderPanel();
+    const list = await ready();
+    expect(
+      within(list).queryByRole("button", { name: /Margaret Hamilton/u }),
+    ).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Above budget (1)" }));
+    });
+    await waitFor(() =>
+      expect(
+        requests.filter((url) => url.includes("/packs/")).at(-1),
+      ).toContain("tab=above_budget"),
+    );
+    expect(
+      await screen.findByRole("heading", {
+        level: 3,
+        name: "Margaret Hamilton",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("tab", { name: "Above budget (1)" }),
+    ).toHaveAttribute("aria-selected", "true");
+  });
+
   it("shows a loading state, then the tabs with their counts as text, the list and the first candidate", async () => {
     openAt();
     renderPanel();
@@ -570,6 +603,36 @@ const approved = {
 };
 
 describe("deciding", () => {
+  it("moves a decision out of Above budget without changing the Matches count", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    answers = {
+      above_budget: {
+        counts: { aboveBudget: 1 },
+        rows: [packPanelRowFixture(4)],
+      },
+    };
+    openAt({ tab: "above_budget" });
+    renderPanel();
+    await ready();
+    expect(screen.getByRole("tab", { name: "Above budget (1)" })).toBeVisible();
+    await approveFirst();
+    expect(screen.getByRole("tab", { name: "Above budget (0)" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Matches (3)" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Decided (3)" })).toBeVisible();
+    const posted = mocks.approve.mock.calls[0]?.[1] as FormData;
+    expect(posted.get("resultId")).toBe(packPanelIds.result(4));
+    answers = {
+      above_budget: { counts: { aboveBudget: 0, decided: 3 }, rows: [] },
+    };
+    await act(async () => settle(approved));
+  });
+
   it("keeps the displayed pack and repeat row when submitting to the earlier review row", async () => {
     const row = packPanelRowFixture(1);
     if (row.review === null) throw new Error("expected review facets");

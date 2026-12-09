@@ -10,6 +10,7 @@ import { autonomousSourcingReviewFormFields as fields } from "@/features/autonom
 import { recordAutonomousSourcingResultShownAction } from "@/features/autonomous-sourcing/autonomous-sourcing-review-actions";
 import type { AutonomousSourcingReviewCardView } from "@/features/autonomous-sourcing/autonomous-sourcing-review-state";
 import { CandidateProfileCard } from "@/features/roles/components/candidate-review/candidate-profile-card";
+import { RefreshableCandidateCompensation } from "@/features/roles/components/candidate-review/refreshable-candidate-compensation";
 
 import { AutonomousSourcingReviewDecision } from "./autonomous-sourcing-review-decision";
 import type { AutonomousSourcingReviewSubmission } from "./autonomous-sourcing-review-decision";
@@ -92,14 +93,24 @@ export function AutonomousSourcingReviewCard({
       asOfUtc={asOfUtc}
       evidence={<AutonomousSourcingReviewEvidence card={card} />}
       footer={
-        <AutonomousSourcingReviewDecision
-          fullName={card.fullName}
-          getDwellMs={getDwellMs}
-          onSubmit={onSubmit}
-          pending={pending}
-          resultId={card.resultId}
-          roleId={roleId}
-        />
+        <div className="flex flex-col gap-4">
+          <RefreshableCandidateCompensation
+            disabled={pending}
+            resultId={card.resultId}
+            roleId={roleId}
+            source="autonomous"
+            value={card.compensation}
+            budget={card.compensationBudget ?? null}
+          />
+          <AutonomousSourcingReviewDecision
+            fullName={card.fullName}
+            getDwellMs={getDwellMs}
+            onSubmit={onSubmit}
+            pending={pending}
+            resultId={card.resultId}
+            roleId={roleId}
+          />
+        </div>
       }
       fullName={card.fullName}
       headline={card.headline}

@@ -5,11 +5,11 @@ select plan(10);
 grant provena_web to postgres with inherit false, set true;
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $function$
-  select ('00000000-0000-4000-8000-000000411' || pg_catalog.lpad(n::text, 3, '0'))::uuid
+  select ('00000000-0000-4000-8000-000000419' || pg_catalog.lpad(n::text, 3, '0'))::uuid
 $function$;
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261205035245'
+  where revision.revision = '20261209223436'
     and revision.minimum_runtime_revision = '20261130133859'
     and revision.release_sha is null),
   'the revision row keeps the previous runtime floor');

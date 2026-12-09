@@ -61,6 +61,14 @@ export function toAutonomousSourcingReviewView(
             targetCompanyId: card.company.targetCompanyId,
           }),
           fullName: card.person.fullName,
+          compensationBudget:
+            card.compensationPolicy === undefined ||
+            card.compensationPolicy === null
+              ? null
+              : {
+                  budgets: card.compensationPolicy.budgets,
+                  source: card.compensationPolicy.source,
+                },
           headline: card.person.headline,
           linkedinUrl: card.person.linkedinUrl,
           market: marketOf(card.company.targetCompanyId),
@@ -106,5 +114,6 @@ export function toAutonomousSourcingReviewView(
     suppressedCount: summary.suppressedCount,
     truncated: summary.truncated,
     waitingCount: summary.waitingCount,
+    aboveBudgetCount: summary.aboveBudgetCount ?? 0,
   });
 }

@@ -1,3 +1,10 @@
+import { createSourcingCompensationPolicyRepository } from "./sourcing-compensation-policy-repository.ts";
+import type { SourcingCompensationPolicyReadPort } from "@provena/application";
+import { createCompensationRepository } from "./compensation-repository.ts";
+import type {
+  CompensationJobPort,
+  CompensationReadPort,
+} from "@provena/application";
 import { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
 import { createLinkedInRemoteControlsRepository } from "./linkedin-remote-controls-repository.ts";
 import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
@@ -933,6 +940,9 @@ export interface Database
     CalcomBookingAlertStore,
     LandingSearchIntakePort,
     LandingSearchDeliveryPort,
+    CompensationJobPort,
+    CompensationReadPort,
+    SourcingCompensationPolicyReadPort,
     CalcomRetentionStore,
     UnbookedCandidateSweepStore,
     UnmatchedReplyStorePort,
@@ -2099,6 +2109,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const calcomBookingAlerts = createCalcomBookingAlertRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const compensationPolicy = createSourcingCompensationPolicyRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const compensation = createCompensationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3961,6 +3979,41 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return landingSearchRequests.enqueueLandingSearchRequest(...args);
+    },
+    loadSourcingCompensationPolicy: async (
+      ...args: Parameters<
+        SourcingCompensationPolicyReadPort["loadSourcingCompensationPolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return compensationPolicy.loadSourcingCompensationPolicy(...args);
+    },
+    claimCompensation: async (
+      ...args: Parameters<CompensationJobPort["claimCompensation"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return compensation.claimCompensation(...args);
+    },
+    settleCompensation: async (
+      ...args: Parameters<CompensationJobPort["settleCompensation"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return compensation.settleCompensation(...args);
+    },
+    deadLetterCompensation: async (
+      ...args: Parameters<CompensationJobPort["deadLetterCompensation"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return compensation.deadLetterCompensation(...args);
+    },
+    loadCandidateCompensations: async (
+      ...args: Parameters<CompensationReadPort["loadCandidateCompensations"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return compensation.loadCandidateCompensations(...args);
     },
     claimLandingSearchRequest: async (
       ...args: Parameters<

@@ -13,6 +13,8 @@ import type {
   SyncMailboxCandidate,
 } from "@provena/application";
 
+import { isDatabaseTimeout } from "./database-timeout.ts";
+
 const scopedSendingTransitionKinds = [
   "launch",
   "join",
@@ -509,11 +511,18 @@ export function createScopedSendingRepository(
       uuid(input.correlationId);
       integer(input.expectedClaimGeneration);
       integer(input.expectedEffectClaimGeneration);
-      const r = result(
-        await execute`select private.admit_scoped_sending_control(${input.grantId}::uuid,${input.controlRequestId}::uuid,
+      let admitted: unknown;
+      try {
+        admitted =
+          await execute`select private.admit_scoped_sending_control(${input.grantId}::uuid,${input.controlRequestId}::uuid,
         ${input.expectedClaimToken}::uuid,${input.expectedClaimGeneration}::bigint,${input.expectedEffectClaimToken}::uuid,${input.expectedEffectClaimGeneration}::bigint,
-        ${input.providerCredentialSha256},${input.correlationId}::uuid) as value`,
-      );
+        ${input.providerCredentialSha256},${input.correlationId}::uuid) as value`;
+      } catch (error) {
+        if (isDatabaseTimeout(error))
+          return { outcome: "unavailable", cause: "database_timeout" };
+        throw error;
+      }
+      const r = result(admitted);
       if (r.outcome === "admitted" || r.outcome === "replayed")
         return {
           outcome: r.outcome,

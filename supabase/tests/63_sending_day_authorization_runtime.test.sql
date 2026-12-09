@@ -5,7 +5,7 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20261205035245',
+  '20261209223436',
   'the combined head includes all checked migrations'
 );
 

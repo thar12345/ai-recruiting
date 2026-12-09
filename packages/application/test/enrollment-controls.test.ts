@@ -133,6 +133,49 @@ describe("processEnrollmentControl", () => {
     },
   );
 
+  it.each([
+    [{ outcome: "unavailable", cause: "database_timeout" }, "timeout"],
+    [{ outcome: "unavailable" }, "unavailable"],
+  ] as const)(
+    "releases a Resume without dispatch or a recorded failure when admission returns %j",
+    async (admission, failure) => {
+      const targetStore = store();
+      vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue(
+        claimed("resume"),
+      );
+      vi.mocked(targetStore.admit).mockResolvedValue(admission);
+      const targetProvider = provider();
+
+      await expect(
+        processEnrollmentControl(
+          {
+            clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+            provider: targetProvider,
+            store: targetStore,
+          },
+          { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
+        ),
+      ).resolves.toEqual({
+        outcome: "blocked",
+        reasonCode: `release_authority_${failure}`,
+      });
+
+      expect(targetStore.admit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ operation: "lead_resume" }),
+      );
+      expect(targetProvider.resumeLead).not.toHaveBeenCalled();
+      expect(targetProvider.listLeads).toHaveBeenCalledTimes(1);
+      expect(
+        targetStore.markEnrollmentControlDispatched,
+      ).not.toHaveBeenCalled();
+      expect(targetStore.recordEnrollmentControlFailure).not.toHaveBeenCalled();
+      expect(targetStore.settleEnrollmentControl).not.toHaveBeenCalled();
+      expect(
+        targetStore.releaseEnrollmentControlClaim,
+      ).toHaveBeenCalledExactlyOnceWith({ claimToken, transitionId });
+    },
+  );
+
   it("keeps Stop operable after release authority is revoked", async () => {
     const targetStore = store();
     vi.mocked(targetStore.admit).mockResolvedValue({

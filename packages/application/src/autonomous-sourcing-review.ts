@@ -21,6 +21,7 @@ import type {
 
 import type { AutonomousSourcingActor } from "./autonomous-sourcing.ts";
 import type { CandidateReviewProfile } from "./candidate-review.ts";
+import type { SourcingCompensationPolicy } from "@provena/contracts";
 
 export type AutonomousSourcingReviewVerdict = "strong" | "maybe" | "no";
 
@@ -73,6 +74,7 @@ export type AutonomousSourcingReviewSeniority = Readonly<{
 }>;
 
 export type AutonomousSourcingReviewCard = Readonly<{
+  compensationPolicy?: SourcingCompensationPolicy | null;
   resultId: string;
   /** The cycle that judged the result. */
   cycleNumber: number;
@@ -102,6 +104,7 @@ export type AutonomousSourcingReviewCard = Readonly<{
 }>;
 
 export type AutonomousSourcingReviewSummary = Readonly<{
+  aboveBudgetCount?: number;
   /** Cards that wait, counting any the list was cut before. */
   waitingCount: number;
   strongCount: number;
@@ -244,6 +247,7 @@ export interface AutonomousSourcingReviewPort {
   loadAutonomousSourcingReviewQueue: (
     actor: AutonomousSourcingActor,
     roleId: string,
+    includeAboveBudget?: boolean,
   ) => Promise<LoadAutonomousSourcingReviewQueuePortResult>;
   /** The saved profile behind one reviewable or decided result. */
   loadAutonomousSourcingResultProfile: (
@@ -276,8 +280,11 @@ export async function loadAutonomousSourcingReviewQueue(
   port: Pick<AutonomousSourcingReviewPort, "loadAutonomousSourcingReviewQueue">,
   actor: AutonomousSourcingActor,
   roleId: string,
+  includeAboveBudget?: boolean,
 ) {
-  return port.loadAutonomousSourcingReviewQueue(actor, roleId);
+  return includeAboveBudget === undefined
+    ? port.loadAutonomousSourcingReviewQueue(actor, roleId)
+    : port.loadAutonomousSourcingReviewQueue(actor, roleId, includeAboveBudget);
 }
 
 export async function loadAutonomousSourcingResultProfile(

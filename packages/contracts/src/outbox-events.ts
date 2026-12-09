@@ -40,6 +40,13 @@ export const outboxEventEnvelopeSchema = z
 
 export type OutboxEventEnvelope = z.infer<typeof outboxEventEnvelopeSchema>;
 
+export const candidateCompensationRequestedEventName =
+  "provena/candidate-compensation.estimate.requested.v1" as const;
+export const candidateCompensationRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({ candidacyId: z.null(), outboxEventId: z.uuid() })
+    .strict();
+
 export const linkedInAdmissionRequestedEventName =
   "provena/linkedin.admission.requested.v1" as const;
 export const linkedInEnrollmentAdmittedEventName =
@@ -1299,6 +1306,11 @@ export type OutboxEventRegistryEntry = Readonly<{
  * fresh, so two registered Triage names sat outside the union unnoticed.
  */
 const outboxEventRegistrySource = {
+  [candidateCompensationRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: candidateCompensationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [autonomousSourcingCycleRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingCycleRequestedEnvelopeSchema,

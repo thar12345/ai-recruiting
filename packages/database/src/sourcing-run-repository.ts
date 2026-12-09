@@ -1851,7 +1851,7 @@ export function createSourcingRunRepository(
             company_id as "companyId", was_replayed as "wasReplayed",
             outbox_event_id as "outboxEventId",
             blocking_strategy_id as "blockingStrategyId"
-          from private.request_sourcing_run(
+          from private.request_sourcing_run_with_compensation(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
             ${identifiers[2]}::pg_catalog.uuid,
@@ -1873,7 +1873,8 @@ export function createSourcingRunRepository(
             ${identifiers[5]}::pg_catalog.uuid,
             ${source}::pg_catalog.text,
             ${costCapMicroUsd}::pg_catalog.int8,
-            ${queryVariantCap}::pg_catalog.int4
+            ${queryVariantCap}::pg_catalog.int4,
+            ${command.compensationPolicy == null ? null : JSON.stringify(command.compensationPolicy)}::pg_catalog.jsonb
           )
         `;
         return mapRequest(rows);
@@ -2116,6 +2117,7 @@ export function createSourcingRunRepository(
             "rejected",
             "previously_seen",
             "decided",
+            "above_budget",
           ].includes(command.review ?? "all") ||
           (command.company !== null && !validCompanyToken(command.company))
         ) {

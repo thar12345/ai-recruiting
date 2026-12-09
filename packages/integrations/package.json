@@ -74,7 +74,8 @@
     "./heyreach/campaigns": "./src/heyreach/campaigns.ts",
     "./heyreach/campaign-contract": "./src/heyreach/campaign-contract.ts",
     "./heyreach/inbox": "./src/heyreach/inbox.ts",
-    "./heyreach/delivery": "./src/heyreach/delivery.ts"
+    "./heyreach/delivery": "./src/heyreach/delivery.ts",
+    "./compensation/openai": "./src/compensation/openai-compensation.ts"
   },
   "scripts": {
     "test": "vitest run",

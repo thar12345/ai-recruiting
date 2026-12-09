@@ -266,6 +266,7 @@ export function packPanelFixture(
 ): PackPanelResponse {
   const tab = options.tab ?? "matches";
   const rowsByTab: Record<PackPanelTab, readonly PackPanelRow[]> = {
+    above_budget: [],
     matches: [1, 2, 3].map((index) => packPanelRowFixture(index)),
     near_misses: [4, 5].map((index) =>
       packPanelRowFixture(index, { band: "near_miss" }),

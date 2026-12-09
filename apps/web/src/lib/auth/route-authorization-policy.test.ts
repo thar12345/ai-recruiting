@@ -121,6 +121,7 @@ describe("web authorization inventory", () => {
       "api/health/route.ts",
       "api/ready/route.ts",
       "api/roles/[roleId]/candidates/detail/route.ts",
+      "api/roles/[roleId]/compensation/route.ts",
       "api/roles/[roleId]/role-brain/status/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
       "api/search-requests/route.ts",
@@ -177,6 +178,18 @@ describe("web authorization inventory", () => {
     const guard = source.indexOf("await requireActiveMember()");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
+  it("guards the compensation refresh before parsing params or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/roles/[roleId]/compensation/route.ts"),
+      "utf8",
+    );
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
+    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 

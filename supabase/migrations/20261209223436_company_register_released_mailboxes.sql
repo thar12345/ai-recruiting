@@ -11,7 +11,7 @@ set search_path = '';
 -- stays. A web build that selects the new column refuses an older database at
 -- readiness through its own minimum.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261205035245', '20261130133859', null);
+values ('20261209223436', '20261130133859', null);
 
 drop function private.load_company_sending_infrastructure(uuid, uuid, uuid);
 

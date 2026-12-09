@@ -342,7 +342,7 @@ describe("requestSourcingRun", () => {
     },
   );
 
-  it("sends the thread as the last operand", async () => {
+  it("sends the thread, provider caps and an absent compensation policy", async () => {
     const { execute, port } = repository([
       {
         blockingStrategyId: null,
@@ -358,17 +358,16 @@ describe("requestSourcingRun", () => {
     ]);
     await port.requestSourcingRun(requestCommand);
     const [, ...values] = execute.mock.calls[0]!;
-    // The thread, then the source and the two Exa caps: a Crust request names
-    // `crust_search` and no cap.
-    expect(values.slice(-4)).toEqual([
+    expect(values.slice(-5)).toEqual([
       ids.strategy,
       "crust_search",
+      null,
       null,
       null,
     ]);
     expect(
       String((execute.mock.calls[0]![0] as readonly string[]).join("?")),
-    ).toContain("::pg_catalog.int4\n          )");
+    ).toContain("::pg_catalog.jsonb\n          )");
   });
 
   it("sends an Exa request's source and caps, and a parent run to continue", async () => {
@@ -396,7 +395,7 @@ describe("requestSourcingRun", () => {
     });
     expect(result).toEqual({ outcome: "plan_exhausted" });
     const [, ...values] = execute.mock.calls[0]!;
-    expect(values.slice(-3)).toEqual(["exa_search", 5_000_000, 12]);
+    expect(values.slice(-4)).toEqual(["exa_search", 5_000_000, 12, null]);
     expect(values).toContain(ids.run);
   });
 

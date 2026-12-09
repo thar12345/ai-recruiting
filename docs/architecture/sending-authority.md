@@ -29,6 +29,17 @@ A positive, spend-increasing provider effect needs all of the following:
      order is serialized.
    - Scoped policy: `admitScopedSendingControl` checks the exact grant and refuses
      `lead_resume` for individual leads.
+   - Both policies recheck the Company's outreach policy before and after their
+     locks through `private.outreach_provider_effect_conflict`. It reads every
+     recipient of the control in one `private.outreach_conflict_reasons` call and
+     refuses with the highest-priority code: `prior_role_contact`,
+     then `concurrent_outreach`, then `outcome_uncertain`.
+   - A database timeout during admission is a refusal named
+     `release_authority_timeout`, never an admission. `packages/database/src/database-timeout.ts`
+     classifies it. `apps/workflows/src/lib/sending-release-admission.ts` logs
+     `sending_release_admission_timed_out` with only the operation and elapsed
+     time. A sending-day control that exhausts its retries on it records that
+     code, not `provider_unavailable`.
 5. Authority records are written only by operators.
    `scripts/operators/sending-release-authority.ts` runs as the non-login role
    `provena_release_operator`. Ledgers are append-only and empty by default. A

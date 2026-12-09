@@ -73,7 +73,7 @@ export function PublicClientConnect({
       <div className="mx-auto flex w-full max-w-xl flex-col gap-7">
         <header className="flex items-center gap-2.5">
           <ProvenaMark className="size-8" priority />
-          <span className="type-brand-title font-semibold tracking-tight">
+          <span className="font-display type-brand-title font-normal tracking-tight">
             {t("brand")}
           </span>
         </header>
@@ -83,7 +83,7 @@ export function PublicClientConnect({
               {t("eyebrow")}
             </p>
             <CardTitle>
-              <h1 className="type-display-title tracking-tight">
+              <h1 className="font-display type-display-title font-normal tracking-tight">
                 {view === null ? t("unavailableTitle") : t("title")}
               </h1>
             </CardTitle>

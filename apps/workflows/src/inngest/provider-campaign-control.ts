@@ -50,7 +50,7 @@ export type ProviderCampaignControlSummary =
   | Readonly<{
       command: ProviderCampaignCommand | null;
       controlsVisited: number;
-      failureCode: "provider_unavailable" | null;
+      failureCode: "provider_unavailable" | "release_authority_timeout" | null;
       outcome:
         | "complete"
         | "waiting_window"

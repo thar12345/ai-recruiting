@@ -21,7 +21,7 @@ export function TriageUnavailableScreen() {
     >
       <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
         <header className="flex flex-col gap-1">
-          <h1 className="font-heading type-page-title font-bold tracking-page-title">
+          <h1 className="font-display type-page-title font-normal tracking-page-title">
             {t("title")}
           </h1>
           <p className="type-body text-muted-foreground">

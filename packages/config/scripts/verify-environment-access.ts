@@ -93,6 +93,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/local/verify-candidate-compensation-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/client-connect/simulate-assistant.ts",
     new Set(["argv", "exitCode", "off", "once"]),
   ],
@@ -164,6 +168,11 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/infrastructure/schema-floor-advisory.test.ts",
     new Set(["execPath"]),
   ],
+  [
+    "scripts/infrastructure/verify-pr-readiness.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  ["scripts/infrastructure/verify-pr-readiness.test.ts", new Set(["execPath"])],
   [
     "scripts/infrastructure/release-batches-cli.ts",
     new Set(["argv", "stdout", "stderr", "exitCode"]),

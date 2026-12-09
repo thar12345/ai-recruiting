@@ -56,7 +56,11 @@ export type SendingReleaseEffectAdmissionResult =
       outcome: "denied";
       reason: SendingReleaseEffectAdmissionDenial;
     }>
-  | Readonly<{ outcome: "unavailable" }>;
+  /** `database_timeout`: the database cancelled the admission check or the
+   * worker stopped waiting for it. No admission was observed, so the worker
+   * refuses; after a driver read timeout the statement may still have
+   * committed an admission the worker never acts on. */
+  | Readonly<{ outcome: "unavailable"; cause?: "database_timeout" }>;
 
 export interface SendingReleaseEffectAdmissionPort {
   /** Workflow-owned mode. Event payloads cannot broaden admission policy. */
@@ -68,6 +72,7 @@ export interface SendingReleaseEffectAdmissionPort {
 
 export type SendingReleaseEffectAdmissionFailure =
   | `release_authority_${SendingReleaseEffectAdmissionDenial}`
+  | "release_authority_timeout"
   | "release_authority_unavailable";
 
 export function requiresSendingReleaseEffectAdmission(
@@ -117,6 +122,10 @@ export async function admitSendingReleaseEffect(
         outcome: "refused",
         reason: `release_authority_${result.reason}`,
       };
+    // Still a refusal, but named apart from an outage so a slow policy check
+    // is not mistaken for the provider being down.
+    if (result.outcome === "unavailable" && result.cause === "database_timeout")
+      return { outcome: "refused", reason: "release_authority_timeout" };
   } catch {
     // A failed admission call is proof that no provider effect was authorized.
   }

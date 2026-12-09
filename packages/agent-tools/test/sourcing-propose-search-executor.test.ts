@@ -128,7 +128,7 @@ describe("the sourcing_propose_search executor", () => {
     expect(sourcingProposeSearchExecutor).toMatchObject({
       gates: ["exa_search"],
       name: "sourcing_propose_search",
-      version: 2,
+      version: 3,
     });
   });
 
