@@ -41,6 +41,7 @@ Edit only the target skill directory and its row in `references/library-index.md
    - Group (a) convention checklist: `name`, `description`, optional `paths`.
    - Group (b) silent convention: add `user-invocable: false`.
    - Group (c) user-only procedure with side effects or cost: `disable-model-invocation: true`, optional `argument-hint`, optional `allowed-tools` as one string.
+   - One exception: a gate every agent must reach unprompted stays model-invocable even with side effects, takes its authority only from the task, says so in its first screen, and may follow user-only bodies as steps. `opening-a-pull-request` is the example.
    - Group (d) forked review: `context: fork` and `agent: <name>` with a matching `.claude/agents/<name>.md`.
    - Use no other frontmatter key.
 4. **Write the description first.** Read `references/description-guide.md`.

@@ -78,7 +78,7 @@ Log: <path to saved output, or "terminal only">
 Not run: pnpm test:slack-decision-concurrency (CI-only; Database workflow covers it)
 ```
 
-Give one block per command, plus a "Not run" line for each skipped check and the reason. End with the `maintaining-architecture-docs` verdict line, or `Docs: not classified (tests, copy, styling or dependency versions only)`.
+Give one block per command, plus a "Not run" line for each skipped check and the reason. End with the `maintaining-architecture-docs` verdict line, or `Docs: Not classified: tests, copy, styling or dependency versions only`.
 
 ## Hand-offs
 
