@@ -599,10 +599,10 @@ describe("the executor table", () => {
     }
   });
 
-  it("lets only the search proposal executor run an older version, version 1", () => {
+  it("lets only the search proposal executor run its older versions", () => {
     for (const [name, executor] of Object.entries(proposalExecutors)) {
       expect(executor.previousVersions, name).toEqual(
-        name === "sourcing_propose_search" ? [1] : [],
+        name === "sourcing_propose_search" ? [1, 2] : [],
       );
     }
   });

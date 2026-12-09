@@ -397,6 +397,9 @@ function PackPanelBody({
     (row) => saves.decisionFor(row.resultId)?.action === "approve",
   ).length;
   const counts = {
+    aboveBudget:
+      (data.counts.aboveBudget ?? 0) -
+      (data.tab === "above_budget" ? hereRows.length : 0),
     decided: data.counts.decided + hereRows.length,
     matches:
       data.counts.matches - (data.tab === "matches" ? hereRows.length : 0),

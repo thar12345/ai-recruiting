@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+  createOpenAICompensationEstimator,
+  unavailableCompensationEstimator,
+} from "@provena/integrations/compensation/openai";
+import { createEstimateCandidateCompensation } from "../../../inngest/estimate-candidate-compensation";
 import { createPollLinkedInInbox } from "../../../inngest/poll-linkedin-inbox";
 import { createHeyReachInboxPolling } from "../../../lib/heyreach-inbox";
 import {
@@ -312,6 +317,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableSourcingChatAgent
       : createOpenAISourcingChatAgent(config.openAiApiKey);
+  const compensationEstimator =
+    config.openAiApiKey === undefined
+      ? unavailableCompensationEstimator
+      : createOpenAICompensationEstimator(config.openAiApiKey);
   const sourcingProfileJudge =
     config.openAiApiKey === undefined
       ? unavailableSourcingProfileJudge
@@ -888,6 +897,11 @@ function createHandlers(config: WorkflowsConfig) {
           isTriageClassifierAvailable(config),
         ),
         createClassifyReply(client, database, replyClassifier),
+        createEstimateCandidateCompensation(
+          client,
+          database,
+          compensationEstimator,
+        ),
         createGenerateMessageDraft(client, database, messageDrafter),
         createSendTriageReply(client, {
           available: triageReplySendAvailable,

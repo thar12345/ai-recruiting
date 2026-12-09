@@ -55,6 +55,11 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    claimCompensation: vi.fn(),
+    deadLetterCompensation: vi.fn(),
+    settleCompensation: vi.fn(),
+    loadCandidateCompensations: vi.fn(),
+    loadSourcingCompensationPolicy: vi.fn(),
     loadLinkedInControlState: vi.fn(),
     pauseLinkedInRole: vi.fn(),
     stopLinkedInEnrollment: vi.fn(),

@@ -107,6 +107,7 @@ export async function readRoleBrainGate(
       ok: true;
       state: RoleBrainApprovalState;
       versionId: string | null;
+      salaryTexts: readonly string[];
     }>
   | Readonly<{ failure: ToolResult<never>; ok: false }>
 > {
@@ -125,6 +126,9 @@ export async function readRoleBrainGate(
     ok: true,
     state: role.brief.roleBrain.state,
     versionId: role.brief.roleBrain.versionId,
+    salaryTexts: role.brief.roleBrain.items
+      .filter((item) => item.section === "salary_band" && !item.truncated)
+      .map((item) => item.text),
   };
 }
 

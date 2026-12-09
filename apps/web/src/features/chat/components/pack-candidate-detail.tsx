@@ -32,6 +32,8 @@ import {
 } from "@/features/roles/components/candidate-review/candidate-decision-controls";
 import { useCandidateDecisionSaves } from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import { CandidateExperience } from "@/features/roles/components/candidate-review/candidate-profile-card";
+import { RefreshableCandidateCompensation } from "@/features/roles/components/candidate-review/refreshable-candidate-compensation";
+import type { SourcingCompensationBudgetView } from "@/features/roles/compensation-contract";
 import {
   CandidateStatus,
   CandidateStatusIcon,
@@ -59,6 +61,7 @@ const skipKey = "J";
  * through the same reasons. That button is a plain click: no key presses it.
  */
 export function PackCandidateDetail({
+  compensationPolicy,
   approveTriggerRef,
   asOfUtc,
   canDecide,
@@ -75,6 +78,7 @@ export function PackCandidateDetail({
   suppressed,
   threadId,
 }: Readonly<{
+  compensationPolicy?: SourcingCompensationBudgetView | null;
   approveTriggerRef: Ref<HTMLButtonElement>;
   asOfUtc: string;
   /** False for an archived chat, or one whose turn the panel cannot name. */
@@ -235,6 +239,17 @@ export function PackCandidateDetail({
           </AlertDescription>
         </Alert>
       ) : null}
+
+      {state === "suppressed" ? null : (
+        <RefreshableCandidateCompensation
+          disabled={saves.anyPending}
+          resultId={row.resultId}
+          roleId={roleId}
+          source="regular"
+          value={row.compensation}
+          budget={compensationPolicy ?? null}
+        />
+      )}
 
       <section className="flex flex-col gap-2">
         {decision !== null && state === "suppressed" ? (

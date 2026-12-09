@@ -267,6 +267,7 @@ values
   ('sourcing_runs', 44, 'cost_micro_usd'),
   ('sourcing_runs', 45, 'cost_cap_micro_usd'),
   ('sourcing_runs', 46, 'query_variant_cap'),
+  ('sourcing_runs', 47, 'compensation_policy_json'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),

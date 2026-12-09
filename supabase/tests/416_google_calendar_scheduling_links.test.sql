@@ -2,7 +2,7 @@ begin;
 select plan(22);
 
 create function pg_temp.tid(n integer) returns uuid language sql immutable as $fn$
-  select ('00000000-0000-4000-8000-' || pg_catalog.lpad((411000 + n)::text, 12, '0'))::uuid;
+  select ('00000000-0000-4000-8000-' || pg_catalog.lpad((416000 + n)::text, 12, '0'))::uuid;
 $fn$;
 
 select ok(exists (select 1 from app.schema_revisions as revision

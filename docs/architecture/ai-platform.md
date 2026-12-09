@@ -14,6 +14,7 @@ effort. See each adapter for its limits.
 | Capability                             | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                                                                                        | Output contract (`packages/contracts/src/`)            | Function (event)                                                                                                               | Gate                                                   |
 | -------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | `agent_chat_turn`                      | `agent-chat/ai-sdk-agent-model.ts`                    | `runAgentTurn` in `agent-turn-runner.ts`                                                                                      | `agent-chat-turn.ts`                                   | `POST /api/chat/turns` (no event)                                                                                              | Key, active prompt row, chat pilot. Seeded inactive.   |
+| `candidate_compensation_estimation`    | `compensation/openai-compensation.ts`                 | `runCompensationEstimate` in `compensation-estimation.ts`                                                                     | `compensation-model.ts`, `compensation.ts`             | `estimate-candidate-compensation-v1` (`candidate-compensation.estimate.requested.v1`)                                          | Key and an active prompt row.                          |
 | `sourcing_chat_turn`                   | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`                                                                              | `sourcing-chat-components.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)                                                                 | Key. Tools also need `EXA_API_KEY`.                    |
 | `sourcing_strategy_analysis`           | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`                                                                              | `sourcing-strategy-analysis.ts`                        | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)                                                                 | Retired: no new request. Key.                          |
 | `sourcing_profile_judgement`           | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`                                                                   | `sourcing-profile-judgement.ts`                        | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`)                                                            | Key.                                                   |
@@ -393,6 +394,11 @@ Live and local, owner-approved only, never in CI. The procedure is the
 - The evidence files are `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json`.
 
 ## Data handling
+
+Candidate compensation reads an identity-reduced professional profile and an as-of day.
+It receives no target-role budget and performs no web research. Saved estimates,
+confidence and their comparison with a confirmed search policy are described in
+[compensation.md](compensation.md).
 
 What reaches the model:
 

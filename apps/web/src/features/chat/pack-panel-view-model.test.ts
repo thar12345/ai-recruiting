@@ -22,7 +22,7 @@ const id = (index: number) => packPanelIds.result(index);
 const none = new Set<string>();
 
 describe("packPanelTabModels", () => {
-  it("lists the four tabs in order with their counts", () => {
+  it("lists review and above-budget groups with their counts", () => {
     expect(
       packPanelTabModels({
         decided: 4,
@@ -35,6 +35,7 @@ describe("packPanelTabModels", () => {
       { count: 2, tab: "near_misses" },
       { count: 1, tab: "previously_seen" },
       { count: 4, tab: "decided" },
+      { count: 0, tab: "above_budget" },
     ]);
   });
 });

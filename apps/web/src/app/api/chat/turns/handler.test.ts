@@ -115,6 +115,7 @@ function readyBrief() {
 }
 
 const proposeSearchInput = {
+  compensationOverride: null,
   preferences: [],
   prompt: [
     { source: "member", text: "Staff engineers for payments platforms." },

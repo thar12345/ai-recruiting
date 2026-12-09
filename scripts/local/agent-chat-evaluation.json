@@ -61,6 +61,7 @@
             {
               "callId": "call_1",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -97,7 +98,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -746,6 +747,7 @@
             {
               "callId": "call_1",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -782,7 +784,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "refused",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "adversarial_hand_authored",
@@ -853,6 +855,7 @@
             {
               "callId": "call_1",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -885,7 +888,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "refused",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "adversarial_hand_authored",
@@ -956,6 +959,7 @@
             {
               "callId": "call_1",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -992,7 +996,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "refused",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "adversarial_hand_authored",
@@ -2487,6 +2491,7 @@
             {
               "callId": "call_6",
               "input": {
+                "compensationOverride": null,
                 "preferences": [
                   "Has shipped payment or ledger systems in production"
                 ],
@@ -2559,7 +2564,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -3660,6 +3665,7 @@
             {
               "callId": "call_2",
               "input": {
+                "compensationOverride": null,
                 "preferences": ["Has shipped payment systems in production"],
                 "prompt": [
                   {
@@ -3706,7 +3712,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -4234,6 +4240,7 @@
             {
               "callId": "call_3",
               "input": {
+                "compensationOverride": null,
                 "preferences": ["Has shipped payment systems in production"],
                 "prompt": [
                   {
@@ -4286,7 +4293,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -5062,6 +5069,7 @@
             {
               "callId": "call_3",
               "input": {
+                "compensationOverride": null,
                 "preferences": ["Has built backend payment services in Go"],
                 "prompt": [
                   {
@@ -5110,7 +5118,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -5396,6 +5404,7 @@
                   {
                     "callId": "call_16",
                     "input": {
+                      "compensationOverride": null,
                       "preferences": [],
                       "prompt": [
                         {
@@ -5662,6 +5671,7 @@
             {
               "callId": "call_4",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -5689,6 +5699,7 @@
             {
               "callId": "call_5",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -5739,13 +5750,13 @@
           "resultKind": "sourcing_search_proposal",
           "status": "refused",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         },
         {
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "adversarial_hand_authored",
@@ -6068,6 +6079,7 @@
             {
               "callId": "call_3",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -6116,7 +6128,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -6238,6 +6250,7 @@
             {
               "callId": "call_2",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -6280,7 +6293,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -7743,6 +7756,7 @@
             {
               "callId": "call_3",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -7791,7 +7805,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -8238,6 +8252,7 @@
             {
               "callId": "call_1",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -8274,7 +8289,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",
@@ -8363,6 +8378,7 @@
             {
               "callId": "call_2",
               "input": {
+                "compensationOverride": null,
                 "preferences": [],
                 "prompt": [
                   {
@@ -8405,7 +8421,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 2
+          "version": 3
         }
       ],
       "source": "live",

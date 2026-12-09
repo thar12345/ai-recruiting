@@ -1,0 +1,140 @@
+[
+  {
+    "text": "CAD 200k–250k annual total comp",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000
+    }
+  },
+  {
+    "text": "CAD 200–250k annual total compensation",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000
+    }
+  },
+  {
+    "text": "CAD 200,000–250,000 total comp per year",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000
+    }
+  },
+  {
+    "text": "CAD 200,000–250k total comp per year",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": 200000,
+      "max": 250000
+    }
+  },
+  {
+    "text": "Up to CAD 250k total comp per year",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": null,
+      "max": 250000
+    }
+  },
+  {
+    "text": "Minimum CAD 200k total comp per year",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": 200000,
+      "max": null
+    }
+  },
+  {
+    "text": "From CAD 200k total comp per year",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": 200000,
+      "max": null
+    }
+  },
+  {
+    "text": "At least CAD 200k total comp per year",
+    "budget": {
+      "basis": "total",
+      "currency": "CAD",
+      "min": 200000,
+      "max": null
+    }
+  },
+  {
+    "text": "OTE CAD 190k base per year",
+    "budget": { "basis": "base", "currency": "CAD", "min": null, "max": 190000 }
+  },
+  {
+    "text": "CAD 150k–200k base per year + bonus",
+    "budget": {
+      "basis": "base",
+      "currency": "CAD",
+      "min": 150000,
+      "max": 200000
+    }
+  },
+  {
+    "text": "CAD 165,000–195,000 base salary per year, plus stock options; base cannot exceed CAD 195,000.",
+    "budget": {
+      "basis": "base",
+      "currency": "CAD",
+      "min": 165000,
+      "max": 195000
+    }
+  },
+  {
+    "text": "Base salary CAD 165,000 to 195,000 per year, hard cap at 195,000",
+    "budget": {
+      "basis": "base",
+      "currency": "CAD",
+      "min": 165000,
+      "max": 195000
+    }
+  },
+  {
+    "text": "CAD 165–195k base per year, nothing above 195k",
+    "budget": {
+      "basis": "base",
+      "currency": "CAD",
+      "min": 165000,
+      "max": 195000
+    }
+  },
+  {
+    "text": "Maximum annual base salary of CAD 195,000 (CAD 195,000 is the cap)",
+    "budget": { "basis": "base", "currency": "CAD", "min": null, "max": 195000 }
+  },
+  { "text": "$200k–250k total comp per year", "budget": null },
+  { "text": "$200k–250k annual total comp", "budget": null },
+  { "text": "CAD 200k–250k", "budget": null },
+  { "text": "CAD 200k–250k total comp", "budget": null },
+  { "text": "CAD 200k base plus USD 30k bonus per year", "budget": null },
+  { "text": "CAD 190k base and USD 250k total per year", "budget": null },
+  { "text": "OTE 200k–250k annual total comp", "budget": null },
+  { "text": "CAD 300k–250k annual total comp", "budget": null },
+  { "text": "CAD 200k base and total per year", "budget": null },
+  { "text": "CAD 150k base per year with a 30k bonus", "budget": null },
+  { "text": "CAD 150k–180k base per year, 200k in year two", "budget": null },
+  { "text": "USD 200k+ total annually", "budget": null },
+  { "text": "USD 200,000+ total annually", "budget": null },
+  { "text": "USD 200k + total annually", "budget": null },
+  { "text": "USD 200k or more total annually", "budget": null },
+  { "text": "Starting at USD 200k total annually", "budget": null },
+  { "text": "Greater than USD 200k total annually", "budget": null },
+  { "text": "More than USD 200k total annually", "budget": null },
+  { "text": "> USD 200k total annually", "budget": null },
+  { "text": "< USD 200k total annually", "budget": null },
+  { "text": "≥ USD 200k total annually", "budget": null },
+  { "text": "≤ USD 200k total annually", "budget": null }
+]

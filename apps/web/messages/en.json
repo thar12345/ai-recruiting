@@ -907,14 +907,16 @@
           "matches": "Matches ({count, number})",
           "nearMisses": "Near misses ({count, number})",
           "previouslySeen": "Previously seen ({count, number})",
-          "decided": "Decided ({count, number})"
+          "decided": "Decided ({count, number})",
+          "aboveBudget": "Above budget ({count, number})"
         },
         "listLabel": "Candidates",
         "empty": {
           "matches": "No new matches awaiting review.",
           "nearMisses": "No new near misses awaiting review.",
           "previouslySeen": "No repeat candidates awaiting review.",
-          "decided": "No candidates have been approved or rejected."
+          "decided": "No candidates have been approved or rejected.",
+          "aboveBudget": "No candidates are clearly above this search’s compensation budget."
         },
         "showMore": "Show more",
         "showMoreFailed": "More candidates couldn't be loaded. Try again.",
@@ -7518,6 +7520,52 @@
       "unavailableTitle": "This connection link is unavailable",
       "unavailableDescription": "It may have expired or been replaced. Ask your Provena contact for a new link.",
       "requestFailed": "We could not save that. Try again in a moment."
+    },
+    "Compensation": {
+      "includeAboveBudget": "Include {count, number} above-budget candidates",
+      "hideAboveBudget": "Hide above-budget candidates",
+      "title": "Estimated current compensation",
+      "refresh": "Refresh estimate",
+      "refreshing": "Refreshing estimate…",
+      "refreshFailed": "The estimate could not be refreshed. Try again.",
+      "role": "{title} at {employer}",
+      "range": "{min}–{max} per year",
+      "unknown": "Unknown",
+      "pending": "Compensation estimate is being prepared.",
+      "unavailable": "There is not enough information for a compensation estimate.",
+      "confidence": "Confidence {score, number}/5",
+      "estimateHint": "Estimated from the saved profile. Compensation expectations still need to be confirmed.",
+      "components": {
+        "total": "Total compensation",
+        "base": "Base salary",
+        "bonus": "Target annual bonus",
+        "equity": "Annualized equity"
+      },
+      "comparison": {
+        "unknown": "{basis}: budget comparison unavailable.",
+        "below_band": "{basis}: below this search’s band.",
+        "within_band": "{basis}: within this search’s band.",
+        "overlaps_band": "{basis}: overlaps this search’s band.",
+        "above_budget": "{basis}: above this search’s budget."
+      },
+      "confidenceReasons": {
+        "role_and_market_clear": "Current role, scope and location are clear.",
+        "limited_history": "The saved work history is limited.",
+        "role_scope_unclear": "The current role or its responsibilities are unclear.",
+        "location_unknown": "The work location is unclear.",
+        "component_assumptions": "This component depends on assumptions."
+      },
+      "budgetTitle": "Compensation budget",
+      "budgetCap": "{basis} up to {amount} per year",
+      "budgetRange": "{basis} {min}–{max} per year",
+      "budgetMinimum": "{basis} from {amount} per year",
+      "sources": {
+        "role_brain": "From the approved Role Brain",
+        "search_override": "For this search only",
+        "unresolved": "The pay basis, annual amount or currency needs clarification. Everyone stays visible.",
+        "disabled": "Compensation filtering is off for this search.",
+        "role_clarification": "From your saved role budget clarification"
+      }
     },
     "ClientConnect": {
       "title": "Connect Provena to Claude",

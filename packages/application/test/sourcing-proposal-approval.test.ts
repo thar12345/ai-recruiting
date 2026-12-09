@@ -228,6 +228,29 @@ const nothingWritten = (port: FakePort) => {
 };
 
 describe("approveAndRunSourcingProposal", () => {
+  it("refuses malformed compensation before approval or activation writes", async () => {
+    const port = makePort();
+    const result = await run(port, {
+      compensationPolicy: {
+        source: "search_override",
+        roleBrainVersionId: null,
+        budgets: [
+          {
+            basis: "base",
+            currency: "CAD",
+            period: "annual",
+            min: 200_000,
+            max: 100_000,
+          },
+        ],
+      },
+    });
+    expect(result).toMatchObject({
+      outcome: "run_refused",
+      landed: { activation: "none", approval: "none" },
+    });
+    nothingWritten(port);
+  });
   it("approves an active Role's version, then requests the run", async () => {
     const port = makePort();
     const outcome = await run(port);

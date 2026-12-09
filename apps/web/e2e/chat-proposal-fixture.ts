@@ -131,6 +131,13 @@ export function promptTextOf(prompt: readonly PromptSegment[]): string {
 export const proposedPreference = "Has led a team of ten.";
 
 export type SeedProposalOptions = Readonly<{
+  compensationOverride?: Readonly<{
+    baseMax: number | null;
+    totalMax: number | null;
+    currency: string | null;
+    memberWords: string;
+  }>;
+  memberMessage?: string;
   /** The prompt the proposal carries; the Member's own words when left out. */
   prompt?: readonly PromptSegment[];
   /**
@@ -169,6 +176,7 @@ export async function seedProposal(
       toolCalls: [
         {
           input: {
+            compensationOverride: options.compensationOverride ?? null,
             preferences,
             prompt: options.prompt ?? plainProposedPrompt,
             roleId: role.roleId,
@@ -200,7 +208,10 @@ export async function seedProposal(
   const roleBrainMustHaveText = options.roleBrainMustHave;
   let turn: Awaited<ReturnType<typeof proposeTurn>>;
   if (roleBrainMustHaveText === undefined) {
-    turn = await proposeTurn(null, "Run the search for this role");
+    turn = await proposeTurn(
+      null,
+      options.memberMessage ?? "Run the search for this role",
+    );
   } else {
     const answered = await chat.worker.scriptedTurn({
       actor: chat.actor,

@@ -4,6 +4,7 @@ import {
   emptySourcingBrief,
   toolRefusalCodes,
   toolResultKinds,
+  type SourcingCompensationPolicy,
 } from "@provena/contracts";
 
 import englishMessages from "../../../messages/en.json";
@@ -1645,6 +1646,7 @@ describe("the search proposal view", () => {
     )
       throw new Error("expected a proposed search");
     expect(view.view.model).toEqual({
+      compensationPolicy: null,
       companyName: "Northwind Synthetic",
       costCapUsd: 2.5,
       prompt: {
@@ -1670,6 +1672,7 @@ describe("the search proposal view", () => {
     )
       throw new Error("expected a proposed search");
     expect(view.view.model.prompt).toBeNull();
+    expect(view.view.model.compensationPolicy).toBeNull();
     expect(JSON.stringify(view.view.model)).not.toContain("remotely");
     expect(view.view.model).not.toHaveProperty("searches");
   });
@@ -1689,6 +1692,7 @@ describe("the Find more and revision views", () => {
     )
       throw new Error("expected a proposed Find more");
     expect(view.view.model).toEqual({
+      compensationPolicy: null,
       briefVersionNumber: 7,
       companyName: "Northwind Synthetic",
       costCapUsd: 2.5,
@@ -1826,6 +1830,46 @@ describe("the Find more and revision views", () => {
       refused("sourcing_search_proposal", "state_conflict", "plan_exhausted"),
     ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
   });
+});
+
+describe("compensation on search proposal views", () => {
+  it.each(["sourcing_search_proposal", "sourcing_find_more_proposal"] as const)(
+    "preserves the confirmed pay policy independently of the execution cost in %s",
+    (kind) => {
+      const compensationPolicy: SourcingCompensationPolicy = {
+        source: "search_override",
+        roleBrainVersionId: "00000000-0000-4000-8000-000000000001",
+        budgets: [
+          {
+            basis: "base",
+            currency: "CAD",
+            period: "annual",
+            min: null,
+            max: 190_000,
+          },
+        ],
+      };
+      const view = toToolCallView(
+        kind === "sourcing_search_proposal"
+          ? proposedCall(kind, {
+              ...sourcingSearchProposalFixture,
+              compensationPolicy,
+            })
+          : proposedCall(kind, {
+              ...sourcingFindMoreProposalFixture,
+              compensationPolicy,
+            }),
+      );
+      if (
+        (view.kind !== "sourcing_search_proposal" &&
+          view.kind !== "sourcing_find_more_proposal") ||
+        view.view.state !== "proposed"
+      )
+        throw new Error("expected a sourcing proposal");
+      expect(view.view.model.compensationPolicy).toEqual(compensationPolicy);
+      expect(view.view.model.costCapUsd).toBe(2.5);
+    },
+  );
 });
 
 describe("the Role status proposals", () => {

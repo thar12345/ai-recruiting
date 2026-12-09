@@ -60,6 +60,32 @@ const rolesListCall = {
   toolName: "roles_list",
 } as const;
 
+export function agentTurnRuntimeSearchInput(roleId: string) {
+  const input = {
+    compensationOverride: null,
+    preferences: ["Has led a team of ten."],
+    prompt: [
+      {
+        source: "member",
+        text: "Synthetic engineers for the runtime lane.",
+      },
+    ],
+    roleId,
+    variants: [
+      {
+        numResults: 20,
+        query: "synthetic engineers for the runtime lane",
+      },
+    ],
+  };
+  const tool = agentToolCatalogue.find(
+    (candidate) => candidate.name === "sourcing_propose_search",
+  );
+  assert.ok(tool);
+  tool.input.parse(input);
+  return input;
+}
+
 type TurnRow = Readonly<{
   error_code: string | null;
   id: string;
@@ -952,22 +978,7 @@ export async function verifyAgentTurnRuntime(
           {
             toolCalls: [
               {
-                input: {
-                  preferences: ["Has led a team of ten."],
-                  prompt: [
-                    {
-                      source: "member",
-                      text: "Synthetic engineers for the runtime lane.",
-                    },
-                  ],
-                  roleId,
-                  variants: [
-                    {
-                      numResults: 20,
-                      query: "synthetic engineers for the runtime lane",
-                    },
-                  ],
-                },
+                input: agentTurnRuntimeSearchInput(roleId),
                 toolName: "sourcing_propose_search",
               },
             ],
