@@ -83,7 +83,7 @@ const stopDirectionTransitionKinds = new Set(["pause", "stop", "halt"]);
  * show that a mailbox's campaign cannot send: Paused, or Completed (stored as
  * `stopped`). `currentEvidence.statusReadback` means recovery recorded that
  * status from a read fetched after the current desired generation was in force,
- * and its newest mapped read is under an hour old, so a stop lapses back to
+ * and its newest mapped read is at most an hour old, so a stop lapses back to
  * waiting once Instantly cannot be read. It is required even when
  * `currentEvidence.generation` is current, because
  * recovery can also confirm a generation from a readback. A stale generation
@@ -115,9 +115,9 @@ const statusReadbackLifetimeMilliseconds = 3_600_000;
 
 /**
  * Milliseconds after this read until its oldest current Instantly readback is
- * an hour old, when a confirmed stop lapses. The read time and `observedAt`
- * both come from the database clock, so the browser's clock plays no part.
- * Null when no provider campaign has current readback evidence.
+ * an hour old, when a confirmed stop lapses. The read time is capped at the
+ * database clock and `observedAt` is the database's, so the browser's clock
+ * plays no part. Null when no provider campaign has current readback evidence.
  */
 export function statusReadbackLapseMilliseconds(
   view: Pick<CampaignSendingStateView, "observedAt" | "providerCampaigns">,

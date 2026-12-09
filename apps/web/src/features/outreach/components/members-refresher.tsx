@@ -50,6 +50,8 @@ const MembersRefreshContext = createContext<Readonly<{
 
 /** Recovery re-reads Instantly every 5 minutes, so settled evidence is re-checked no faster. */
 const settledRecheckMilliseconds = 300_000;
+/** The waiting poll, and the cadence at which a blocked lapse re-check retries. */
+const pendingPollMilliseconds = 20_000;
 /** Lands the lapse re-check just after the lapse, so the server no longer counts the evidence. */
 const lapseMarginMilliseconds = 1_000;
 
@@ -93,16 +95,28 @@ export function MembersRefreshProvider({
       if (!outreachRefreshIsBlocked()) run(false);
     };
     if (pendingMembers) {
-      const timer = window.setInterval(background, 20_000);
+      const timer = window.setInterval(background, pendingPollMilliseconds);
       return () => window.clearInterval(timer);
     }
     if (settledLapseMilliseconds === null) return;
-    // Tab return re-checks a settled page, whose 5-minute poll is slow; the 20-second poll never did.
     const timer = window.setInterval(background, settledRecheckMilliseconds);
-    const lapse = window.setTimeout(
-      background,
-      settledLapseMilliseconds + lapseMarginMilliseconds,
+    // A re-check blocked at the lapse retries at the waiting poll's cadence. A
+    // lapse the read reports as already due waits for that cadence too, so a
+    // page that disagreed with the database about the lifetime could not
+    // refresh in a tight loop.
+    let lapse = 0;
+    const atLapse = () => {
+      if (outreachRefreshIsBlocked())
+        lapse = window.setTimeout(atLapse, pendingPollMilliseconds);
+      else run(false);
+    };
+    lapse = window.setTimeout(
+      atLapse,
+      settledLapseMilliseconds > 0
+        ? settledLapseMilliseconds + lapseMarginMilliseconds
+        : pendingPollMilliseconds,
     );
+    // Tab return re-checks a settled page, whose 5-minute poll is slow; the 20-second poll never did.
     document.addEventListener("visibilitychange", background);
     return () => {
       window.clearInterval(timer);

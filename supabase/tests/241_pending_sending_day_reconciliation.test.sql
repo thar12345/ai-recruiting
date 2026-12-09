@@ -1,6 +1,6 @@
 -- Pending day configuration must survive exact paused provider readback.
 begin;
-select plan(24);
+select plan(25);
 select set_config('TimeZone',case when extract(hour from clock_timestamp() at time zone 'UTC') between 6 and 17 then 'UTC' else 'Etc/GMT-12' end,true);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
@@ -135,13 +135,16 @@ begin
    perform private.settle_provider_campaign_control(pg_temp.s241(81),pg_temp.s241(82),1,pg_temp.s241(83),1,'ambiguous','provider_unknown','provider-campaign-67');
   end if;
   select * into reply from private.record_provider_campaign_recovery(pg_temp.s241(13),'observed',
-   'provider-campaign-67',observed_status,limit_value,max_leads,day_value,timezone_value,from_value,to_value,clock_timestamp(),pg_temp.s241(30));
+   'provider-campaign-67',observed_status,limit_value,max_leads,day_value,timezone_value,from_value,to_value,
+   clock_timestamp()+case when scenario='future_clock' then interval '5 minutes' else interval '0' end,pg_temp.s241(30));
   reset role;
-  if scenario in ('pending','claimed','ambiguous') then
+  if scenario in ('pending','claimed','ambiguous','future_clock') then
    result_value:=reply.outcome='deferred' and reply.transition_id is null
     and (select desired_generation=1 and desired_state='active' and observed_state='paused'
       and last_status_read_generation=1 and status_readback_generation is null
-      and last_status_read_at=last_reconciled_at
+      and case when scenario='future_clock'
+        then last_status_read_at<last_reconciled_at and last_status_read_at<=clock_timestamp()
+        else last_status_read_at=last_reconciled_at end
       and authorization_state='confirmed' and authorized_ledger_day=current_date-1
       from app.provider_campaigns where id=pg_temp.s241(13))
     and not exists(select 1 from app.provider_campaign_transitions where inputs_json->>'recoveryReason'='authorization_drift');
@@ -158,6 +161,7 @@ $case$;
 select ok(pg_temp.pending_day_case('pending'),'exact queued new-day configuration survives paused readback');
 select ok(pg_temp.pending_day_case('claimed'),'exact claimed configuration keeps its generation until settlement');
 select ok(pg_temp.pending_day_case('ambiguous'),'ambiguous configuration remains recoverable without granting authority');
+select ok(pg_temp.pending_day_case('future_clock'),'a deferred read dated ahead of the database clock is stored at the database clock');
 select ok(pg_temp.pending_day_case('missing_source'),'missing immutable source cannot excuse drift');
 select ok(pg_temp.pending_day_case('wrong_source_day'),'another source day cannot excuse drift');
 select ok(pg_temp.pending_day_case('wrong_source_copy'),'another copy version cannot excuse drift');

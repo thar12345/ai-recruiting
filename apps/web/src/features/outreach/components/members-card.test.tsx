@@ -671,6 +671,75 @@ describe("persisted Members card", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("retries a lapse re-check that an open dialog blocked at the waiting poll's cadence", () => {
+    vi.useFakeTimers();
+    renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={90_000}
+      />,
+    );
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.append(overlay);
+    advance(91_000);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    overlay.remove();
+    advance(19_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("clears a blocked lapse re-check's retry on unmount", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={90_000}
+      />,
+    );
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.append(overlay);
+    advance(91_000);
+    rendered.unmount();
+    overlay.remove();
+    expect(vi.getTimerCount()).toBe(0);
+    advance(60_000);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("re-checks a lapse seconds away just after it, and one already due no sooner than the waiting poll", () => {
+    vi.useFakeTimers();
+    const soon = renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={5_000}
+      />,
+    );
+    advance(5_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    soon.unmount();
+    mocks.router.refresh.mockClear();
+    renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={0}
+      />,
+    );
+    advance(19_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+  });
+
   it("pauses automatic refresh while the sequence has unsaved changes", () => {
     vi.useFakeTimers();
     renderWithIntl(<MembersCard data={data()} gate="open" />);

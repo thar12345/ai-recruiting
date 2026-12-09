@@ -55,7 +55,7 @@ async function inspectAtWidths(
 /**
  * An archived Role's stop is confirmed only by Instantly readback recorded
  * through the worker's recovery function, never by Provena's own archive, and
- * only while the newest mapped read is under an hour old.
+ * only while the newest mapped read is at most an hour old.
  */
 test("confirms an archived Role's provider stop only from a recent Instantly readback", async ({
   page,

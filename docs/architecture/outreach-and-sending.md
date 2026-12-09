@@ -455,7 +455,7 @@ and is unavailable under scoped acceptance configuration.
   `private.load_campaign_sending_state_v3` reads those columns before its
   projection. It reports `lastStatusReadAt`, and reports `statusReadback` when
   the readback generation equals the desired generation and the newest mapped
-  read is under an hour old at the read's `observedAt`, its transaction
+  read is at most an hour old at the read's `observedAt`, its transaction
   timestamp. A confirmed stop lapses back to waiting once
   Instantly goes unread for an hour, and the next mapped read restores it.
   Recovery reads at most 50 campaigns, oldest attempt first, every 5 minutes,
@@ -475,7 +475,9 @@ and is unavailable under scoped acceptance configuration.
   every 20 seconds while it waits. Once the stop is confirmed, it re-checks
   just after the oldest readback turns an hour old, timed from `observedAt` so
   the browser's clock plays no part, and also every 5 minutes and whenever the
-  tab becomes visible. Only a refresh the Member asks for announces itself.
+  tab becomes visible. A lapse re-check that an open dialog or unsaved change
+  blocks retries every 20 seconds, and one the read reports as already due
+  waits that long. Only a refresh the Member asks for announces itself.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.

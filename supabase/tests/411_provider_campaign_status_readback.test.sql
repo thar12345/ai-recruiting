@@ -1,7 +1,7 @@
 -- Only a mapped Instantly status readback records the desired generation it saw,
 -- and the v3 sending-state read reports whether that readback is current.
 begin;
-select plan(45);
+select plan(46);
 select set_config('TimeZone',case when extract(hour from clock_timestamp() at time zone 'UTC') between 6 and 17 then 'UTC' else 'Etc/GMT-12' end,true);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
@@ -409,6 +409,37 @@ select is(pg_temp.readback_at(interval '59 minutes'),'true',
   'a current readback whose newest read is under an hour old is current evidence');
 select is(pg_temp.readback_at(interval '61 minutes'),'false',
   'a current readback whose newest read is over an hour old is not current evidence');
+
+-- The hour is measured at the transaction timestamp the projection reports as
+-- observedAt, so a page can compute the lapse from the read alone. Any later
+-- clock would already count this boundary read as over an hour old.
+create function pg_temp.readback_at_observed_boundary() returns text language plpgsql as $case$
+declare result_value text;
+begin
+ begin
+  set local role provena_migrator;
+  update app.provider_campaigns
+  set last_status_read_at = pg_catalog.transaction_timestamp() - interval '1 hour'
+  where id = pg_temp.s411(13);
+  reset role;
+  set local role provena_web;
+  select pg_catalog.format('%s/%s', item.value #>> '{currentEvidence,statusReadback}',
+      (state.value ->> 'observedAt')::timestamptz
+        - (item.value ->> 'lastStatusReadAt')::timestamptz)
+  into result_value
+  from (select private.load_campaign_sending_state_v3(
+      pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4)) as value) state
+  cross join pg_catalog.jsonb_array_elements(state.value -> 'providerCampaigns') item
+  where item.value ->> 'id' = pg_temp.s411(13)::text;
+  reset role;
+  raise exception using errcode='PT411',message='rollback synthetic scenario';
+ exception when sqlstate 'PT411' then null;
+ end;
+ return result_value;
+end
+$case$;
+select is(pg_temp.readback_at_observed_boundary(),'true/01:00:00',
+  'a read exactly an hour before observedAt is still current evidence');
 set local role provena_migrator;
 update app.provider_campaigns set last_status_read_at=null where id=pg_temp.s411(13);
 reset role;
