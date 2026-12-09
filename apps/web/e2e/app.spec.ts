@@ -66,13 +66,17 @@ test.describe("application shell", () => {
     });
 
     await expect(pageTitle).toBeVisible();
-    await expect(pageTitle).toHaveCSS("font-family", /Instrument Sans/);
-    await expect(pageTitle).toHaveCSS("font-size", "18px");
-    await expect(pageTitle).toHaveCSS("font-weight", "700");
-    await expect(page.locator("body")).toHaveCSS(
-      "font-family",
-      /Instrument Sans/,
-    );
+    await expect(pageTitle).toHaveCSS("font-family", /fraunces/i);
+    await expect(pageTitle).toHaveCSS("font-size", "24px");
+    await expect(pageTitle).toHaveCSS("font-weight", "400");
+    await expect(page.locator("body")).toHaveCSS("font-family", /figtree/i);
+    // Browser suites run the test environment, which the badge names Local.
+    await expect(
+      page.getByRole("link", {
+        name: `${englishMessages.Product.Shell.appName} ${englishMessages.Product.Shell.environment.local}`,
+        exact: true,
+      }),
+    ).toBeVisible();
     await expect(page.locator("body")).toHaveCSS("font-size", "13px");
     await expect(
       page.getByRole("navigation", {

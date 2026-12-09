@@ -1228,7 +1228,11 @@
         "close": "Close navigation"
       },
       "tasks": "My Tasks",
-      "tasksOpen": "My Tasks, {count, number} open"
+      "tasksOpen": "My Tasks, {count, number} open",
+      "environment": {
+        "local": "Local",
+        "staging": "Staging"
+      }
     },
     "Landing": {
       "goBack": "Go back",
