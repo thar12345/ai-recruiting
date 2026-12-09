@@ -1,7 +1,7 @@
 -- Only a mapped Instantly status readback records the desired generation it saw,
 -- and the v3 sending-state read reports whether that readback is current.
 begin;
-select plan(42);
+select plan(45);
 select set_config('TimeZone',case when extract(hour from clock_timestamp() at time zone 'UTC') between 6 and 17 then 'UTC' else 'Etc/GMT-12' end,true);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
@@ -258,6 +258,47 @@ select is(pg_temp.timed_case(array['completed'],array[interval '0'],9),
 select is(pg_temp.timed_case(array['paused'],array[interval '0'],9),
   '{"read":"00:00:00","reconciled":"00:00:00","statusReadback":false,"readAtShown":true}'::jsonb,
   'a Paused read that settles drift records its read time without proving it');
+
+-- A worker clock running ahead must not stretch the hour a read counts for, so
+-- the stored read time is capped at the database clock on every recording path.
+create function pg_temp.future_read_case(steps text[], daily_limit integer)
+returns text language plpgsql as $case$
+declare result_value text; v3 jsonb; i integer;
+  anchor timestamptz := pg_catalog.clock_timestamp();
+begin
+ begin
+  for i in 1..pg_catalog.array_length(steps, 1) loop
+   set local role provena_worker;
+   perform private.record_provider_campaign_recovery(
+    pg_temp.s411(13),'observed','provider-campaign-411',steps[i],daily_limit,30,
+    current_date,current_setting('TimeZone'),'00:00','23:59',
+    anchor + interval '2 hours',pg_temp.s411(30));
+  end loop;
+  reset role;
+  set local role provena_web;
+  v3 := private.load_campaign_sending_state_v3(
+    pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4));
+  reset role;
+  select pg_catalog.format('%s/%s',
+      campaign.last_status_read_at between anchor and pg_catalog.clock_timestamp(),
+      item.value #> '{currentEvidence,statusReadback}')
+  into result_value
+  from pg_catalog.jsonb_array_elements(v3 -> 'providerCampaigns') item
+  join app.provider_campaigns campaign on campaign.id::text = item.value ->> 'id'
+  where campaign.id = pg_temp.s411(13);
+  raise exception using errcode='PT411',message='rollback synthetic scenario';
+ exception when sqlstate 'PT411' then null;
+ end;
+ return result_value;
+end
+$case$;
+
+select is(pg_temp.future_read_case(array['paused','paused'],10),'t/true',
+  'a read dated ahead of the database clock is stored at the database clock');
+select is(pg_temp.future_read_case(array['completed'],9),'t/false',
+  'a future-dated read that queues a drift Pause is stored at the database clock');
+select is(pg_temp.future_read_case(array['paused'],9),'t/false',
+  'a future-dated Paused read that settles drift is stored at the database clock');
 
 -- The v3 read compares the recorded readback generation with the projected
 -- desired generation of an archived campaign.

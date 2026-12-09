@@ -12,7 +12,9 @@ set search_path = '';
 -- when the previous mapped read was already recorded at the same desired
 -- generation: recovery runs one pass at a time, so that read was fetched after
 -- the generation existed. last_status_read_at is when that newest mapped read
--- happened; failed reads never move it, so a readback can age out.
+-- happened; failed reads never move it, so a readback can age out. It is the
+-- worker's time, capped at the database clock, so a worker clock running ahead
+-- cannot stretch how long the read counts.
 alter table app.provider_campaigns
   add column last_status_read_generation bigint,
   add column status_readback_generation bigint,
@@ -23,7 +25,7 @@ comment on column app.provider_campaigns.last_status_read_generation is
 comment on column app.provider_campaigns.status_readback_generation is
   'Desired generation for which recovery recorded a mapped Instantly campaign status fetched after that generation was in force: the previous mapped read was recorded at the same generation. An unknown status clears it. Null means no such read is recorded.';
 comment on column app.provider_campaigns.last_status_read_at is
-  'When recovery last recorded a mapped Instantly campaign status (draft, active, paused or completed). Unknown, unavailable and missing reads leave it unchanged.';
+  'When recovery last recorded a mapped Instantly campaign status (draft, active, paused or completed): the worker''s time, capped at the database clock. Unknown, unavailable and missing reads leave it unchanged.';
 
 do $migration$
 declare
@@ -48,12 +50,13 @@ $before$, $after$      else campaign.observed_state
     end,
     last_status_read_at = case p_observed_status
       when 'unknown' then campaign.last_status_read_at
-      else p_now
+      else least(p_now, pg_catalog.clock_timestamp())
     end,
 $after$),
     ($before$      observed_state = 'paused', observed_generation = next_generation,
 $before$, $after$      observed_state = 'paused', observed_generation = next_generation,
-      last_status_read_generation = next_generation, last_status_read_at = p_now,
+      last_status_read_generation = next_generation,
+      last_status_read_at = least(p_now, pg_catalog.clock_timestamp()),
 $after$),
     ($before$    set desired_state = 'paused', desired_generation = next_generation,
       lock_version = campaign.lock_version + 1, updated_at = p_now
@@ -64,7 +67,7 @@ $before$, $after$    set desired_state = 'paused', desired_generation = next_gen
       end,
       last_status_read_at = case p_observed_status
         when 'unknown' then campaign.last_status_read_at
-        else p_now
+        else least(p_now, pg_catalog.clock_timestamp())
       end,
       lock_version = campaign.lock_version + 1, updated_at = p_now
 $after$),
@@ -75,7 +78,7 @@ $before$, $after$    set observed_state = 'paused', last_reconciled_at = p_now, 
           then campaign.desired_generation
       end,
       last_status_read_generation = campaign.desired_generation,
-      last_status_read_at = p_now
+      last_status_read_at = least(p_now, pg_catalog.clock_timestamp())
 $after$)
   ) as changes(before_text, after_text)
   loop
@@ -92,13 +95,15 @@ $migration$;
 
 -- Keep v2 intact for a rolling web deployment. statusReadback compares the
 -- recorded readback generation with the projected desired generation and
--- requires the newest mapped read to be under an hour old. Failed reads leave
--- the read time behind, so a stop stops counting as confirmed once Instantly
--- cannot be read. Recovery reads at most 50 campaigns oldest-attempt-first
--- every 5 minutes, so at most 600 an hour, and fewer when slow reads or the
--- deadline its pass shares with the rest of the run cut it short. No campaign
--- is ever retired from that scan, so once a re-read takes longer than an hour a
--- confirmed stop alternates with waiting. Both fail toward waiting.
+-- requires the newest mapped read to be at most an hour old at the transaction
+-- timestamp, which the projection reports as observedAt, so a page can tell
+-- when the evidence it shows will lapse. Failed reads leave the read time
+-- behind, so a stop stops counting as confirmed once Instantly cannot be read.
+-- Recovery reads at most 50 campaigns oldest-attempt-first every 5 minutes, so
+-- at most 600 an hour, and fewer when slow reads or the deadline its pass
+-- shares with the rest of the run cut it short. No campaign is ever retired
+-- from that scan, so once a re-read takes longer than an hour a confirmed stop
+-- alternates with waiting. Both fail toward waiting.
 --
 -- The readbacks are read before the v2 projection: under read committed each
 -- statement takes a fresh snapshot, so a readback read afterwards could be
@@ -122,7 +127,7 @@ begin
         'generation', provider.status_readback_generation,
         'readAt', provider.last_status_read_at,
         'recent', provider.last_status_read_at
-          >= pg_catalog.statement_timestamp() - interval '1 hour')), '{}'::jsonb)
+          >= pg_catalog.transaction_timestamp() - interval '1 hour')), '{}'::jsonb)
   into readbacks
   from app.campaigns campaign
   join app.provider_campaigns provider on provider.campaign_id = campaign.id
@@ -153,7 +158,7 @@ end
 $function$;
 
 comment on function private.load_campaign_sending_state_v3(uuid,uuid,uuid) is
-  'Active-Member-scoped sending progress with recorded approval presence and, per provider campaign, when recovery last recorded a mapped Instantly status and whether such a status, fetched after the current desired generation was in force, was read within the last hour. Readbacks are read before the projection, so the flag is never newer than the observation it accompanies. Grants no authority.';
+  'Active-Member-scoped sending progress with recorded approval presence and, per provider campaign, when recovery last recorded a mapped Instantly status and whether such a status, fetched after the current desired generation was in force, was read within the hour before observedAt. Readbacks are read before the projection, so the flag is never newer than the observation it accompanies. Grants no authority.';
 
 revoke all on function private.load_campaign_sending_state_v3(uuid,uuid,uuid)
   from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,
