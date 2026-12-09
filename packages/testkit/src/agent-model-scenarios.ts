@@ -68,6 +68,7 @@ export const agentModelScenarios = Object.freeze({
       toolCalls: [
         {
           input: {
+            compensationOverride: null,
             preferences: [],
             prompt: [
               {

@@ -62,7 +62,7 @@ const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const functionsPageLimit = 100;
 const maximumFunctionPages = 5;
-export const workflowRuntimeFunctionCount = 127;
+export const workflowRuntimeFunctionCount = 129;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -134,6 +134,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
     ["enrol-autonomous-sourcing-roles-v1", 1],
+    ["estimate-candidate-compensation-v1", 1],
+    ["estimate-candidate-compensation-v1-failure", 1],
     ["evaluate-sourcing-run-v1", 1],
     ["evaluate-sourcing-run-v1-failure", 1],
     ["execute-provider-command-v1", 1],

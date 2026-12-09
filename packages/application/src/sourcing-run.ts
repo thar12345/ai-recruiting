@@ -14,6 +14,8 @@
  */
 
 import {
+  sourcingCompensationPolicySchema,
+  type SourcingCompensationPolicy,
   isSourcingChecklistSpec,
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,
@@ -68,6 +70,7 @@ export type SourcingRunActor = Readonly<{
 
 export type RequestSourcingRunCommand = SourcingRunActor &
   Readonly<{
+    compensationPolicy?: SourcingCompensationPolicy | null;
     batchSize: SourcingRunBatchSize;
     correlationId: string;
     idempotencyKey: string;
@@ -617,7 +620,11 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     band?: SourcingResultsBandFilter;
     /** PRO-329: Decision filter, applied in SQL before pagination; defaults to
      * `all` for a caller that predates it. */
-    review?: SourcingResultsReviewFilter | "previously_seen" | "decided";
+    review?:
+      | SourcingResultsReviewFilter
+      | "previously_seen"
+      | "decided"
+      | "above_budget";
     roleId: string;
     runId?: string | null;
     /** PRO-326. The thread whose run is read. */
@@ -912,6 +919,10 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
   const queryVariantCap = command.queryVariantCap ?? null;
   const exa = command.source === "exa_search";
   return (
+    (command.compensationPolicy === null ||
+      command.compensationPolicy === undefined ||
+      sourcingCompensationPolicySchema.safeParse(command.compensationPolicy)
+        .success) &&
     identifiers.every((value) => uuidPattern.test(value)) &&
     // The caps belong to an Exa run and the credit cap to a Crust one; the
     // door refuses the same mixes.

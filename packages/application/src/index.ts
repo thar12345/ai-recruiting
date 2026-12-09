@@ -4168,6 +4168,35 @@ export {
   type LandingSearchIntakePort,
   type LandingSearchIntakeResult,
 } from "./landing-search-request.ts";
+
+export {
+  readCandidateCompensation,
+  runCompensationEstimate,
+  type CompensationModelRequest,
+  type CompensationModelOutcome,
+  type CompensationModelPort,
+  type CompensationClaim,
+  type CompensationJobPort,
+} from "./compensation-estimation.ts";
+export {
+  buildCompensationProfile,
+  compensationProfileProjectionVersion,
+  type CompensationProfile,
+} from "./compensation-profile.ts";
+
+export {
+  readCompensationBudgetText,
+  resolveBriefCompensationClarification,
+  readSourcingCompensationPolicy,
+  resolveRoleCompensationPolicy,
+} from "./sourcing-compensation-policy.ts";
+
+export {
+  type CandidateCompensationRow,
+  type CompensationReadPort,
+} from "./compensation-storage.ts";
+
+export type { SourcingCompensationPolicyReadPort } from "./sourcing-compensation-policy.ts";
 export {
   beginMcpAuthorization,
   classifyMcpClientId,

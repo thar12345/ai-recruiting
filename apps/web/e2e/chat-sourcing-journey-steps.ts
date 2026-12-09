@@ -531,6 +531,7 @@ export async function confirmSearch(
         toolCalls: [
           {
             input: {
+              compensationOverride: null,
               preferences: [],
               prompt: [
                 {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   agentToolCatalogue,
@@ -13,6 +13,7 @@ import {
   emptySourcingBrief,
   sourcingSearchProposalDataSchema,
   type SourcingBrief,
+  type SourcingCompensationPolicy,
 } from "@provena/contracts";
 
 import {
@@ -86,6 +87,7 @@ const grounded = [
 ];
 
 const request = {
+  compensationOverride: null,
   preferences: ["Fintech experience"],
   prompt: [
     { source: "member", text: "Senior engineers for payments platforms." },
@@ -103,14 +105,21 @@ function propose(
   scenario: AgentToolFakeProposalScenario = "created",
   gates: readonly RuntimeGate[] = runtimeGates,
   scope: ToolContext["scope"] = focus,
+  memberMessage: string | null = null,
+  rememberedPolicy?: SourcingCompensationPolicy,
 ) {
   const ports = new FakeAgentToolPorts({
     groundedCompanies: grounded,
     sourcingBriefVersions: [storedBrief()],
     ...options,
   });
+  if (rememberedPolicy !== undefined)
+    vi.spyOn(ports, "loadSourcingCompensationPolicy").mockResolvedValue({
+      outcome: "loaded",
+      policy: rememberedPolicy,
+    });
   const proposals = new FakeToolProposals(scenario);
-  const context = agentToolContext({ ports, proposals, scope });
+  const context = agentToolContext({ ports, proposals, scope, memberMessage });
   return {
     outcome: tool.execute(context, input, { openGates: gates }),
     ports,
@@ -123,6 +132,166 @@ const withBrief = (items: Partial<SourcingBrief["items"]>) => ({
 });
 
 describe("sourcing_propose_search", () => {
+  it("uses the member clarification already saved on this role brief", async () => {
+    const { outcome, proposals } = propose(
+      withBrief({
+        compensation: answered({
+          currency: "CAD",
+          min: 200000,
+          max: 250000,
+          note: "annual total compensation",
+        }),
+      }),
+    );
+    expect((await outcome).result.status).toBe("proposed");
+    expect(proposals.created[0]?.payload.compensationPolicy).toMatchObject({
+      source: "role_clarification",
+      budgets: [{ basis: "total", currency: "CAD", min: 200000, max: 250000 }],
+    });
+  });
+
+  it("uses the remembered clarification on a fresh search and rejects another role version", async () => {
+    const remembered: SourcingCompensationPolicy = {
+      source: "role_clarification",
+      roleBrainVersionId: testUuid(9412),
+      budgets: [
+        {
+          basis: "total",
+          currency: "CAD",
+          period: "annual",
+          min: 200000,
+          max: 250000,
+        },
+      ],
+    };
+    const fresh = propose(
+      {},
+      request,
+      "created",
+      runtimeGates,
+      focus,
+      null,
+      remembered,
+    );
+    expect((await fresh.outcome).result.status).toBe("proposed");
+    expect(fresh.proposals.created[0]?.payload.compensationPolicy).toEqual(
+      remembered,
+    );
+    const stale = propose({}, request, "created", runtimeGates, focus, null, {
+      ...remembered,
+      roleBrainVersionId: testUuid(9413),
+    });
+    expect((await stale.outcome).result.status).toBe("proposed");
+    expect(
+      stale.proposals.created[0]?.payload.compensationPolicy,
+    ).toMatchObject({ source: "unresolved", budgets: [] });
+  });
+
+  it("automatically proposes a clear annual role budget", async () => {
+    const { outcome, proposals } = propose({
+      briefs: [
+        {
+          ...defaultAgentToolFakeBriefs[0]!,
+          roleBrainItems: [
+            { section: "salary_band", text: "CAD 200–250k annual total comp" },
+          ],
+        },
+      ],
+    });
+    expect((await outcome).result.status).toBe("proposed");
+    expect(proposals.created[0]?.payload.compensationPolicy).toEqual({
+      budgets: [
+        {
+          basis: "total",
+          currency: "CAD",
+          period: "annual",
+          min: 200000,
+          max: 250000,
+        },
+      ],
+      source: "role_brain",
+      roleBrainVersionId: testUuid(9412),
+    });
+  });
+
+  it("confirms a base-only override separately from the role default", async () => {
+    const { outcome, ports, proposals } = propose(
+      {},
+      {
+        ...request,
+        compensationOverride: {
+          baseMax: 190000,
+          totalMax: null,
+          currency: "CAD",
+          memberWords: "CAD 190k base instead",
+        },
+      },
+      "created",
+      runtimeGates,
+      focus,
+      "For this search use CAD 190k base instead",
+    );
+    expect((await outcome).result.status).toBe("proposed");
+    expect(proposals.created[0]?.payload.compensationPolicy).toEqual({
+      budgets: [
+        {
+          basis: "base",
+          currency: "CAD",
+          period: "annual",
+          min: null,
+          max: 190000,
+        },
+      ],
+      source: "search_override",
+      roleBrainVersionId: testUuid(9412),
+    });
+    expect(ports.calls).not.toContain("saveAgentSourcingBrief");
+  });
+
+  it("requires the Member's own words for an override", async () => {
+    const { outcome, proposals } = propose(
+      {},
+      {
+        ...request,
+        compensationOverride: {
+          baseMax: null,
+          totalMax: null,
+          currency: null,
+          memberWords: "Show everyone",
+        },
+      },
+    );
+    expect((await outcome).result).toMatchObject({
+      status: "refused",
+      reason: "member_words_required",
+    });
+    expect(proposals.created).toEqual([]);
+  });
+
+  it("records an explicit show-everyone request in the confirmed proposal", async () => {
+    const { outcome, proposals } = propose(
+      {},
+      {
+        ...request,
+        compensationOverride: {
+          baseMax: null,
+          totalMax: null,
+          currency: null,
+          memberWords: "Show everyone",
+        },
+      },
+      "created",
+      runtimeGates,
+      focus,
+      "Show everyone for this search",
+    );
+    expect((await outcome).result.status).toBe("proposed");
+    expect(proposals.created[0]?.payload.compensationPolicy).toMatchObject({
+      budgets: [],
+      source: "disabled",
+    });
+  });
+
   it("is strict-mode compatible, a spend tool of a Role, and replaces the old tool", () => {
     expect(strictModelSchemaProblems(toModelJsonSchema(tool))).toEqual([]);
     expect(tool).toMatchObject({
@@ -131,7 +300,7 @@ describe("sourcing_propose_search", () => {
       resultKind: "sourcing_search_proposal",
       scope: "role",
       tier: "spend",
-      version: 2,
+      version: 3,
     });
     expect(
       agentToolCatalogue.some(
@@ -161,6 +330,7 @@ describe("sourcing_propose_search", () => {
       "loadRoleIdentity",
       "loadAgentSourcingBrief",
       "loadAgentRoleBrief",
+      "loadSourcingCompensationPolicy",
       "loadAgentConversationGroundedCompanies",
       "saveAgentSourcingSearch",
     ]);
@@ -191,6 +361,11 @@ describe("sourcing_propose_search", () => {
 
     expect(run.result).toEqual({
       data: {
+        compensationPolicy: {
+          budgets: [],
+          source: "unresolved",
+          roleBrainVersionId: testUuid(9412),
+        },
         companyName: "Northwind Synthetic",
         costCapMicroUsd: 2_500_000,
         expiresAt: "2026-11-13T12:30:00.000Z",
@@ -216,6 +391,11 @@ describe("sourcing_propose_search", () => {
     const proposal = proposals.created[0]!;
     expect(proposal.tier).toBe("spend");
     expect(proposal.payload).toEqual({
+      compensationPolicy: {
+        budgets: [],
+        source: "unresolved",
+        roleBrainVersionId: testUuid(9412),
+      },
       batchSize: 100,
       briefId: testUuid(9601),
       briefVersionNumber: 1,
@@ -380,6 +560,7 @@ describe("sourcing_propose_search", () => {
     ]);
     expect(Object.keys(shown).sort()).toEqual([
       "companyName",
+      "compensationPolicy",
       "costCapMicroUsd",
       "expiresAt",
       "prompt",
