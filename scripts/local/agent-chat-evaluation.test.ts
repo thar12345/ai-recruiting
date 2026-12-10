@@ -85,8 +85,9 @@ describe("the agent chat evaluation fixture", () => {
       fixture.cases.filter((entry) => entry.source === "live").length,
       48,
     );
-    // The adversarial cases are hand-authored. So are the version 11 sourcing
-    // flow cases, which carry the live label until the owner records them.
+    // The fixture is provisional and hand-authored, including the v3 search
+    // calls that explicitly use the role compensation default. The live label
+    // marks cases to record later; it does not claim a paid model evaluation.
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
@@ -567,7 +568,7 @@ describe("what makes a replay fail", () => {
 
     assert.match(
       verification.stale.join(" "),
-      /sourcing_propose_search was recorded at version 99 and is now 2/u,
+      /sourcing_propose_search was recorded at version 99 and is now 3/u,
     );
   });
 

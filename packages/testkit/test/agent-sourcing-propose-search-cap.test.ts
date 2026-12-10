@@ -82,6 +82,7 @@ describe("sourcing_propose_search with a run cap lower than the plan", () => {
         scope: { companyId: ids.companyA, roleId: ids.roleA1 },
       }),
       {
+        compensationOverride: null,
         preferences: [],
         prompt: [{ source: "member", text: "Engineers." }],
         roleId: ids.roleA1,

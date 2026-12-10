@@ -27,6 +27,7 @@ export { ids };
 /** Ports whose methods fail the test if a runner test reaches a real one. */
 export function unusedPorts(): AgentToolPorts {
   return {
+    loadSourcingCompensationPolicy: vi.fn(),
     createDraftRole: vi.fn(),
     loadActingMember: vi.fn(),
     loadAgentConversationHead: vi.fn(),

@@ -1,4 +1,5 @@
 import { useTranslations } from "next-intl";
+import { CompensationBudgetSummary } from "@/features/roles/components/candidate-review/compensation-budget-summary";
 
 import { ChatLink } from "@/features/chat/components/chat-link";
 import type { SourcingFindMoreProposalModel } from "@/features/chat/tool-result-view-model";
@@ -26,6 +27,7 @@ export function SourcingFindMoreProposalSummary({
           {t("company", { company: model.companyName })}
         </p>
       </div>
+      <CompensationBudgetSummary policy={model.compensationPolicy} />
       <ul aria-label={t("factsLabel")} className="flex flex-col gap-1">
         <li className="type-reading">
           {t("continues", { run: model.packNumber })}

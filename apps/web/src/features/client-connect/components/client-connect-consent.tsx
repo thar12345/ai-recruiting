@@ -63,7 +63,7 @@ export function ClientConnectConsent({
       <div className="mx-auto flex w-full max-w-xl flex-col gap-7">
         <header className="flex items-center gap-2.5">
           <ProvenaMark className="size-8" priority />
-          <span className="type-brand-title font-semibold tracking-tight">
+          <span className="font-display type-brand-title font-normal tracking-tight">
             {t("brand")}
           </span>
         </header>
@@ -98,7 +98,7 @@ function StoppedState({
           {t("eyebrow")}
         </p>
         <CardTitle>
-          <h1 className="type-display-title tracking-tight">
+          <h1 className="font-display type-display-title font-normal tracking-tight">
             {t(`${kindKey(kind)}Title`)}
           </h1>
         </CardTitle>
@@ -170,7 +170,7 @@ function ReadyState({
           {t("eyebrow")}
         </p>
         <CardTitle>
-          <h1 className="type-display-title tracking-tight">
+          <h1 className="font-display type-display-title font-normal tracking-tight">
             {requester.returnsTo.kind === "host"
               ? t("titleHost", { host: requester.returnsTo.host })
               : t("titleDevice")}

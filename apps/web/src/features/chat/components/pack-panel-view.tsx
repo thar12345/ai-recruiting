@@ -42,6 +42,7 @@ const detailBase = "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto";
 const hiddenWhenNarrow = "hidden @min-[560px]:flex";
 
 const tabKey = {
+  above_budget: "aboveBudget",
   decided: "decided",
   matches: "matches",
   near_misses: "nearMisses",
@@ -289,6 +290,7 @@ export function PackPanelView({
               </p>
             ) : (
               <PackCandidateDetail
+                compensationPolicy={data.compensationPolicy ?? null}
                 approveTriggerRef={approveTriggerRef}
                 asOfUtc={data.asOfUtc}
                 canDecide={canDecide}

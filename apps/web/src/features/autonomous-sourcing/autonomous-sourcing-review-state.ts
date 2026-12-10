@@ -11,6 +11,10 @@ import type {
 } from "@provena/domain";
 
 import type { TargetMarketCellView } from "@/features/market-signals/market-signals-state";
+import type {
+  CandidateCompensationView,
+  SourcingCompensationBudgetView,
+} from "@/features/roles/compensation-contract";
 
 export type AutonomousSourcingReviewMustHaveView = Readonly<{
   stableKey: string;
@@ -42,6 +46,8 @@ export type AutonomousSourcingReviewSeniorityView = Readonly<{
 
 /** One card of the queue. Serialisable, for client components. */
 export type AutonomousSourcingReviewCardView = Readonly<{
+  compensationBudget?: SourcingCompensationBudgetView | null;
+  compensation?: CandidateCompensationView | null;
   resultId: string;
   fullName: string;
   headline: string | null;
@@ -89,6 +95,7 @@ export type AutonomousSourcingReviewView = Readonly<{
   /** Today's UTC day, read once on the server, for the profile's durations. */
   asOfUtc: string;
   waitingCount: number;
+  aboveBudgetCount?: number;
   strongCount: number;
   maybeCount: number;
   /** Judge rejections drawn into the reviewer sample, among the waiting cards. */

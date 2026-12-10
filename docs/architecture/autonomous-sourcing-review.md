@@ -18,7 +18,7 @@ are the Beta form of the per-company mode.
    navigation, and the Role's own address redirects to it. The page is
    `apps/web/src/app/(workspace)/beta/autonomous-sourcing/[roleId]/review/page.tsx`.
 2. The loader `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-review-data.ts`
-   calls `private.load_autonomous_sourcing_review_queue_v4` through the application
+   calls `private.load_autonomous_sourcing_review_queue_v5` through the application
    port. A failed read is `unavailable` and never draws as an empty queue.
 3. The screen shows the person at the front of the queue: the saved profile, the
    judge's verdict and reason, where the judge placed the person against the Role's
@@ -201,6 +201,7 @@ snapshot's. See [autonomous-sourcing-move-read.md](autonomous-sourcing-move-read
 | `private.load_autonomous_sourcing_review_queue_v3`       | `provena_web`    | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions.                                                                                  |
 | `private.load_autonomous_sourcing_review_queue_v2`       | `provena_web`    | The third read as a deployed build reads it, with `company_too_strong` read as `wrong_company_type`.                                                                                        |
 | `private.load_autonomous_sourcing_review_queue`          | `provena_web`    | The first read: the same without any drawn result, kept for a build that does not read the label.                                                                                           |
+| `private.load_autonomous_sourcing_review_queue_v5`       | `provena_web`    | Compensation-aware queue and counts with an explicit above-budget reveal, retaining seniority and decided history.                                                                          |
 | `private.load_autonomous_sourcing_target_market_signals` | `provena_web`    | The live signals and score of the companies whose searches found the cards' people, by target id.                                                                                           |
 | `private.load_autonomous_sourcing_result_profile`        | `provena_web`    | The saved profile of a queued, drawn or decided result.                                                                                                                                     |
 | `private.record_autonomous_sourcing_result_shown`        | `provena_web`    | Sets `shown_at` once. Writes no audit row and no idempotency record.                                                                                                                        |
@@ -218,6 +219,13 @@ Every door checks the active `(member, auth user)` pair first and refuses by
 outcome. No application login holds a privilege on any table.
 
 ## Queue
+
+The compensation-aware read compares each estimate with the policy pinned to the
+judgement's cycle before counting or limiting cards. It returns an above-budget
+count and accepts an explicit include flag. The page lets a Member include those
+people in the queue, with the same suppression and exclusion checks. Each card
+shows the stored pay ranges and component confidence above its decision controls.
+See [compensation.md](compensation.md).
 
 The market signals of the company whose search found a person show on its card under the found-by line, read apart
 from the queue by the target ids of the cards. A failed read says the signals could not be loaded and leaves the card

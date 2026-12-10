@@ -4,7 +4,7 @@
 -- it with a reason. A decision is never edited, an approval sends nothing, and an
 -- autonomously approved candidate publishes like any other.
 begin;
-select plan(222);
+select plan(243);
 
 create temporary table review_doors (signature text primary key, runtime_role text) on commit drop;
 insert into review_doors (signature, runtime_role) values
@@ -1349,6 +1349,81 @@ set local role provena_web;
 select is((select outcome from private.load_autonomous_sourcing_review_queue_v4(
     pg_temp.tid(11), pg_temp.auth(11), pg_catalog.gen_random_uuid())),
   'role_not_found', 'an unknown Role is not found');
+reset role;
+
+
+select has_function('private','load_autonomous_sourcing_review_queue_v5',array['uuid','uuid','uuid','boolean'],
+  'the budget-aware queue has an explicit reveal parameter');
+set local role provena_migrator;
+select pg_temp.mk_role(99);
+reset role;
+create temporary table compensation_review_result on commit drop as select pg_temp.judged(99, 'Compensation fixture') as id;
+grant select on compensation_review_result to public;
+
+create temporary table compensation_claim(estimate_id uuid,payload jsonb) on commit drop;
+grant all on compensation_claim to public;
+set local role provena_migrator;
+insert into compensation_claim(estimate_id) select e.id from app.candidate_compensation_estimates e join app.autonomous_sourcing_results r on r.profile_snapshot_id=e.profile_snapshot_id where r.id=(select id from compensation_review_result);
+reset role;
+set local role provena_worker;
+update compensation_claim set payload=private.claim_candidate_compensation(estimate_id);
+select is((select payload->>'outcome' from compensation_claim),'busy','an active cycle keeps compensation queued');
+select ok((select (payload->>'retryAt')::timestamptz>pg_catalog.transaction_timestamp() and (payload->>'retryAt')::timestamptz<=pg_catalog.transaction_timestamp()+interval '30 seconds' from compensation_claim),'source admission gives a bounded future recheck');
+select is((select private.dead_letter_candidate_compensation(estimate_id)->>'outcome' from compensation_claim),'busy','source waiting cannot exhaust a queued estimate');
+reset role;
+select is(pg_temp.q('select status || ' || pg_catalog.quote_literal(':') || ' || charged_micro_usd::text || ' || pg_catalog.quote_literal(':') || ' || (ai_run_id is null)::text from app.candidate_compensation_estimates where id=' || pg_catalog.quote_literal((select estimate_id from compensation_claim))),'queued:0:true','an active source reserves nothing and creates no AI attempt');
+set local role provena_migrator;
+update app.autonomous_sourcing_cycles set status='completed',completed_at=pg_catalog.transaction_timestamp() where role_id=pg_temp.tid(9900);
+select is((select cost_micro_usd from app.autonomous_sourcing_cycles where role_id=pg_temp.tid(9900)),0::bigint,'waiting leaves the cycle discovery budget unchanged');
+reset role;
+set local role provena_worker;
+update compensation_claim set payload=private.claim_candidate_compensation(estimate_id);
+select is((select payload->>'outcome' from compensation_claim),'claimed','the prospective estimate is admitted once after its cycle finishes');
+select is((select private.claim_candidate_compensation(estimate_id)->>'outcome' from compensation_claim),'busy','a duplicate worker cannot dispatch another paid call');
+select is((select private.settle_candidate_compensation(estimate_id,pg_catalog.gen_random_uuid(),null,null,0,0,0,'calculated') from compensation_claim),'stale','a forged worker claim cannot settle the estimate');
+select is((select private.settle_candidate_compensation(estimate_id,(payload->>'claimToken')::uuid,null,null,0,0,0,'calculated') from compensation_claim),'settled','a known no-call result can release its reserved charge');
+select is((select private.claim_candidate_compensation(estimate_id)->>'outcome' from compensation_claim),'settled','a settled estimate cannot be inferred a second time');
+reset role;
+select is(pg_temp.q('select charged_micro_usd::text from app.candidate_compensation_estimates where id=' || pg_catalog.quote_literal((select estimate_id from compensation_claim))),'0','a known no-call result has zero charge');
+select is(pg_temp.q('select cost_calculation_status || ' || pg_catalog.quote_literal(':') || ' || cost_micro_usd::text from app.ai_runs where id=(select ai_run_id from app.candidate_compensation_estimates where id=' || pg_catalog.quote_literal((select estimate_id from compensation_claim)) || ')'),'calculated:0','the AI cost ledger records the known zero cost');
+
+set local role provena_migrator;
+update app.autonomous_sourcing_cycles set compensation_policy_json =
+  '{"budgets":[{"basis":"total","currency":"CAD","period":"annual","min":200000,"max":250000}],"source":"search_override","roleBrainVersionId":null}'::jsonb
+where role_id=pg_temp.tid(9900);
+update app.candidate_compensation_estimates set status='completed',completed_at=pg_catalog.transaction_timestamp(),
+  estimate_json='{"schemaVersion":1,"currency":"CAD","currentRole":{"employer":"Example Software","title":"Software Engineer"},"base":{"status":"estimated","range":{"min":310000,"max":370000},"confidence":4,"confidenceReason":"role_and_market_clear"},"bonus":{"status":"estimated","range":{"min":0,"max":0},"confidence":4,"confidenceReason":"role_and_market_clear"},"equity":{"status":"estimated","range":{"min":0,"max":0},"confidence":4,"confidenceReason":"role_and_market_clear"},"total":{"status":"estimated","range":{"min":310000,"max":370000},"confidence":4,"confidenceReason":"role_and_market_clear"}}'::jsonb
+where profile_snapshot_id=(select profile_snapshot_id from app.autonomous_sourcing_results where id=(select id from compensation_review_result));
+reset role;
+set local role provena_web;
+select is((select (summary_json->>'waitingCount')::integer from private.load_autonomous_sourcing_review_queue_v5(pg_temp.tid(11),pg_temp.auth(11),pg_temp.tid(9900),false)),0,
+  'a confident full-range breach is omitted from the waiting count');
+select is((select (summary_json->>'aboveBudgetCount')::integer from private.load_autonomous_sourcing_review_queue_v5(pg_temp.tid(11),pg_temp.auth(11),pg_temp.tid(9900),false)),1,
+  'the omitted person has a separate reveal count');
+select is((select pg_catalog.jsonb_array_length(cards_json) from private.load_autonomous_sourcing_review_queue_v5(pg_temp.tid(11),pg_temp.auth(11),pg_temp.tid(9900),false)),0,
+  'the default queue hides the above-budget card');
+select is((select pg_catalog.jsonb_array_length(cards_json) from private.load_autonomous_sourcing_review_queue_v5(pg_temp.tid(11),pg_temp.auth(11),pg_temp.tid(9900),true)),1,
+  'the explicit reveal restores the card without a decision');
+select is((select outcome from private.load_autonomous_sourcing_review_queue_v5(pg_temp.tid(11),pg_temp.auth(12),pg_temp.tid(9900),true)),'actor_forbidden',
+  'revealing above-budget candidates preserves actor authorization');
+reset role;
+set local role provena_migrator;
+update app.candidate_compensation_estimates set estimate_json=pg_catalog.jsonb_set(estimate_json,'{total,confidence}','3'::jsonb)
+where profile_snapshot_id=(select profile_snapshot_id from app.autonomous_sourcing_results where id=(select id from compensation_review_result));
+reset role;
+set local role provena_web;
+select is((select (summary_json->>'waitingCount')::integer from private.load_autonomous_sourcing_review_queue_v5(pg_temp.tid(11),pg_temp.auth(11),pg_temp.tid(9900),false)),1,
+  'a low-confidence breach stays visible');
+reset role;
+
+
+set local role provena_migrator;
+update app.person_profile_snapshots set profile_json='{"redacted":true}'::jsonb,profile_redacted_at=pg_catalog.transaction_timestamp()
+where id=(select profile_snapshot_id from app.autonomous_sourcing_results where id=(select id from compensation_review_result));
+reset role;
+select is(pg_temp.q('select status || ' || pg_catalog.quote_literal(':') || ' || (estimate_json is null)::text from app.candidate_compensation_estimates where id=' || pg_catalog.quote_literal((select estimate_id from compensation_claim))),'redacted:true','source redaction erases the derived compensation');
+set local role provena_worker;
+select is((select private.settle_candidate_compensation(estimate_id,(payload->>'claimToken')::uuid,null,null,0,0,0,'calculated') from compensation_claim),'stale','a late worker cannot restore a redacted estimate');
 reset role;
 
 select * from finish();

@@ -162,14 +162,11 @@ for (const viewport of viewports) {
         main.getByRole("img", { name: auth.appName, exact: true }),
       ).toHaveCount(1);
       await expect(
-        main.getByRole("img", { name: auth.appName, exact: true }),
-      ).toHaveAttribute("src", "/brand/provena-logo-black.svg");
-      await expect(
         page.locator('link[rel="icon"][href^="/favicon.ico"]'),
       ).toHaveAttribute("href", /^\/favicon\.ico(?:\?|$)/);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
-        const logoPath =
+        const faviconPath =
           colorScheme === "light"
             ? "/brand/provena-logo-black.svg"
             : "/brand/provena-logo.svg";
@@ -178,7 +175,8 @@ for (const viewport of viewports) {
           exact: true,
         });
         await expect(mark).toHaveCount(1);
-        await expect(mark).toHaveAttribute("src", logoPath);
+        // The page sits on the landing page's night sky in both themes.
+        await expect(mark).toHaveAttribute("src", "/brand/provena-logo.svg");
         await expect(mark.locator("..")).toHaveCSS(
           "background-color",
           "rgba(0, 0, 0, 0)",
@@ -187,7 +185,7 @@ for (const viewport of viewports) {
           page.locator(
             `link[rel="icon"][media="(prefers-color-scheme: ${colorScheme})"]`,
           ),
-        ).toHaveAttribute("href", logoPath);
+        ).toHaveAttribute("href", faviconPath);
       }
       await page.emulateMedia({ colorScheme: "light" });
       const action = main.getByRole("button", {

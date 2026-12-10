@@ -5,7 +5,7 @@ description: "Stages explicit paths, writes template-conformant commits, and dra
 
 # Finishing a change
 
-The user ran this skill, which is permission to commit. It is not permission to push, open or edit a PR, merge, or deploy. `AGENTS.md` says implementation authority does not imply those actions (section "Git, commits, and pull requests"). Push or open the PR only when the user's same instruction says so.
+The user ran this skill, or a task that asks for a pull request reached it through `opening-a-pull-request`, which is permission to commit. It is not permission to push, open or edit a PR, merge, or deploy. `AGENTS.md` says implementation authority does not imply those actions (section "Git, commits, and pull requests"). Push or open the PR only when the user's same instruction says so.
 
 Never use `git add -A`, `git add .`, `--no-verify`, `git reset --hard`, or `git push`. Never rewrite a branch that was already pushed or that someone else shares. Never merge your own PR.
 
@@ -75,6 +75,17 @@ Synthetic content. Title: `Block sends to suppressed contacts before reserving a
 - `pnpm exec vitest run packages/application/src/outreach` - 14 passed
 - `pnpm check` - passed
 - `pnpm check:database:core` - not run: Docker is unavailable in this session. Left to the Database workflow.
+
+## Readiness
+
+- Planning: Not needed: one bounded fix in one use case.
+- Skills: `validating-a-change`
+- Review: 1 round by the forked reviewer. Final pass: No material finding.
+- Tests added: a regression test for suppression arriving between enrolment and scheduling.
+- Browser evidence: N/A: no web change.
+- Docs: No documentation change: a bug fix.
+- Lesson: None: not a regression.
+- Out of scope: None
 
 ## Risk and rollback
 

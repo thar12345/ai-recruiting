@@ -268,6 +268,28 @@ describe("scoped Sending protected repository", () => {
       ]).repository.admitScopedSendingControl(admission),
     ).toEqual({ outcome: "denied", reason });
   });
+  it("reports a cancelled scoped admission as a timeout and rethrows any other failure", async () => {
+    const { repository, execute } = store([]);
+    execute.mockRejectedValueOnce({
+      code: "P2010",
+      meta: {
+        driverAdapterError: {
+          cause: {
+            originalCode: "57014",
+            originalMessage: "canceling statement due to statement timeout",
+          },
+        },
+      },
+    });
+    await expect(
+      repository.admitScopedSendingControl(admission),
+    ).resolves.toEqual({ outcome: "unavailable", cause: "database_timeout" });
+    const outage = new Error("synthetic outage");
+    execute.mockRejectedValueOnce(outage);
+    await expect(repository.admitScopedSendingControl(admission)).rejects.toBe(
+      outage,
+    );
+  });
   it("keeps named admission refusal and rejects invented vocabulary", async () => {
     expect(
       await store([

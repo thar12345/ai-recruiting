@@ -79,6 +79,7 @@ describe("loadAutonomousSourcingReviewData", () => {
     ).toHaveBeenCalledExactlyOnceWith(
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
       roleId,
+      false,
     );
     expect(mocks.createDatabase).toHaveBeenCalledExactlyOnceWith(
       "postgresql://synthetic-only",

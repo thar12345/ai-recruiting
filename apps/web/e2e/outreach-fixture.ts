@@ -839,6 +839,8 @@ export async function createOutreachFixture(
     connectReadyInbox?: boolean;
     /** SC9. Give the Company a stored domain, so the toolbar can insert it. */
     companyPrimaryDomain?: string;
+    /** The Role's sending domain in place of the generated one. */
+    sendingDomainName?: string;
     /**
      * SC9. Make the Role's job description one that arrived as a URL. Without
      * it the Role has no job description at all, which is the state the
@@ -880,7 +882,9 @@ export async function createOutreachFixture(
   const versionId = randomUUID();
   const companyName = `Outreach ${suffix}`;
   const companySlug = `outreach-${suffix}`;
-  const domainName = `${companySlug.replaceAll("-", "")}careers.example`;
+  const domainName =
+    options.sendingDomainName ??
+    `${companySlug.replaceAll("-", "")}careers.example`;
   // Each mailbox is a person, so each carries its own address, the name the
   // recipient sees, and the title the composed closing puts beside it.
   const warmedInboxEmail = `priya@${domainName}`;

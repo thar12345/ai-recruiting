@@ -430,138 +430,13 @@ describe("semantic colour policy", () => {
     expect(issueCodes(auditFixture({ css }))).toContain(code);
   });
 
-  function accentCss({
-    dark = "--primary: #b28cdc;",
-    light = "--primary: #7a50a8;",
-    name = "production",
-  }: { dark?: string; light?: string; name?: string } = {}) {
-    return [
-      ':root[data-environment-accent="' + name + '"] {',
-      "  " + light,
-      "}",
-      ':root.dark[data-environment-accent="' + name + '"] {',
-      "  " + dark,
-      "}",
-    ].join("\n");
-  }
-
-  it("accepts environment accents that override mapped tokens in both modes", () => {
-    expect(
-      auditFixture({
-        css: makeCss({
-          extra: [
-            accentCss(),
-            accentCss({
-              dark: "--primary: oklch(0.7 0.1 250);",
-              light: "--primary: var(--primary-base);",
-              name: "local",
-            }),
-          ].join("\n"),
-          dark: "--primary: oklch(0.8 0.1 200); --primary-base: #7ea8df;",
-          light: "--primary: oklch(0.2 0.1 200); --primary-base: #3c66a3;",
-          theme:
-            "--color-primary: var(--primary); --color-primary-base: var(--primary-base);",
-        }),
-        registry: [
-          ...validRegistry,
-          {
-            className: "bg-primary-base",
-            labelKey: "colors.accent",
-            tokens: ["--primary-base"],
-          },
-        ],
-      }),
-    ).toEqual([]);
-  });
-
   it.each([
-    {
-      name: "an accent without a dark block",
-      extra:
-        ':root[data-environment-accent="production"] { --primary: #7a50a8; }',
-      codes: [
-        "environment-accent-block-count",
-        "environment-accent-mode-drift",
-      ],
-    },
-    {
-      name: "a repeated accent block",
-      extra: accentCss() + "\n" + accentCss(),
-      codes: ["environment-accent-block-count"],
-    },
-    {
-      name: "an accent that overrides different tokens in each mode",
-      extra: accentCss({ dark: "" }),
-      codes: ["environment-accent-mode-drift"],
-    },
-    {
-      name: "an accent that declares an unmapped property",
-      extra: accentCss({
-        dark: "--primary: #b28cdc; --radius: 1rem;",
-        light: "--primary: #7a50a8; --radius: 1rem;",
-      }),
-      codes: ["environment-accent-declaration-invalid"],
-    },
-    {
-      name: "an accent that sets a plain colour property",
-      extra: accentCss({
-        dark: "--primary: #b28cdc; color: #ffffff;",
-        light: "--primary: #7a50a8;",
-      }),
-      codes: ["environment-accent-declaration-invalid", "raw-css-colour"],
-    },
-    {
-      name: "an accent selector that does not outrank the dark mode",
-      extra: '[data-environment-accent="production"] { --primary: #7a50a8; }',
-      codes: ["environment-accent-selector-invalid", "raw-css-colour"],
-    },
-    {
-      name: "a nested accent block",
-      extra:
-        '@layer base { :root[data-environment-accent="production"] { --primary: #7a50a8; } }',
-      codes: ["environment-accent-selector-invalid", "raw-css-colour"],
-    },
-    {
-      name: "an accent value that is not a colour",
-      extra: accentCss({ light: "--primary: 5px;" }),
-      codes: ["colour-token-value-invalid"],
-    },
-    {
-      name: "an accent that references an unmapped token",
-      extra: accentCss({ light: "--primary: var(--rogue);" }),
-      codes: ["colour-token-reference-unmapped"],
-    },
-    {
-      name: "an accent that defines a token twice",
-      extra: accentCss({ light: "--primary: #7a50a8; --primary: #683f95;" }),
-      codes: ["colour-token-duplicate"],
-    },
-    {
-      name: "an accent that forms a cycle with the base mode",
-      extra: accentCss({ light: "--primary: var(--secondary);" }),
-      codes: ["colour-token-cycle"],
-      light: "--primary: #96693f; --secondary: var(--primary);",
-    },
-  ])("rejects $name", ({ codes, extra, light }) => {
-    const issues = auditFixture({
-      css: makeCss({
-        dark: "--primary: oklch(0.8 0.1 200); --secondary: #383026;",
-        extra,
-        light: light ?? "--primary: oklch(0.2 0.1 200); --secondary: #f3f1ec;",
-        theme:
-          "--color-primary: var(--primary); --color-secondary: var(--secondary);",
-      }),
-      registry: [
-        ...validRegistry,
-        {
-          className: "bg-secondary",
-          labelKey: "colors.secondary",
-          tokens: ["--secondary"],
-        },
-      ],
-    });
-
-    expect(issueCodes(issues)).toEqual(expect.arrayContaining(codes));
+    ':root[data-environment-accent="production"] { --primary: #7a50a8; }',
+    ':root.dark[data-environment-accent="local"] { --primary: #4a86ff; }',
+  ])("rejects a block that recolours one environment: %s", (extra) => {
+    expect(issueCodes(auditFixture({ css: makeCss({ extra }) }))).toContain(
+      "raw-css-colour",
+    );
   });
 
   it("rejects multi-token mode dependency cycles", () => {
@@ -1634,7 +1509,7 @@ describe("semantic colour policy", () => {
   });
 
   it.each([
-    ["public/brand/provena-logo.svg", "#F3F2E9"],
+    ["public/brand/provena-logo.svg", "#FFFFFF"],
     ["public/brand/provena-logo-black.svg", "#000000"],
   ])("allows only the supplied brand fill in %s", (brandPath, fill) => {
     const brandSource = `<svg><path fill="${fill}" /></svg>`;

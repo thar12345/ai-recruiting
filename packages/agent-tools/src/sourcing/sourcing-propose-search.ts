@@ -2,6 +2,8 @@ import {
   compileSourcingBriefSearch,
   loadRoleIdentity,
   loadSourcingBrief,
+  resolveRoleCompensationPolicy,
+  resolveBriefCompensationClarification,
   saveAgentSourcingSearch,
   sourcingBriefSearchMaximumPreferences,
   sourcingBriefSearchMaximumVariants,
@@ -15,6 +17,7 @@ import {
   sourcingQueryPlanMaximumResultsPerVariant,
   sourcingSearchProposalDataSchema,
   sourcingSearchProposalMaximumQueryLength,
+  sourcingCompensationPolicySchema,
 } from "@provena/contracts";
 import { sourcingBriefReadiness } from "@provena/domain";
 import { z } from "zod";
@@ -91,6 +94,14 @@ const promptSegment = z.strictObject({
 });
 
 const input = z.strictObject({
+  compensationOverride: z
+    .strictObject({
+      baseMax: z.number().nullable(),
+      totalMax: z.number().nullable(),
+      currency: z.string().nullable(),
+      memberWords: z.string().trim().min(1).max(2_000),
+    })
+    .nullable(),
   preferences: z
     .array(z.string().min(1).max(300))
     .max(sourcingBriefSearchMaximumPreferences),
@@ -123,7 +134,7 @@ function conflict(reason: string): ToolResult<never> {
  */
 export const sourcingProposeSearch = defineAgentTool({
   description:
-    "Propose a paid search from a ready brief. Mark prompt segments member, inferred or role_brain. Plan 8 to 12 distinct queries of up to 100 results each. Vary titles and employer pools within the brief's requirements and exclusions. The Member must confirm before it runs: say proposed, never started.",
+    "Propose 8–12 title/employer searches to confirm. Role Brain supplies annual pay; pay for this search only uses compensationOverride, not the brief. baseMax/totalMax replace it; both null: off. Quote memberWords.",
   gates: ["exa_search"],
   input,
   modelOutput,
@@ -151,6 +162,93 @@ export const sourcingProposeSearch = defineAgentTool({
     if (brief.state === "none") return conflict("brief_missing");
     const gate = await readRoleBrainGate(ctx, request.roleId);
     if (!gate.ok) return gate.failure;
+    let compensationPolicy = resolveRoleCompensationPolicy(
+      gate.versionId,
+      gate.salaryTexts,
+    );
+    if (compensationPolicy.source === "unresolved") {
+      try {
+        const remembered = await ctx.ports.loadSourcingCompensationPolicy({
+          ...ctx.actor,
+          roleId: request.roleId,
+          runId: null,
+        });
+        if (
+          remembered.outcome === "loaded" &&
+          remembered.policy?.source === "role_clarification" &&
+          remembered.policy.roleBrainVersionId === gate.versionId
+        ) {
+          compensationPolicy = remembered.policy;
+        }
+      } catch {
+        // An unresolved role budget leaves the search available without a pay filter.
+      }
+      if (
+        compensationPolicy.source === "unresolved" &&
+        brief.brief.roleBrainVersionId === gate.versionId
+      ) {
+        compensationPolicy =
+          resolveBriefCompensationClarification(
+            gate.versionId,
+            brief.brief.items.compensation,
+          ) ?? compensationPolicy;
+      }
+    }
+    if (
+      request.compensationOverride !== null &&
+      request.compensationOverride !== undefined
+    ) {
+      const override = request.compensationOverride;
+      if (
+        ctx.memberMessage === null ||
+        !ctx.memberMessage
+          .toLocaleLowerCase()
+          .includes(override.memberWords.toLocaleLowerCase())
+      ) {
+        return {
+          status: "refused",
+          code: "invalid_input",
+          reason: "member_words_required",
+        };
+      }
+      const budgets = [
+        ...(override.baseMax === null
+          ? []
+          : [
+              {
+                basis: "base",
+                period: "annual",
+                currency: override.currency,
+                min: null,
+                max: override.baseMax,
+              },
+            ]),
+        ...(override.totalMax === null
+          ? []
+          : [
+              {
+                basis: "total",
+                period: "annual",
+                currency: override.currency,
+                min: null,
+                max: override.totalMax,
+              },
+            ]),
+      ];
+      const parsedPolicy = sourcingCompensationPolicySchema.safeParse({
+        budgets,
+        source: budgets.length === 0 ? "disabled" : "search_override",
+        roleBrainVersionId: compensationPolicy.roleBrainVersionId,
+      });
+      if (!parsedPolicy.success)
+        return {
+          status: "refused",
+          code: "invalid_input",
+          reason: "compensation_invalid",
+        };
+      compensationPolicy = parsedPolicy.data;
+    }
+
     if (!sourcingBriefReadiness(brief.brief, gate.state).ready) {
       return conflict("brief_not_ready");
     }
@@ -233,6 +331,7 @@ export const sourcingProposeSearch = defineAgentTool({
     if (!saved.ok) return failureResult(saveFailures, saved.error);
 
     const display = {
+      compensationPolicy,
       companyName: identity.company.name,
       costCapMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
       prompt: {
@@ -260,6 +359,7 @@ export const sourcingProposeSearch = defineAgentTool({
       ],
       display,
       payload: {
+        compensationPolicy,
         batchSize: sourcingProposalRunSettings.batchSize,
         briefId: brief.briefId,
         briefVersionNumber: brief.versionNumber,
@@ -291,5 +391,5 @@ export const sourcingProposeSearch = defineAgentTool({
   targets: (request) => ({ companyId: null, roleId: request.roleId }),
   tier: "spend",
   toModel: (data) => ({ proposalId: data.proposalId, status: "proposed" }),
-  version: 2,
+  version: 3,
 });

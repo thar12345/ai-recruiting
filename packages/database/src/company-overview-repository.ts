@@ -136,7 +136,8 @@ export function createCompanyOverviewRepository(
         loaded.inbox_first_name as "inboxFirstName",
         loaded.inbox_last_name as "inboxLastName",
         loaded.holding_role_id as "holdingRoleId",
-        loaded.holding_role_title as "holdingRoleTitle"
+        loaded.holding_role_title as "holdingRoleTitle",
+        loaded.inbox_released_at as "inboxReleasedAt"
       from private.load_company_sending_infrastructure(
         ${session.memberId}::uuid,
         ${session.authUserId}::uuid,
@@ -194,7 +195,11 @@ export function createCompanyOverviewRepository(
       // contradiction rather than a spare.
       const holdingRoleId = readUuid(row.holdingRoleId);
       const holdingRoleTitle = readText(row.holdingRoleTitle);
+      // Reading an unreadable release time as "not released" would list a
+      // mailbox its Role no longer holds as ready to send.
+      const releasedAt = readDate(row.inboxReleasedAt);
       if (
+        (releasedAt === null && row.inboxReleasedAt !== null) ||
         holdingRoleId === null ||
         holdingRoleTitle === null ||
         localPart === null ||
@@ -215,6 +220,7 @@ export function createCompanyOverviewRepository(
           inboxId,
           lastName,
           localPart,
+          releasedAt,
           safeToSendAt: readDate(row.inboxSafeToSendAt),
           warmupHealthScore: readSmallInt(row.inboxWarmupHealthScore),
           warmupStartedAt: readDate(row.inboxWarmupStartedAt),

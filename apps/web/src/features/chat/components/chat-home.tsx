@@ -111,7 +111,7 @@ export function ChatHome({
 
   return (
     <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-8 px-4 py-8 sm:gap-10 sm:px-6 sm:pt-20 sm:pb-12">
-      <h1 className="text-center font-serif type-display-title tracking-display-title text-balance sm:type-hero-title">
+      <h1 className="text-center font-display type-display-title font-normal tracking-display-title text-balance sm:type-hero-title">
         {t("heading")}
       </h1>
       <section className="flex min-w-0 flex-col gap-3">

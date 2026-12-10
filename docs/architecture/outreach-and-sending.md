@@ -98,6 +98,8 @@ admission and inactive provider preparation are in
     `private.release_members`. One transaction freezes an immutable
     `send_release_batches` row and members, creates `pending` enrollments, debits
     the day ledger, records address ownership and writes `contact_safety_checks`.
+    It reads every candidate's outreach policy in one
+    `private.outreach_conflict_reasons` call before deciding each candidate.
     Only then does `packages/application/src/sending/ordered-leads-add.ts` call
     the provider `leads.bulkAdd`, once, under fences. Each lead carries the custom
     variable `provena_enrollment_id`.
@@ -478,6 +480,15 @@ and is unavailable under scoped acceptance configuration.
   tab becomes visible. A lapse re-check that an open dialog or unsaved change
   blocks retries every 20 seconds, and one the read reports as already due
   waits that long. Only a refresh the Member asks for announces itself.
+- A released mailbox stays on the Company sending register, because its row
+  survives the archive. It exists with the provider, and costs money there,
+  only if its order was placed before the archive.
+  `private.load_company_sending_infrastructure`
+  returns each live mailbox's `inbox_released_at` as its last column.
+  `apps/web/src/features/companies/components/company-sending-register.tsx`
+  shows a released mailbox as Released from its Role instead of by warm-up
+  status. A domain whose mailboxes are all released reads as Released, and any
+  other domain takes its state from the mailboxes its Role still holds.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.
