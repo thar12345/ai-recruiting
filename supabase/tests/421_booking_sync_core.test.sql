@@ -2,7 +2,7 @@
 -- Company and hiring manager, a token refresh lease, one booking door for every
 -- provider, and cal.com wrappers that keep the deployed build's contract.
 begin;
-select plan(120);
+select plan(128);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42100000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -664,8 +664,8 @@ set local role provena_migrator;
 select is((select t.status from app.operator_tasks t where t.dedupe_key = 'candidate_not_booked:' || pg_temp.id('ivy')::text),
   'open', 'a hiring manager connected through Calendly gets the hasn''t-booked task');
 
--- 11. A reconnect after a disconnect that then fails for good leaves the hiring
--- manager free again.
+-- 11. A reconnect after a disconnect that fails for good keeps a row that still
+-- holds its token live, so it can still be seen and disconnected.
 set local role provena_migrator;
 insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
   (pg_temp.u(301), 'Core E Co', 'core-e-co', 'UTC', pg_temp.u(11));
@@ -693,9 +693,49 @@ select is(private.settle_booking_connection_work(pg_temp.u(303), pg_temp.u(307),
   '{"outcome":"failed","errorCode":"invalid_credential","retryable":false}'::jsonb), 'settled',
   'the reconnect fails for good');
 set local role provena_migrator;
-select is((select pg_catalog.jsonb_build_object('status', c.status::text, 'retired', a.retired_at is not null)
+select is((select pg_catalog.jsonb_build_object('status', c.status::text, 'retired', a.retired_at is not null,
+    'token', a.access_token_envelope is not null)
   from app.provider_connections c join app.booking_accounts a on a.provider_connection_id = c.id where c.id = pg_temp.u(303)),
-  '{"status":"pending","retired":true}'::jsonb, 'a failed reconnect of a disconnected connection is retired');
+  '{"status":"pending","retired":false,"token":true}'::jsonb,
+  'a failed reconnect that still holds the earlier token stays live');
+set local role provena_web;
+select is(private.disconnect_booking_connection(pg_temp.u(11), pg_temp.u(1), pg_temp.u(303), pg_temp.u(308))->>'outcome',
+  'accepted', 'that connection can still be disconnected');
+
+-- 12. A disconnect while the worker holds a first setup turns it into a teardown
+-- under the same claim, and a failed teardown with no token is not retried.
+set local role provena_migrator;
+insert into app.roles(id, company_id, title, status, time_zone, hiring_manager_email, created_by_member_id) values
+  (pg_temp.u(311), pg_temp.u(301), 'Designer', 'active', 'UTC', 'hmf@example.test', pg_temp.u(11));
+set local role provena_web;
+select is(private.create_booking_connect_invitation(pg_temp.u(11), pg_temp.u(1), pg_temp.u(301), 'hmf@example.test',
+  pg_temp.hash('t10'), pg_temp.u(312), pg_temp.u(313))->>'outcome', 'accepted', 'a link is sent to another hiring manager');
+select is(private.submit_calcom_api_key(pg_temp.hash('t10'), pg_temp.envelope('fkey'))->>'outcome', 'accepted',
+  'they paste a cal.com key');
+set local role provena_migrator;
+create temporary table hmf_connection as select provider_connection_id as id from app.booking_accounts
+  where hiring_manager_email = 'hmf@example.test';
+grant select on hmf_connection to provena_web, provena_worker;
+set local role provena_worker;
+select is(private.claim_booking_connection_work('calcom', (select id from hmf_connection), pg_temp.u(314))->>'operation',
+  'setup', 'the worker claims the first setup');
+set local role provena_web;
+select is(private.disconnect_booking_connection_by_invitation(pg_temp.hash('t10'))->>'outcome', 'accepted',
+  'the hiring manager disconnects while the setup is in flight');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('work', a.work_status, 'operation', a.work_operation,
+    'claimed', a.claim_token = pg_temp.u(314), 'retired', a.retired_at is not null)
+  from app.booking_accounts a where a.provider_connection_id = (select id from hmf_connection)),
+  '{"work":"claimed","operation":"teardown","claimed":true,"retired":true}'::jsonb,
+  'the claimed setup becomes a teardown under the same claim');
+set local role provena_worker;
+select is(private.settle_booking_connection_work((select id from hmf_connection), pg_temp.u(314),
+  '{"outcome":"failed","errorCode":"provider_unavailable","retryable":true}'::jsonb), 'settled',
+  'the worker settles its failed attempt');
+set local role provena_migrator;
+select is((select a.work_status || ':' || coalesce(a.work_operation, 'none')
+  from app.booking_accounts a where a.provider_connection_id = (select id from hmf_connection)),
+  'idle:none', 'a teardown with no token is not retried');
 
 select * from finish();
 rollback;

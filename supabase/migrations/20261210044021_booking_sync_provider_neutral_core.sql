@@ -163,14 +163,16 @@ alter table app.booking_accounts drop constraint booking_accounts_company_email_
 
 -- A disconnected connection keeps its row for its bookings but no longer holds
 -- the hiring manager, so they can connect another provider. Neither does a
--- setup that failed for good on a connection that is not working: an idle row
--- left pending, or revoked before it ever connected.
+-- setup that failed for good on a connection that is not working and holds no
+-- token: an idle row left pending, or revoked before it ever connected. A
+-- failed row that still holds a token stays live, so it can still be seen and
+-- disconnected.
 update app.booking_accounts as account
 set retired_at = coalesce(connection.updated_at, pg_catalog.transaction_timestamp())
 from app.provider_connections as connection
 where connection.id = account.provider_connection_id
   and (connection.status = 'disconnected'
-    or (account.work_operation is null
+    or (account.work_operation is null and account.access_token_envelope is null
       and (connection.status = 'pending' or (connection.status = 'revoked' and connection.connected_at is null))));
 
 alter table app.booking_accounts
@@ -780,10 +782,14 @@ begin
   where provider_connection_id = p_connection_id and status <> 'revoked';
   update app.booking_accounts set
     pending_credential_envelope = null, pending_verifier_envelope = null,
-    work_operation = case when access_token_envelope is null then null else 'teardown' end,
-    work_status = case when access_token_envelope is null then 'idle'
-      when work_status = 'claimed' then 'claimed' else 'pending' end,
-    next_attempt_at = case when access_token_envelope is null then null else now_value end,
+    -- A setup the worker holds becomes a teardown under the same claim, so
+    -- whatever it creates at the provider is removed when it settles.
+    work_operation = case when access_token_envelope is null and work_status <> 'claimed' then null
+      else 'teardown' end,
+    work_status = case when work_status = 'claimed' then 'claimed'
+      when access_token_envelope is null then 'idle' else 'pending' end,
+    next_attempt_at = case when access_token_envelope is null and work_status <> 'claimed' then null
+      else now_value end,
     attempt_count = 0, setup_generation = setup_generation + 1,
     retired_at = coalesce(retired_at, now_value), updated_at = now_value
   where provider_connection_id = p_connection_id
@@ -1392,8 +1398,9 @@ begin
   end if;
 
   if account.work_operation = 'teardown' and outcome_value in ('torn_down', 'failed') then
+    -- With no access token there is nothing a retry could remove.
     if outcome_value = 'failed' and coalesce((p_result->>'retryable')::boolean, false)
-      and account.attempt_count < 5 then
+      and account.attempt_count < 5 and account.access_token_envelope is not null then
       update app.booking_accounts set work_status = 'pending', claim_token = null, claimed_at = null,
         next_attempt_at = now_value + pg_catalog.make_interval(mins => 5 * account.attempt_count),
         last_error_code = error_code, updated_at = now_value
@@ -1441,11 +1448,13 @@ begin
       last_health_check_at = now_value, last_error_code = coalesce(error_code, 'setup_failed'),
       updated_at = now_value
     where id = p_connection_id;
-    -- Only a working connection keeps holding the hiring manager after a setup
-    -- that failed for good: a first attempt, or a reconnect after a disconnect
-    -- or revocation, leaves them free to try another provider.
+    -- A setup that failed for good on a connection that is not working and
+    -- holds no token (a first attempt, or a reconnect after its teardown
+    -- finished) releases the hiring manager to try another provider. A row that
+    -- still holds a token stays live, so it can still be seen and disconnected.
     update app.booking_accounts set retired_at = now_value
     where provider_connection_id = p_connection_id and retired_at is null
+      and access_token_envelope is null
       and not exists (select 1 from app.provider_connections
         where id = p_connection_id and status = 'connected');
     update app.booking_connect_invitations set status = 'failed'

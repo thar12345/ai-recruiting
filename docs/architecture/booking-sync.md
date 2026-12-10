@@ -32,9 +32,10 @@ generic outbox is in [background-jobs.md](background-jobs.md).
 - A Company and hiring manager hold at most one live connection: the unique
   index `booking_accounts_live_key` covers rows with no `retired_at`. A
   disconnect retires the row, and so does a setup that fails for good while the
-  connection is not `connected` (a first attempt, or a reconnect after a
-  disconnect or revocation). Reconnecting the same provider clears
-  `retired_at`. A retired row keeps its bookings.
+  connection is not `connected` and holds no access token. A failed row that
+  still holds a token stays live, so it can still be seen and disconnected.
+  Reconnecting the same provider clears `retired_at`. A retired row keeps its
+  bookings.
 - `private.request_booking_connection_setup` takes a transaction advisory lock
   on the Company and email, then refuses with `already_connected_other_provider`
   while another provider's connection is live. `private.begin_booking_oauth`
@@ -113,9 +114,10 @@ step decrypts, calls cal.com outside any transaction, and settles through
   link, while valid) marks the connection `disconnected` and retires it at once,
   through `private.request_booking_teardown`, and queues a teardown that deletes
   the webhook and then clears every secret, the subscription detail and the
-  lease. An API-key teardown deletes every webhook at Provena's URL; an OAuth
-  teardown deletes the stored webhook id. After five failed attempts the secrets
-  are cleared anyway.
+  lease. A setup the worker holds at that moment becomes a teardown under the
+  same claim. An API-key teardown deletes every webhook at Provena's URL; an
+  OAuth teardown deletes the stored webhook id. After five failed attempts, or at
+  once when no access token is held, the secrets are cleared anyway.
 - The real adapter (`packages/integrations/src/calcom/`, subpath
   `./calcom/execution`) is built only in hosted environments with the key and the
   workflows origin (`apps/workflows/src/lib/calcom.ts`). Local and test runs
