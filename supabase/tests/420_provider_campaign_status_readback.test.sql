@@ -111,7 +111,8 @@ reset role;
 -- Each scenario runs a sequence of worker recovery reads inside a rolled-back
 -- subtransaction, so scenarios never see each other's writes. A step is an
 -- Instantly status, 'unavailable', 'missing', or 'intent' (a newer pause intent
--- recorded between two reads, as an archive records one). The result is
+-- recorded between two reads, as a drift Pause or a Member's pause records one;
+-- archiving a Role records none). The result is
 -- last read generation/readback generation/desired generation/observed state/
 -- open drift Pauses.
 create function pg_temp.reads_case(steps text[], daily_limit integer)
