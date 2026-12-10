@@ -270,6 +270,14 @@ alter table app.operator_tasks add constraint operator_tasks_type_check check (t
   'sending_attention', 'slack_channel_unhealthy', 'submission_delivery_failed', 'client_passed',
   'booking_ambiguous', 'candidate_meeting_cancelled', 'booking_connection_unhealthy', 'candidate_not_booked',
   'linkedin_sender_disconnected'));
+-- A connection the backfill retired asks nothing of a Member, so its open
+-- unhealthy task closes as the setup settlement closes one from now on.
+update app.operator_tasks as task
+set status = 'completed', completed_at = pg_catalog.transaction_timestamp()
+from app.booking_accounts as account
+where task.type = 'booking_connection_unhealthy' and task.status = 'open'
+  and task.dedupe_key = 'booking_connection_unhealthy:' || account.provider_connection_id::text
+  and account.retired_at is not null;
 
 -- Internal helpers.
 create function private.booking_pair_is_held_by_other_provider(p_company_id uuid, p_email text, p_provider text)
