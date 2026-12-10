@@ -6,7 +6,7 @@ select set_config('TimeZone',case when extract(hour from clock_timestamp() at ti
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 select ok(exists (select 1 from app.schema_revisions
-    where revision = '20261205044104' and minimum_runtime_revision = '20261130133859'
+    where revision = '20261210010227' and minimum_runtime_revision = '20261130133859'
       and release_sha is null),
   'the readback change keeps the serving runtime floor');
 select has_column('app', 'provider_campaigns', 'status_readback_generation',
