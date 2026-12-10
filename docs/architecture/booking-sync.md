@@ -112,7 +112,8 @@ step decrypts, calls cal.com outside any transaction, and settles through
   `WEBHOOK_WRITE` only, and a spent code is never retried.
 - A Member disconnect (Company page) or the hiring manager's disconnect (their
   link, while valid) marks the connection `disconnected` and retires it at once,
-  through `private.request_booking_teardown`, and queues a teardown that deletes
+  through `private.request_booking_teardown`, drops any catch-up claim so a
+  running catch-up cannot write tokens back, and queues a teardown that deletes
   the webhook and then clears every secret, the subscription detail and the
   lease. A setup the worker holds at that moment becomes a teardown under the
   same claim. An API-key teardown deletes every webhook at Provena's URL; an

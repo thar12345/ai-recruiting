@@ -804,6 +804,9 @@ begin
     next_attempt_at = case when access_token_envelope is null and work_status <> 'claimed' then null
       else now_value end,
     attempt_count = 0, setup_generation = setup_generation + 1,
+    -- A catch-up still running fences on its claim, so dropping the claim keeps
+    -- it from writing refreshed tokens back after the teardown clears them.
+    reconcile_claim_token = null, reconcile_claimed_at = null,
     retired_at = coalesce(retired_at, now_value), updated_at = now_value
   where provider_connection_id = p_connection_id
   returning * into account;
@@ -2336,7 +2339,8 @@ begin
   if error_code is not null and error_code !~ '^[a-z][a-z0-9_]{0,63}$' then
     raise exception 'calcom reconcile error code is invalid';
   end if;
-  if p_result->>'outcome' = 'reconciled' and p_result ? 'accessTokenEnvelope' then
+  if p_result->>'outcome' = 'reconciled' and p_result ? 'accessTokenEnvelope'
+    and account.retired_at is null and account.work_operation is null then
     if not private.calcom_envelope_is_valid(p_result->>'accessTokenEnvelope') then
       raise exception 'calcom reconcile token is malformed';
     end if;
