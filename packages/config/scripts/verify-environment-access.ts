@@ -639,10 +639,18 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/operators/scoped-sending-calendar-cases.ts", new Set(["fetch"])],
   ["scripts/operators/scoped-sending-adoption-cases.ts", new Set(["fetch"])],
   ["scripts/operators/scoped-sending-health-cases.ts", new Set(["fetch"])],
-  // The Members refresh owner checks visible overlays and owns one browser timer.
+  // The Members refresh owner checks visible overlays and owns its browser
+  // timers: a poll, and a re-check when settled evidence lapses that retries
+  // while the page is blocked.
   [
     "apps/web/src/features/outreach/components/members-refresher.tsx",
-    new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+    new Set([
+      "getComputedStyle",
+      "setInterval",
+      "clearInterval",
+      "setTimeout",
+      "clearTimeout",
+    ]),
   ],
   [
     "apps/web/src/features/roles/sourcing-run/sourcing-run-panel.tsx",

@@ -250,7 +250,7 @@ describe("Role Outreach route", () => {
   });
 
   it.each(["pausing", "stopped"] as const)(
-    "refreshes archived Sending only until the provider stop is confirmed (%s)",
+    "refreshes archived Sending until the stop is confirmed, then re-checks it when its readback lapses (%s)",
     async (aggregateState) => {
       const workspace = await mocks.loadRoleWorkspaceData();
       mocks.loadRoleWorkspaceData.mockResolvedValueOnce({
@@ -271,11 +271,14 @@ describe("Role Outreach route", () => {
           value: aggregateState === "stopped" ? "stopped" : "active",
         },
         lastReconciledAt: null,
+        lastStatusReadAt:
+          aggregateState === "stopped" ? "2026-09-14T11:15:00Z" : null,
         mailboxHealthHalt: null,
         currentEvidence: {
           generation: aggregateState === "stopped",
           serializedVersion: true,
           authorizationWindow: false,
+          statusReadback: aggregateState === "stopped",
         },
         authorization: {
           state: { kind: "known", value: "expired" },
@@ -309,8 +312,10 @@ describe("Role Outreach route", () => {
         }),
         searchParams: Promise.resolve({}),
       });
-      expect(result.props.members.props.children.props.refreshSending).toBe(
-        aggregateState !== "stopped",
+      const members = result.props.members.props.children.props;
+      expect(members.refreshSending).toBe(aggregateState !== "stopped");
+      expect(members.sendingLapseMilliseconds).toBe(
+        aggregateState === "stopped" ? 900_000 : null,
       );
     },
   );

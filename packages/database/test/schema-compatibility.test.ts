@@ -1388,12 +1388,42 @@ describe("schema compatibility", () => {
     // runtimes, and replaces nothing a deployed build calls, so both minimums move with the head.
     // The estimator's new event is claimed only by workers whose registry lists it, so an older
     // worker leaves it pending and the ledger floor stays where it was.
-    // The Google Calendar scheduling link revision keeps the signatures of the four doors it patches
-    // and only widens which links they accept. A web build that sends a Google link against a database
-    // without it would fail at the Member's save, so the web minimum follows the head and readiness
-    // fails first. No worker sends a scheduling link and an older build never sends a Google one, so the
-    // worker minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261209183333");
+    // Release admission replaces its two outreach checks, and the email release rewrites its body to read
+    // the same policy in one call, with the same signatures, results, owner and grants. No runtime calls
+    // anything new, so both runtime minimums and the ledger floor stay.
+    // Released mailboxes: the Company register read gains a trailing release time that the web
+    // repository always selects, so the web minimum moves with the head and an older database fails
+    // readiness instead of the Company page. A deployed web build selects the read's other columns by
+    // name, and no worker calls it, so the ledger floor and the worker minimum stay.
+    // Provider status readback: the web reads the new v3 sending-state door, so the web minimum moves.
+    // The nullable columns and the recovery body keep the worker's signature and shape, and v2 stays
+    // for older web builds, so the worker minimum and the ledger floor stay.
+    // Booking sync core: the tables take provider-neutral names and the neutral doors are added,
+    // but every door a deployed build calls stays as a wrapper with its old signature and result
+    // keys, so nothing an older web or worker calls changes and the ledger floor stays. The web
+    // minimum moves because this build names the two booking task kinds by their new names: against
+    // an older head its Tasks reader would skip every booking task, so it fails readiness instead.
+    // No worker reads a task kind or calls a new door yet, so the worker minimum stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261210044021");
+  });
+  it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
+    // The Company register adapter always selects inbox_released_at, which the released mailboxes
+    // revision added as the read's last column, and refuses a row without it rather than reading a
+    // released mailbox as held. Later migrations can move the web minimum on, so the revision the
+    // adapter needs is named here and the minimum stays at least it.
+    const releasedMailboxesRevision = "20261209223436";
+    expect(WEB_MIN_SCHEMA_REVISION >= releasedMailboxesRevision).toBe(true);
+    for (const [currentRevision, status] of [
+      ["20261206002915", "incompatible"],
+      [releasedMailboxesRevision, "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          { currentRevision, minimumRuntimeRevision: "20261130133859" },
+          releasedMailboxesRevision,
+        ).status,
+      ).toBe(status);
+    }
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
@@ -1583,6 +1613,34 @@ describe("schema compatibility", () => {
       ).toBe("compatible");
     }
   });
+  it("refuses a web build against a database that lacks the v3 sending-state read, and leaves the worker alone", () => {
+    // The web reads Sending progress only through load_campaign_sending_state_v3, which the
+    // provider status readback revision adds. The worker never calls it.
+    const before = {
+      currentRevision: "20261209223436",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("compatible");
+  });
+  it("refuses a web build against a database that still names the cal.com task kinds, and leaves the worker alone", () => {
+    // The Tasks reader of this build knows booking_ambiguous and booking_connection_unhealthy
+    // only, which the booking sync core revision renames every row to. The worker reads no kind.
+    const before = {
+      currentRevision: "20261210010227",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("compatible");
+  });
   it("keeps a worker at its minimum compatible with the persona lessons head", () => {
     expect(
       evaluateSchemaCompatibility(
@@ -1593,7 +1651,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261209183333");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210044021");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });

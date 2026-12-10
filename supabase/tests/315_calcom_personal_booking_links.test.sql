@@ -48,10 +48,10 @@ insert into app.provider_connections(id, provider, scope_type, scope_key, compan
     'connected', '{}', '{}', now(), pg_temp.p(11)),
   (pg_temp.p(42), 'calcom', 'company', pg_temp.p(22)::text || ':other@example.test', pg_temp.p(22), 'cal.com',
     'connected', '{}', '{}', now(), pg_temp.p(11));
-insert into app.calcom_accounts(provider_connection_id, company_id, hiring_manager_email, auth_kind,
-  access_token_envelope, webhook_id, webhook_secret_envelope) values
-  (pg_temp.p(41), pg_temp.p(21), 'hm@example.test', 'api_key', pg_temp.envelope('a'), '1', pg_temp.envelope('s')),
-  (pg_temp.p(42), pg_temp.p(22), 'other@example.test', 'api_key', pg_temp.envelope('b'), '2', pg_temp.envelope('t'));
+insert into app.booking_accounts(provider_connection_id, provider, company_id, hiring_manager_email, auth_kind,
+  access_token_envelope, subscription_id, webhook_secret_envelope) values
+  (pg_temp.p(41), 'calcom', pg_temp.p(21), 'hm@example.test', 'api_key', pg_temp.envelope('a'), '1', pg_temp.envelope('s')),
+  (pg_temp.p(42), 'calcom', pg_temp.p(22), 'other@example.test', 'api_key', pg_temp.envelope('b'), '2', pg_temp.envelope('t'));
 insert into app.people(id, full_name) values
   (pg_temp.p(51), 'Ada Synthetic'), (pg_temp.p(52), 'Bo Synthetic'), (pg_temp.p(53), 'Cy Synthetic');
 insert into app.contact_methods(person_id, classification, value, normalized_value, first_seen_at, last_seen_at) values
@@ -114,14 +114,14 @@ select is((select pg_catalog.jsonb_build_object('state', c.current_pipeline_stat
     'source', e.source_type, 'connection', e.actor_provider_connection_id = pg_temp.p(41))
   from fixture f join app.candidacies c on c.id = f.candidacy_id
   join app.candidate_state_events e on e.id = c.current_state_event_id where f.name = 'ada'),
-  '{"state":"scheduled","actor":"provider","source":"calcom_booking","connection":true}'::jsonb,
+  '{"state":"scheduled","actor":"provider","source":"meeting_booking","connection":true}'::jsonb,
   'the move is recorded as the provider from the booking');
-select is((select match_method from app.calcom_bookings where booking_uid = 'ref2'), 'ref', 'the match records its method');
-select is((select provena_ref from app.calcom_bookings where booking_uid = 'ref2'),
+select is((select match_method from app.meeting_bookings where booking_uid = 'ref2'), 'ref', 'the match records its method');
+select is((select provena_ref from app.meeting_bookings where booking_uid = 'ref2'),
   (select ref from refs where name = 'ada'), 'a reference match stores the reference');
-select is((select pg_catalog.count(*)::integer from app.calcom_bookings
+select is((select pg_catalog.count(*)::integer from app.meeting_bookings
   where match_method = 'email' and provena_ref is not null), 0, 'an email match stores no reference');
-select is((select attendee_email from app.calcom_bookings where booking_uid = 'ref2'), null,
+select is((select attendee_email from app.meeting_bookings where booking_uid = 'ref2'), null,
   'an attendee address that is not the candidate''s is not stored');
 
 set local role provena_worker;

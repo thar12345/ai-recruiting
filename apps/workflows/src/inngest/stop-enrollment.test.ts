@@ -421,6 +421,106 @@ describe("stop-enrollment-v1", () => {
     );
   });
 
+  it.each([
+    [{ outcome: "unavailable", cause: "database_timeout" }, "timeout"],
+    [{ outcome: "unavailable" }, "unavailable"],
+  ] as const)(
+    "ends a Resume whose admission returns %j before dispatch and records no failure",
+    async (admission, failure) => {
+      const transitionId = id("50");
+      const claimToken = id("51");
+      const target = database();
+      vi.mocked(target.claimEnrollmentControl).mockResolvedValue({
+        cause: "manual_resume",
+        claimMode: "perform",
+        controlGeneration: 2,
+        controlRequestId: id("52"),
+        correlationId: id("53"),
+        effectClaimToken: id("54"),
+        effectGeneration: 3,
+        kind: "resume",
+        leadEmail: "person@example.test",
+        outcome: "claimed",
+        ownerGeneration: 4,
+        providerCampaignExternalId: "provider-campaign-1",
+        providerCampaignId: id("55"),
+        providerConnectionId: id("56"),
+        transitionId,
+      });
+      vi.mocked(target.releaseEnrollmentControlClaim).mockResolvedValue(
+        "released",
+      );
+      const provider = {
+        listLeads: vi.fn().mockResolvedValue({
+          outcome: "accepted",
+          value: {
+            items: [
+              {
+                campaignId: "provider-campaign-1",
+                email: "person@example.test",
+                enrollmentId: transitionId,
+                id: "provider-lead-1",
+                interestStatus: 0,
+                lastStep: null,
+                rawStatus: 1,
+                replyCount: 0,
+                status: "active",
+              },
+            ],
+            nextCursor: null,
+            pagination: "exhausted",
+          },
+        }),
+        provider: "instantly",
+        resumeLead: vi.fn(),
+      } as unknown as SendingCampaignPort;
+      const releaseAdmission = { admit: vi.fn(async () => admission) };
+      const fn = createStopEnrollment(
+        new Inngest({ id: "resume-enrollment-admission-test", isDev: true }),
+        target,
+        provider,
+        {
+          now: () => new Date("2026-09-08T14:00:01.000Z"),
+          uuid: () => claimToken,
+        },
+        releaseAdmission,
+      );
+
+      const result = await new InngestTestEngine({ function: fn }).execute({
+        events: [
+          {
+            data: {
+              candidacyId: null,
+              causationId: null,
+              companyId: id("57"),
+              correlationId: id("53"),
+              outboxEventId: id("58"),
+              recordId: transitionId,
+              roleId: id("59"),
+              schemaVersion: 1,
+            },
+            name: "provena/enrollment.resume.requested.v1",
+          },
+        ],
+      });
+
+      expect(result.error).toMatchObject({
+        message: `enrollment_control_blocked:release_authority_${failure}`,
+        name: "NonRetriableError",
+      });
+      expect(releaseAdmission.admit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ operation: "lead_resume" }),
+      );
+      expect(provider.resumeLead).not.toHaveBeenCalled();
+      expect(target.markEnrollmentControlDispatched).not.toHaveBeenCalled();
+      expect(target.recordEnrollmentControlFailure).not.toHaveBeenCalled();
+      expect(target.settleEnrollmentControl).not.toHaveBeenCalled();
+      expect(
+        target.releaseEnrollmentControlClaim,
+      ).toHaveBeenCalledExactlyOnceWith({ claimToken, transitionId });
+    },
+  );
+
   it("reruns a retryable control step on the next attempt", async () => {
     const transitionId = id("20");
     const target = database();

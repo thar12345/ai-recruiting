@@ -72,11 +72,11 @@ function TaskRow({
                 candidate,
                 reason: t(`reasons.${taskReasonKey(task.reason)}`),
               })
-            : task.type === "calcom_booking_ambiguous"
+            : task.type === "booking_ambiguous"
               ? t("sentences.bookingAmbiguous", { company })
               : task.type === "candidate_meeting_cancelled"
                 ? t("sentences.meetingCancelled", { company, candidate })
-                : task.type === "calcom_connection_unhealthy"
+                : task.type === "booking_connection_unhealthy"
                   ? t("sentences.calcomUnhealthy", { company })
                   : task.type === "candidate_not_booked"
                     ? t("sentences.notBooked", { company, candidate })

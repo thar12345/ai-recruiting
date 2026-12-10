@@ -91,6 +91,89 @@ describe("SND-07 provider composition", () => {
     },
   );
 
+  it.each([
+    [7, "release_authority_timeout", "retry", null],
+    [8, "release_authority_timeout", "failed", "release_authority_timeout"],
+    [8, "release_authority_unavailable", "failed", "provider_unavailable"],
+  ] as const)(
+    "on attempt %i a %s admission ends as %s with failure %s",
+    async (attempt, reason, outcome, failureCode) => {
+      const ensure = vi
+        .spyOn(application, "ensureProviderCampaignDayAuthorization")
+        .mockResolvedValue({
+          outcome: "control_result",
+          result: { outcome: "blocked", reason },
+          intent: {
+            requestId: id(10),
+            providerCampaignId: id(1),
+            campaignId: id(11),
+            roleId: id(12),
+            companyId: id(13),
+            sendingInboxId: id(14),
+            providerConnectionId: id(15),
+            controlOrdinal: 1,
+            desiredGeneration: 1,
+            operation: "activate",
+            requestHash: "a".repeat(64),
+            subject: {
+              kind: "provider_campaign_transition",
+              id: id(2),
+              transitionKind: "authorize_day",
+            },
+          },
+        });
+      try {
+        const store: SendingDayAuthorizationDatabaseStore = {
+          loadNextSendingDayControl: vi.fn(),
+          listSendingDayRenewals: vi.fn(async () => [
+            { providerCampaignId: id(1), transitionId: id(2) },
+          ]),
+          failSendingDayCommand: vi.fn(async () => "failed" as const),
+          settleSendingDayControl: vi.fn(),
+          claimSendingDayControl: vi.fn(),
+          recheckSendingDayControl: vi.fn(),
+          readSendingDayControlSettlement: vi.fn(),
+          loadPauseSendingDayControl: vi.fn(),
+          loadSendingDayCommand: vi.fn(),
+        };
+        const runner = createProviderCampaignControlRunner({
+          store,
+          sanitizer,
+          provider: {
+            pauseCampaign: vi.fn(),
+            updateCampaignSequence: vi.fn(),
+            configureCampaignDay: vi.fn(),
+            activateCampaign: vi.fn(),
+            readCampaign: vi.fn(),
+          },
+        });
+        await expect(
+          runner.renew({
+            attempt,
+            batchSize: 100,
+            correlationId: id(5),
+            now: new Date("2026-10-22T15:00:00Z"),
+            priorUnknownSettlement: null,
+          }),
+        ).resolves.toEqual({
+          command: "daily_opening",
+          controlsVisited: 1,
+          failureCode,
+          outcome,
+        });
+        if (failureCode === null)
+          expect(store.failSendingDayCommand).not.toHaveBeenCalled();
+        else
+          expect(store.failSendingDayCommand).toHaveBeenCalledExactlyOnceWith(
+            id(2),
+            failureCode,
+          );
+      } finally {
+        ensure.mockRestore();
+      }
+    },
+  );
+
   it("revisits both waiting mailboxes at opening without exhausting either day", async () => {
     const opening = Date.parse("2026-10-22T13:00:00Z");
     let now = opening - 8 * 60 * 60 * 1000;

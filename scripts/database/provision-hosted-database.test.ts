@@ -3674,10 +3674,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261205095732",
   }),
   Object.freeze({
-    filename: "20261209183333_allow_google_calendar_scheduling_links.sql",
-    name: "allow_google_calendar_scheduling_links",
+    filename: "20261206002915_outreach_conflict_set_admission.sql",
+    name: "outreach_conflict_set_admission",
     statements: Object.freeze(["select 563"]),
-    version: "20261209183333",
+    version: "20261206002915",
+  }),
+  Object.freeze({
+    filename: "20261209223436_company_register_released_mailboxes.sql",
+    name: "company_register_released_mailboxes",
+    statements: Object.freeze(["select 564"]),
+    version: "20261209223436",
+  }),
+  Object.freeze({
+    filename: "20261210010227_provider_campaign_status_readback.sql",
+    name: "provider_campaign_status_readback",
+    statements: Object.freeze(["select 565"]),
+    version: "20261210010227",
+  }),
+  Object.freeze({
+    filename: "20261210044021_booking_sync_provider_neutral_core.sql",
+    name: "booking_sync_provider_neutral_core",
+    statements: Object.freeze(["select 566"]),
+    version: "20261210044021",
   }),
 ]);
 
@@ -5567,7 +5585,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261209183333");
+    assert.equal(MAX_SCHEMA_REVISION, "20261210044021");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

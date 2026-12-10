@@ -43,24 +43,24 @@ select ok(not exists(
   and pg_catalog.has_function_privilege('provena_worker', 'private.settle_calcom_connection_work(uuid,uuid,jsonb)', 'EXECUTE'),
   'only the worker can claim and settle cal.com work');
 select ok(not exists(
-  select 1 from (values ('private.request_calcom_connection_setup(uuid,text,text,text)'),
-    ('private.request_calcom_teardown(uuid,uuid)'), ('private.calcom_envelope_is_valid(text)')) door(signature)
+  select 1 from (values ('private.request_booking_connection_setup(uuid,text,text,text,text)'),
+    ('private.request_booking_teardown(uuid,uuid)'), ('private.calcom_envelope_is_valid(text)')) door(signature)
   cross join (values ('anon'), ('authenticated'), ('provena_web'), ('provena_worker'), ('provena_backup')) caller(name)
   where pg_catalog.has_function_privilege(caller.name, door.signature, 'EXECUTE')),
   'internal cal.com helpers have no grant');
 
 select ok((select bool_and(relrowsecurity) from pg_catalog.pg_class
-  where oid in ('app.calcom_connect_invitations'::regclass, 'app.calcom_accounts'::regclass)),
+  where oid in ('app.booking_connect_invitations'::regclass, 'app.booking_accounts'::regclass)),
   'row-level security is on for both cal.com tables');
 select is((
   select pg_catalog.count(*)::integer from pg_catalog.pg_class relation
   cross join (values ('provena_web'), ('provena_worker')) runtime(role_name)
   cross join (values ('select'), ('insert'), ('update'), ('delete')) privilege(name)
-  where relation.oid in ('app.calcom_connect_invitations'::regclass, 'app.calcom_accounts'::regclass)
+  where relation.oid in ('app.booking_connect_invitations'::regclass, 'app.booking_accounts'::regclass)
     and pg_catalog.has_table_privilege(runtime.role_name, relation.oid, privilege.name)),
   0, 'runtime roles hold no table privilege on the cal.com tables');
 select is((select pg_catalog.array_agg(polname::text order by polname) from pg_catalog.pg_policy
-  where polrelid = 'app.calcom_accounts'::regclass), array['backup_select'],
+  where polrelid = 'app.booking_accounts'::regclass), array['backup_select'],
   'only the backup read policy exists on cal.com accounts');
 
 grant provena_web, provena_worker to postgres with inherit false, set true;
@@ -120,7 +120,7 @@ select is((select pg_catalog.jsonb_build_object('type', event_type, 'keys',
   pg_catalog.jsonb_build_object('type', 'provena/calcom.connection.setup.requested.v1', 'keys',
     array['candidacyId', 'causationId', 'companyId', 'correlationId', 'outboxEventId', 'recordId', 'roleId', 'schemaVersion']),
   'the setup intent carries identifiers only');
-select throws_ok($$update app.calcom_accounts set access_token_envelope = 'cal_live_plaintext'$$,
+select throws_ok($$update app.booking_accounts set access_token_envelope = 'cal_live_plaintext'$$,
   '23514', null, 'the table itself refuses a readable token');
 select throws_ok($$insert into app.provider_connections(provider, scope_type, scope_key, company_id, display_name,
   config_json, capabilities_json, created_by_member_id) values ('calcom', 'company', '313', pg_temp.c(21), 'x', '{}', '{}', pg_temp.c(11))$$,
@@ -144,9 +144,9 @@ select is(private.settle_calcom_connection_work((select connection_id from calco
 
 set local role provena_migrator;
 select is((select pg_catalog.jsonb_build_object('status', c.status::text, 'pending', a.pending_credential_envelope,
-    'work', a.work_status, 'webhook', a.webhook_id, 'invite', v.status)
-  from app.provider_connections c join app.calcom_accounts a on a.provider_connection_id = c.id
-  join app.calcom_connect_invitations v on v.provider_connection_id = c.id where v.status <> 'revoked'),
+    'work', a.work_status, 'webhook', a.subscription_id, 'invite', v.status)
+  from app.provider_connections c join app.booking_accounts a on a.provider_connection_id = c.id
+  join app.booking_connect_invitations v on v.provider_connection_id = c.id where v.status <> 'revoked'),
   pg_catalog.jsonb_build_object('status', 'connected', 'pending', null, 'work', 'idle', 'webhook', '99', 'invite', 'connected'),
   'the connection is live, the submitted key is cleared and the link shows connected');
 
@@ -170,8 +170,8 @@ select is(private.claim_calcom_connection_work((select connection_id from calcom
 select is(private.settle_calcom_connection_work((select connection_id from calcom_ids), pg_temp.c(53),
   '{"outcome":"torn_down"}'), 'settled', 'the teardown settles');
 set local role provena_migrator;
-select is((select pg_catalog.num_nonnulls(access_token_envelope, refresh_token_envelope, webhook_id,
-  webhook_secret_envelope, pending_credential_envelope) from app.calcom_accounts), 0,
+select is((select pg_catalog.num_nonnulls(access_token_envelope, refresh_token_envelope, subscription_id,
+  webhook_secret_envelope, pending_credential_envelope) from app.booking_accounts), 0,
   'a torn-down connection keeps no secret');
 
 -- OAuth: a hashed state is consumed exactly once.
@@ -189,7 +189,7 @@ select is(private.complete_calcom_oauth(pg_temp.hash('state'), pg_temp.envelope(
   'a replayed state is refused');
 set local role provena_migrator;
 select is((select pg_catalog.jsonb_build_object('kind', auth_kind, 'work', work_operation,
-    'verifier', pending_verifier_envelope is not null) from app.calcom_accounts),
+    'verifier', pending_verifier_envelope is not null) from app.booking_accounts),
   '{"kind":"oauth","work":"setup","verifier":true}'::jsonb, 'the reconnect is queued with its verifier');
 select is((select pkce_verifier_ciphertext_or_secret_ref from app.oauth_states where provider = 'calcom'), null,
   'the consumed state no longer holds the verifier');
@@ -201,13 +201,13 @@ select is(private.settle_calcom_connection_work((select connection_id from calco
   'settled', 'a failed exchange settles');
 set local role provena_migrator;
 select is((select pg_catalog.jsonb_build_object('work', a.work_status, 'code', a.pending_credential_envelope, 'error', a.last_error_code)
-  from app.calcom_accounts a), '{"work":"idle","code":null,"error":"calcom_oauth_rejected"}'::jsonb,
+  from app.booking_accounts a), '{"work":"idle","code":null,"error":"calcom_oauth_rejected"}'::jsonb,
   'a spent OAuth code is never retried and is cleared');
-select is((select status from app.calcom_connect_invitations where token_hash = pg_temp.hash('t3')), 'failed',
+select is((select status from app.booking_connect_invitations where token_hash = pg_temp.hash('t3')), 'failed',
   'the link shows the failure');
 
 -- An expired link is unusable.
-update app.calcom_connect_invitations set created_at = created_at - interval '8 days',
+update app.booking_connect_invitations set created_at = created_at - interval '8 days',
   expires_at = expires_at - interval '8 days' where token_hash = pg_temp.hash('t3');
 set local role provena_web;
 select is(private.load_calcom_connect_invitation(pg_temp.hash('t3'))->>'outcome', 'unavailable',

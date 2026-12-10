@@ -25,6 +25,13 @@ export type CompanySendingInboxSnapshot = Readonly<{
   inboxId: string;
   lastName: string;
   localPart: string;
+  /**
+   * When archiving the holding Role released this mailbox, null while the Role
+   * still holds it. A released mailbox keeps its row, warm-up status and any
+   * provider setup it had, so its warm-up status says nothing about whether
+   * anything sends from it.
+   */
+  releasedAt: Date | null;
   safeToSendAt: Date | null;
   warmupHealthScore: number | null;
   warmupStartedAt: Date | null;

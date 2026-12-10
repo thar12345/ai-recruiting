@@ -20,7 +20,7 @@ export function createCampaignSendingStateRepository(
       if (query === null) return unavailable;
       try {
         const rows =
-          await execute`select private.load_campaign_sending_state_v2(
+          await execute`select private.load_campaign_sending_state_v3(
           ${query.actorMemberId}::uuid,
           ${query.actorAuthUserId}::uuid,
           ${query.roleId}::uuid
