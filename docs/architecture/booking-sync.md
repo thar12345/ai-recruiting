@@ -227,8 +227,9 @@ replay and a Member's link all raise the same work once:
 - An `ambiguous` booking opens a `booking_ambiguous` task for the Company; the
   task closes when the booking is linked or dismissed.
 - The trigger `provider_connections_booking_health` opens a
-  `booking_connection_unhealthy` task when a booking connection of any provider
-  turns `revoked` or `degraded`, and closes it on reconnect or disconnect.
+  `booking_connection_unhealthy` task when a live booking connection of any
+  provider turns `revoked` or `degraded`, and closes it on reconnect, disconnect
+  or retirement; the task counts as done once the connection is retired.
 
 Tasks are keyed `<type>:<booking or connection id>` and stay unique while open.
 Every task row, open or closed, carries the provider-neutral kind. Their

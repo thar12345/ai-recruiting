@@ -2,7 +2,7 @@
 -- Company and hiring manager, a token refresh lease, one booking door for every
 -- provider, and cal.com wrappers that keep the deployed build's contract.
 begin;
-select plan(128);
+select plan(143);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42100000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -575,6 +575,14 @@ select ok((select not exists(select 1 from pg_catalog.jsonb_array_elements(r.val
     from sync_claim s, pg_catalog.jsonb_array_elements(s.value) item)
     = (select pg_catalog.array_agg(x order by x::text) from (values (pg_temp.u(43)), (pg_temp.id('calendly_a'))) v(x)),
   'the cal.com reconcile skips Calendly, which stays claimable by the neutral door');
+select is(pg_temp.keys(private.load_calcom_reconcile_claim(pg_temp.u(42), pg_temp.u(75))),
+  array['accessTokenEnvelope', 'accessTokenExpiresAt', 'authKind', 'connectionId', 'cursor', 'refreshTokenEnvelope'],
+  'the cal.com reconcile claim read keeps exactly its six keys');
+select is(private.load_calcom_reconcile_claim(pg_temp.id('calendly_a'), pg_temp.u(76)), null::jsonb,
+  'the cal.com reconcile claim read does not see a Calendly claim');
+select is(private.finish_calcom_reconcile(pg_temp.id('calendly_a'), pg_temp.u(76),
+  '{"outcome":"reconciled","cursor":"2026-11-30T00:00:00Z"}'), 'claim_lost',
+  'the cal.com reconcile finish refuses a Calendly claim');
 select is(private.finish_calcom_reconcile(pg_temp.u(42), pg_temp.u(75), pg_catalog.jsonb_build_object(
     'outcome', 'reconciled', 'cursor', '2026-11-30T00:00:00Z', 'accessTokenEnvelope', pg_temp.envelope('brotated'),
     'refreshTokenEnvelope', pg_temp.envelope('brefreshed'), 'accessTokenExpiresAt', '2026-12-31T00:00:00Z')),
@@ -584,6 +592,17 @@ select is((select pg_catalog.jsonb_build_object('access', access_token_envelope 
     'refresh', refresh_token_envelope = pg_temp.envelope('brefreshed'), 'claim', reconcile_claim_token)
   from app.booking_accounts where provider_connection_id = pg_temp.u(42)),
   '{"access":true,"refresh":true,"claim":null}'::jsonb, 'the cal.com reconcile wrapper still saves its tokens');
+update app.booking_accounts set reconcile_claim_token = pg_temp.u(77), reconcile_claimed_at = now()
+where provider_connection_id = pg_temp.u(42);
+set local role provena_worker;
+select throws_ok($$select private.finish_calcom_reconcile(pg_temp.u(42), pg_temp.u(77), '{"outcome":"failed","errorCode":"Not A Code"}')$$,
+  'P0001', 'calcom reconcile error code is invalid', 'the cal.com reconcile finish refuses a malformed error code');
+select is(private.finish_calcom_reconcile(pg_temp.u(42), pg_temp.u(77), '{"outcome":"failed"}'), 'settled',
+  'a failed cal.com reconcile settles');
+set local role provena_migrator;
+select is((select c.status::text || ':' || c.last_error_code from app.provider_connections c where c.id = pg_temp.u(42)),
+  'degraded:calcom_reconcile_failed', 'a failed cal.com reconcile degrades the connection with its old error code');
+update app.provider_connections set status = 'connected', last_error_code = null where id = pg_temp.u(42);
 
 set local role provena_web;
 select is((select pg_catalog.jsonb_build_object('hmb', pg_temp.keys(m->'connection'), 'hmc', m2->'connection')
@@ -601,9 +620,11 @@ select ok((select bool_and(pg_temp.keys(m) = array['connection', 'email', 'invit
     ->'hiringManagers') m),
   'each hiring manager in the cal.com read carries exactly its four keys');
 select ok((select pg_catalog.jsonb_array_length(r->'bookings') > 0
-    and not exists(select 1 from pg_catalog.jsonb_array_elements(r->'bookings') b where b ? 'provider')
+    and pg_temp.keys(r) = array['bookings', 'outcome', 'roleId']
+    and (select bool_and(pg_temp.keys(b) = array['candidacyId', 'endAt', 'startAt', 'status'])
+      from pg_catalog.jsonb_array_elements(r->'bookings') b)
   from (select private.load_role_calcom_bookings(pg_temp.u(11), pg_temp.u(1), pg_temp.u(33)) as r) loaded),
-  'the cal.com Role read lists cal.com bookings without a provider key');
+  'the cal.com Role read keeps exactly its old keys for the result and each booking');
 select ok(pg_catalog.jsonb_array_length(private.load_role_calcom_bookings(pg_temp.u(11), pg_temp.u(1), pg_temp.u(34))
     ->'bookings') = 0
   and (select bool_and(b->>'provider' = 'calendly') and pg_catalog.count(*) = 4
@@ -646,6 +667,17 @@ select is((select pg_catalog.count(*)::integer from app.operator_tasks t join ap
     on t.dedupe_key = 'booking_ambiguous:' || b.id::text
   where t.type = 'booking_ambiguous' and t.status = 'open' and b.booking_uid = pg_temp.calendly_uid('GUS')), 1,
   'an ambiguous Calendly booking raises a booking_ambiguous task keyed by the booking');
+set local role provena_migrator;
+insert into ids select 'gus_calendly', id from app.meeting_bookings where booking_uid = pg_temp.calendly_uid('GUS');
+set local role provena_web;
+select is(private.resolve_calcom_booking(pg_temp.u(11), pg_temp.u(1), pg_temp.id('gus_calendly'), 'dismiss', null,
+  pg_temp.u(78))->>'outcome', 'not_found', 'the cal.com resolve door refuses a Calendly booking');
+select is(private.disconnect_calcom_connection_by_invitation(pg_temp.hash('t1'))->>'outcome', 'unavailable',
+  'the cal.com link disconnect refuses a link that connected Calendly');
+set local role provena_migrator;
+select is((select c.status::text || ':' || a.match_state from app.provider_connections c, app.meeting_bookings a
+  where c.id = pg_temp.id('calendly_a') and a.id = pg_temp.id('gus_calendly')), 'connected:ambiguous',
+  'both refusals leave the Calendly rows as they were');
 set local role provena_worker;
 select is(private.finish_booking_sync(pg_temp.u(43), pg_temp.u(76),
   '{"outcome":"failed","errorCode":"calendly_unreachable"}'), 'settled', 'a failed Calendly catch-up settles');
@@ -663,6 +695,37 @@ select ok((private.raise_unbooked_candidate_tasks(now() + interval '10 days', 10
 set local role provena_migrator;
 select is((select t.status from app.operator_tasks t where t.dedupe_key = 'candidate_not_booked:' || pg_temp.id('ivy')::text),
   'open', 'a hiring manager connected through Calendly gets the hasn''t-booked task');
+
+-- 10b. A retired connection asks nothing of a Member.
+set local role provena_migrator;
+update app.provider_connections set status = 'degraded' where id = pg_temp.u(41);
+select is((select pg_catalog.count(*)::integer from app.operator_tasks
+  where dedupe_key = 'booking_connection_unhealthy:' || pg_temp.u(41)::text and status = 'open'), 0,
+  'a retired connection turning degraded raises no unhealthy task');
+update app.provider_connections set status = 'disconnected' where id = pg_temp.u(41);
+insert into app.roles(id, company_id, title, status, time_zone, hiring_manager_email, created_by_member_id) values
+  (pg_temp.u(321), pg_temp.u(22), 'Researcher', 'active', 'UTC', 'hmg@example.test', pg_temp.u(11));
+set local role provena_web;
+select is(private.create_booking_connect_invitation(pg_temp.u(11), pg_temp.u(1), pg_temp.u(22), 'hmg@example.test',
+  pg_temp.hash('t11'), pg_temp.u(322), pg_temp.u(323))->>'outcome', 'accepted', 'a link is sent to a new hiring manager');
+select is(private.submit_calcom_api_key(pg_temp.hash('t11'), pg_temp.envelope('gkey'))->>'outcome', 'accepted',
+  'they paste a cal.com key that will be refused');
+set local role provena_migrator;
+insert into ids select 'calcom_g', provider_connection_id from app.booking_accounts where hiring_manager_email = 'hmg@example.test';
+set local role provena_worker;
+select is(private.claim_booking_connection_work('calcom', pg_temp.id('calcom_g'), pg_temp.u(324))->>'operation',
+  'setup', 'the worker claims the first setup');
+select is(private.settle_booking_connection_work(pg_temp.id('calcom_g'), pg_temp.u(324),
+  '{"outcome":"failed","errorCode":"invalid_credential","retryable":false,"revoked":true}'), 'settled',
+  'the provider revokes the credential');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('connection', c.status::text, 'retired', a.retired_at is not null,
+    'task', t.status, 'done', private.slack_task_work_is_done(t.id))
+  from app.provider_connections c join app.booking_accounts a on a.provider_connection_id = c.id
+  join app.operator_tasks t on t.dedupe_key = 'booking_connection_unhealthy:' || c.id::text
+  where c.id = pg_temp.id('calcom_g')),
+  '{"connection":"revoked","retired":true,"task":"completed","done":true}'::jsonb,
+  'a revoked first setup is retired and its unhealthy task closes as done');
 
 -- 11. A reconnect after a disconnect that fails for good keeps a row that still
 -- holds its token live, so it can still be seen and disconnected.

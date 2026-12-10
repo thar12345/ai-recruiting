@@ -164,8 +164,8 @@ alter table app.booking_accounts drop constraint booking_accounts_company_email_
 -- A disconnected connection keeps its row for its bookings but no longer holds
 -- the hiring manager, so they can connect another provider. Neither does a
 -- setup that failed for good on a connection that is not working and holds no
--- token: an idle row left pending, or revoked before it ever connected. A
--- failed row that still holds a token stays live, so it can still be seen and
+-- token, the same rule the setup settlement applies from now on. A failed row
+-- that still holds a token stays live, so it can still be seen and
 -- disconnected.
 update app.booking_accounts as account
 set retired_at = coalesce(connection.updated_at, pg_catalog.transaction_timestamp())
@@ -173,7 +173,7 @@ from app.provider_connections as connection
 where connection.id = account.provider_connection_id
   and (connection.status = 'disconnected'
     or (account.work_operation is null and account.access_token_envelope is null
-      and (connection.status = 'pending' or (connection.status = 'revoked' and connection.connected_at is null))));
+      and connection.status <> 'connected'));
 
 alter table app.booking_accounts
   add constraint booking_accounts_provider_check check (provider in ('calcom', 'calendly', 'google_calendar')),
@@ -430,7 +430,11 @@ set search_path = ''
 as $function$
 begin
   if new.provider not in ('calcom', 'calendly', 'google_calendar') then return new; end if;
-  if new.status in ('revoked', 'degraded') and old.status is distinct from new.status then
+  -- A retired connection no longer holds the hiring manager, so its health
+  -- asks nothing of a Member.
+  if new.status in ('revoked', 'degraded') and old.status is distinct from new.status
+    and not exists (select 1 from app.booking_accounts a
+      where a.provider_connection_id = new.id and a.retired_at is not null) then
     perform private.raise_calcom_task('booking_connection_unhealthy',
       'booking_connection_unhealthy:' || new.id::text, new.company_id, null, null);
   elsif new.status in ('connected', 'disconnected') then
@@ -441,7 +445,7 @@ end
 $function$;
 
 comment on function private.booking_connection_health_follow_up() is
-  'Trigger. Raises a booking_connection_unhealthy task when a booking connection turns revoked or degraded and closes it when the connection recovers or is disconnected. No grant.';
+  'Trigger. Raises a booking_connection_unhealthy task when a live booking connection turns revoked or degraded and closes it when the connection recovers or is disconnected. No grant.';
 
 drop trigger calcom_bookings_follow_up on app.meeting_bookings;
 create trigger meeting_bookings_follow_up after insert or update on app.meeting_bookings
@@ -649,6 +653,7 @@ as $function$
     when 'candidate_not_booked' then c.current_pipeline_state<>'introduced'
       or private.candidacy_has_kept_booking(c.id) or not private.role_has_connected_booking_provider(t.role_id)
     when 'booking_connection_unhealthy' then not exists(select 1 from app.provider_connections pc
+      join app.booking_accounts a on a.provider_connection_id=pc.id and a.retired_at is null
       where pc.id::text=pg_catalog.split_part(t.dedupe_key,':',2) and pc.status in ('revoked','degraded'))
     else false end
   from app.operator_tasks t left join app.submissions s on s.id=t.submission_id
@@ -1457,6 +1462,10 @@ begin
       and access_token_envelope is null
       and not exists (select 1 from app.provider_connections
         where id = p_connection_id and status = 'connected');
+    -- A retired connection no longer needs a new link, so its unhealthy task closes.
+    if found then
+      perform private.complete_calcom_task('booking_connection_unhealthy:' || p_connection_id::text);
+    end if;
     update app.booking_connect_invitations set status = 'failed'
     where provider_connection_id = p_connection_id and status = 'connecting';
     return 'settled';

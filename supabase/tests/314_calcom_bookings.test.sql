@@ -173,6 +173,22 @@ select is(private.process_calcom_webhook((select id from matched_inbox), pg_temp
 set local role provena_migrator;
 select is((select event_type_ref from app.meeting_bookings where booking_uid = 'ada9'), '7',
   'a booking from a webhook keeps its cal.com event type');
+set local role provena_worker;
+select is(private.accept_calcom_webhook((select public_id from fixture_connection),
+  'BOOKING_RESCHEDULED', pg_temp.booking('ada9', array['ada@example.test']), pg_catalog.repeat('f', 64),
+  pg_catalog.repeat('1', 64), now(), now(), pg_temp.b(66))->>'outcome', 'accepted', 'a second delivery for the booking is accepted');
+select is((select pg_catalog.count(*)::integer from private.claim_webhook_deliveries('calcom', 'pgtap', 10, 60,
+  pg_temp.b(74), now())), 1, 'the cal.com processor claims the second delivery');
+set local role provena_migrator;
+create temporary table updated_inbox as select id from app.webhook_inbox
+  where provider = 'calcom' and payload_sha256 = pg_catalog.repeat('f', 64);
+grant select on updated_inbox to provena_worker;
+set local role provena_worker;
+select is((select pg_catalog.array_agg(k order by k) from pg_catalog.jsonb_object_keys(
+    private.process_calcom_webhook((select id from updated_inbox), pg_temp.b(74), now())) k),
+  array['bookingId', 'candidacyId', 'inboxOutcome', 'matchState', 'outcome'],
+  'an updated booking from a webhook keeps exactly the old keys, with no transitioned key');
+set local role provena_migrator;
 
 -- A disconnected connection receives nothing.
 update app.provider_connections set status = 'disconnected' where id = pg_temp.b(41);
