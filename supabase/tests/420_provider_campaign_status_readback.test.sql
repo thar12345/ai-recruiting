@@ -383,14 +383,16 @@ select is(private.load_campaign_sending_state_v3(pg_temp.s411(2),pg_temp.s411(9)
   '{"outcome":"role_not_found"}'::jsonb, 'an actor mismatch reads nothing');
 reset role;
 
--- A confirmed readback counts for an hour from its newest mapped read.
+-- A confirmed readback counts for an hour from its newest mapped read. The age is
+-- set from the transaction timestamp v3 measures against, so it holds however
+-- long this file's transaction has run.
 create function pg_temp.readback_at(age interval) returns text language plpgsql as $case$
 declare result_value text;
 begin
  begin
   set local role provena_migrator;
   update app.provider_campaigns
-  set last_status_read_at = pg_catalog.statement_timestamp() - age
+  set last_status_read_at = pg_catalog.transaction_timestamp() - age
   where id = pg_temp.s411(13);
   reset role;
   set local role provena_web;
