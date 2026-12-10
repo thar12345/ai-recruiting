@@ -708,7 +708,9 @@ begin
     return pg_catalog.jsonb_build_object('outcome', 'unavailable');
   end if;
   -- Serialises setups for one Company and hiring manager across providers, so
-  -- two providers racing never both pass the check below.
+  -- two providers racing never both pass the check below. No two-session CI
+  -- lane covers it yet: only cal.com can reach this door until the Calendly
+  -- adapter ships, and PRO-828 adds the lane with its workflow steps.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
     'booking-connection:' || invite.company_id::text || ':' || invite.email, 0));
   if private.booking_pair_is_held_by_other_provider(invite.company_id, invite.email, p_provider) then
