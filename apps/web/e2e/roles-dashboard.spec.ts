@@ -1524,12 +1524,13 @@ test.describe("live Roles register", () => {
         name: role.overview.properties.valueLabel.replace("{label}", label),
       })
       .fill(schedulingUrl);
-    await row
-      .getByRole("button", {
+    await submitServerAction(
+      page,
+      row.getByRole("button", {
         name: role.overview.properties.saveProperty,
         exact: true,
-      })
-      .click();
+      }),
+    );
     const link = row.getByRole("link", {
       name: role.overview.properties.openLink.replace("{label}", label),
     });
