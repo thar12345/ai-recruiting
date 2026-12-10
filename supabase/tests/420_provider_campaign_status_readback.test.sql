@@ -1,7 +1,7 @@
 -- Only a mapped Instantly status readback records the desired generation it saw,
 -- and the v3 sending-state read reports whether that readback is current.
 begin;
-select plan(46);
+select plan(47);
 select set_config('TimeZone',case when extract(hour from clock_timestamp() at time zone 'UTC') between 6 and 17 then 'UTC' else 'Etc/GMT-12' end,true);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
@@ -313,10 +313,11 @@ reset role;
 -- A recovery readback that commits while v3 runs must not pair its fresh
 -- generation with the older observation v2 projected. The stand-in v2 returns
 -- the real projection, then records an Active readback at the current
--- generation, as a concurrent recovery commit would. It runs before any other
--- v3 call so no cached plan still names the real v2.
+-- generation, as a concurrent recovery commit would. Renaming the real v2
+-- invalidates any plan v3 cached earlier in this session, and the case reports
+-- the generation the stand-in wrote, so it cannot pass with the real v2.
 create function pg_temp.race_case() returns jsonb language plpgsql as $case$
-declare result_value jsonb;
+declare result_value jsonb; standin_generation bigint;
 begin
  begin
   set local role provena_migrator;
@@ -340,6 +341,9 @@ begin
   result_value := private.load_campaign_sending_state_v3(
     pg_temp.s411(2),pg_temp.s411(1),pg_temp.s411(4)) #> '{providerCampaigns,0}';
   reset role;
+  select status_readback_generation into standin_generation
+  from app.provider_campaigns where id = pg_temp.s411(13);
+  result_value := result_value || pg_catalog.jsonb_build_object('standinGeneration', standin_generation);
   raise exception using errcode='PT411',message='rollback synthetic race';
  exception when sqlstate 'PT411' then null;
  end;
@@ -347,6 +351,8 @@ begin
 end
 $case$;
 create temporary table race_result as select pg_temp.race_case() as provider;
+select is((select provider->>'standinGeneration' from race_result),'2',
+  'the stand-in v2 ran inside v3 and recorded a readback at the current generation');
 select is((select provider->>'observedState' from race_result),'stopped',
   'the race case pairs v3 with the observation projected before the concurrent readback');
 select is((select provider#>>'{currentEvidence,statusReadback}' from race_result),'false',
