@@ -66,7 +66,7 @@ export async function settleSyntheticCalcom(
 ) {
   const connectionId = await withClient(false, async (client) => {
     const result = await client.query<{ id: string }>(
-      `select a.provider_connection_id as id from app.calcom_accounts a
+      `select a.provider_connection_id as id from app.booking_accounts a
        where a.hiring_manager_email=$1 and a.work_status='pending'`,
       [email],
     );
@@ -117,7 +117,7 @@ export async function readSyntheticCalcom(email: string) {
     }>(
       `select c.status::text as status, a.work_status as work,
          coalesce(a.access_token_envelope, '') !~ '^cal_' as envelope_only
-       from app.calcom_accounts a join app.provider_connections c on c.id=a.provider_connection_id
+       from app.booking_accounts a join app.provider_connections c on c.id=a.provider_connection_id
        where a.hiring_manager_email=$1`,
       [email],
     );
@@ -155,9 +155,9 @@ export async function createAmbiguousBookingFixture(memberId: string) {
       ],
     );
     await client.query(
-      `insert into app.calcom_accounts(provider_connection_id,company_id,hiring_manager_email,auth_kind,
-         access_token_envelope,webhook_id,webhook_secret_envelope)
-       values($1,$2,$3,'api_key',$4,'4242',$5)`,
+      `insert into app.booking_accounts(provider_connection_id,provider,company_id,hiring_manager_email,auth_kind,
+         access_token_envelope,subscription_id,webhook_secret_envelope)
+       values($1,'calcom',$2,$3,'api_key',$4,'4242',$5)`,
       [
         connectionId,
         fixture.companyId,

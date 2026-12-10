@@ -1086,9 +1086,10 @@ export const calcomConnectionSetupRequestedEventName =
   "provena/calcom.connection.setup.requested.v1" as const;
 
 /**
- * Written by the cal.com connect doors (`private.request_calcom_connection_setup`
- * and `private.request_calcom_teardown`) whenever a hiring manager's
- * connection has setup or teardown work to do. `recordId` is the
+ * Written by the booking connect doors (`private.request_booking_connection_setup`
+ * and `private.request_booking_teardown`) whenever a hiring manager's booking
+ * connection, of any provider, has setup or teardown work to do. The event keeps
+ * its cal.com name until the cal.com wrappers are dropped. `recordId` is the
  * `app.provider_connections.id`; the worker claims the work and reads the
  * encrypted credential inside the step that calls cal.com, so the event
  * carries only the owning Company.
@@ -1127,8 +1128,8 @@ export const calcomBookingAlertRequestedEventName =
   "provena/calcom.booking.alert.requested.v1" as const;
 
 /**
- * Written by `private.request_calcom_booking_alert` when a kept booking is
- * booked or cancelled. `recordId` is the `app.calcom_booking_alerts.id`; the
+ * Written by `private.request_meeting_booking_alert` when a kept booking is
+ * booked or cancelled. `recordId` is the `app.meeting_booking_alerts.id`; the
  * candidate's name and the meeting time are read inside the worker's claim.
  */
 export const calcomBookingAlertRequestedEnvelopeSchema =

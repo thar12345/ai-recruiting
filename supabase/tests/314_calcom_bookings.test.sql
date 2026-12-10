@@ -34,9 +34,9 @@ select ok(not exists(
   where pg_catalog.has_function_privilege(caller.name, door.signature, 'EXECUTE'))
   and pg_catalog.has_function_privilege('provena_worker', 'private.apply_calcom_booking(uuid,jsonb,uuid)', 'EXECUTE'),
   'only the worker can receive and apply cal.com bookings');
-select ok((select relrowsecurity from pg_catalog.pg_class where oid = 'app.calcom_bookings'::regclass)
-  and not pg_catalog.has_table_privilege('provena_worker', 'app.calcom_bookings', 'select')
-  and not pg_catalog.has_table_privilege('provena_web', 'app.calcom_bookings', 'select'),
+select ok((select relrowsecurity from pg_catalog.pg_class where oid = 'app.meeting_bookings'::regclass)
+  and not pg_catalog.has_table_privilege('provena_worker', 'app.meeting_bookings', 'select')
+  and not pg_catalog.has_table_privilege('provena_web', 'app.meeting_bookings', 'select'),
   'cal.com bookings are reachable only through doors');
 
 grant provena_worker to postgres with inherit false, set true;
@@ -55,9 +55,9 @@ insert into app.provider_connections(id, provider, scope_type, scope_key, compan
   config_json, capabilities_json, connected_at, created_by_member_id) values
   (pg_temp.b(41), 'calcom', 'company', pg_temp.b(21)::text || ':hm@example.test', pg_temp.b(21), 'cal.com',
     'connected', '{}', '{}', now(), pg_temp.b(11));
-insert into app.calcom_accounts(provider_connection_id, company_id, hiring_manager_email, auth_kind,
-  access_token_envelope, webhook_id, webhook_secret_envelope) values
-  (pg_temp.b(41), pg_temp.b(21), 'hm@example.test', 'api_key', pg_temp.envelope('access'), '9',
+insert into app.booking_accounts(provider_connection_id, provider, company_id, hiring_manager_email, auth_kind,
+  access_token_envelope, subscription_id, webhook_secret_envelope) values
+  (pg_temp.b(41), 'calcom', pg_temp.b(21), 'hm@example.test', 'api_key', pg_temp.envelope('access'), '9',
     pg_temp.envelope('secret'));
 
 -- People: Ada introduced at this Company; Bo introduced elsewhere; Cy introduced
@@ -100,12 +100,12 @@ select is(private.apply_calcom_booking(pg_temp.b(41), pg_temp.booking('bad uid',
   pg_temp.b(61))->>'outcome', 'invalid', 'a malformed booking is refused');
 
 set local role provena_migrator;
-select is((select pg_catalog.count(*)::integer from app.calcom_bookings), 2,
+select is((select pg_catalog.count(*)::integer from app.meeting_bookings), 2,
   'only the two Provena bookings were stored');
-select ok(not exists(select 1 from app.calcom_bookings where attendee_email in
+select ok(not exists(select 1 from app.meeting_bookings where attendee_email in
   ('friend@example.test', 'bo@example.test', 'di@example.test', 'host@example.test')),
   'no stranger''s address was stored');
-select is((select candidacy_id from app.calcom_bookings where booking_uid = 'ada1'),
+select is((select candidacy_id from app.meeting_bookings where booking_uid = 'ada1'),
   (select candidacy_id from fixture_candidacies where person_id = pg_temp.b(51)),
   'the match names Ada''s candidacy');
 
@@ -125,7 +125,7 @@ select is(private.apply_calcom_booking(pg_temp.b(41),
 set local role provena_migrator;
 select is((select pg_catalog.jsonb_build_object('uid', booking_uid, 'previous', previous_uid, 'status', status,
     'start', start_at = '2026-12-02T15:00:00Z', 'cancelled', cancelled_at is not null)
-  from app.calcom_bookings where candidacy_id is not null),
+  from app.meeting_bookings where candidacy_id is not null),
   '{"uid":"ada2","previous":"ada1","status":"cancelled","start":true,"cancelled":true}'::jsonb,
   'the booking follows its reschedule and cancellation');
 
@@ -155,6 +155,40 @@ select is(private.process_calcom_webhook((select id from fixture_inbox), pg_temp
 set local role provena_migrator;
 select is((select payload_json from app.webhook_inbox where provider = 'calcom'), '{"redacted":true}'::jsonb,
   'the dropped delivery is redacted at once');
+
+-- A matched delivery keeps the event type the cal.com projection names eventTypeId.
+set local role provena_worker;
+select is(private.accept_calcom_webhook((select public_id from fixture_connection),
+  'BOOKING_CREATED', pg_temp.booking('ada9', array['ada@example.test']), pg_catalog.repeat('d', 64),
+  pg_catalog.repeat('e', 64), now(), now(), pg_temp.b(65))->>'outcome', 'accepted', 'a matched delivery is accepted');
+select is((select pg_catalog.count(*)::integer from private.claim_webhook_deliveries('calcom', 'pgtap', 10, 60,
+  pg_temp.b(73), now())), 1, 'the cal.com processor claims the matched delivery');
+set local role provena_migrator;
+create temporary table matched_inbox as select id from app.webhook_inbox
+  where provider = 'calcom' and payload_json->>'uid' = 'ada9';
+grant select on matched_inbox to provena_worker;
+set local role provena_worker;
+select is(private.process_calcom_webhook((select id from matched_inbox), pg_temp.b(73), now())
+  ->>'inboxOutcome', 'applied', 'the matched delivery applies');
+set local role provena_migrator;
+select is((select event_type_ref from app.meeting_bookings where booking_uid = 'ada9'), '7',
+  'a booking from a webhook keeps its cal.com event type');
+set local role provena_worker;
+select is(private.accept_calcom_webhook((select public_id from fixture_connection),
+  'BOOKING_RESCHEDULED', pg_temp.booking('ada9', array['ada@example.test']), pg_catalog.repeat('f', 64),
+  pg_catalog.repeat('1', 64), now(), now(), pg_temp.b(66))->>'outcome', 'accepted', 'a second delivery for the booking is accepted');
+select is((select pg_catalog.count(*)::integer from private.claim_webhook_deliveries('calcom', 'pgtap', 10, 60,
+  pg_temp.b(74), now())), 1, 'the cal.com processor claims the second delivery');
+set local role provena_migrator;
+create temporary table updated_inbox as select id from app.webhook_inbox
+  where provider = 'calcom' and payload_sha256 = pg_catalog.repeat('f', 64);
+grant select on updated_inbox to provena_worker;
+set local role provena_worker;
+select is((select pg_catalog.array_agg(k order by k) from pg_catalog.jsonb_object_keys(
+    private.process_calcom_webhook((select id from updated_inbox), pg_temp.b(74), now())) k),
+  array['bookingId', 'candidacyId', 'inboxOutcome', 'matchState', 'outcome'],
+  'an updated booking from a webhook keeps exactly the old keys, with no transitioned key');
+set local role provena_migrator;
 
 -- A disconnected connection receives nothing.
 update app.provider_connections set status = 'disconnected' where id = pg_temp.b(41);
