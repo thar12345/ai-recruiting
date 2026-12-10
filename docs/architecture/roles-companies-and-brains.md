@@ -182,8 +182,9 @@ None has a UI. They are migration-recreated in backups.
   calendar and is refused. `normalizeRoleSchedulingUrl` in
   `packages/domain/src/role-intake.ts` applies the rule and drops Google's
   `/u/<n>/` account segment; the intake and edit doors apply the same rule
-  through `private.is_role_scheduling_url`. Only a cal.com link is turned into a
-  personal booking link; see [booking-sync.md](booking-sync.md).
+  through `private.is_role_scheduling_url`. Only a cal.com or calendly.com link
+  is turned into a personal booking link; a Google Calendar link stays as it is.
+  See [booking-sync.md](booking-sync.md).
 - Lifecycle: `draft` to `active` only through two doors, both web only.
   `private.activate_role_for_sourcing` is the Sourcing tab's. It refuses
   `company_inactive`, `role_inactive`, `time_zone_missing`,
