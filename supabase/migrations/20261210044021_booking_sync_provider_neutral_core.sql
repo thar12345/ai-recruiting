@@ -161,6 +161,9 @@ alter table app.booking_accounts rename constraint booking_accounts_calcom_email
 alter table app.booking_accounts drop constraint booking_accounts_webhook_check;
 alter table app.booking_accounts drop constraint booking_accounts_company_email_key;
 
+-- supabase/tests/422_booking_sync_core_legacy_rows.test.sql replays copies of
+-- this statement and the task-kind statements below over legacy-shaped rows;
+-- an edit to either must be mirrored there.
 -- A disconnected connection keeps its row for its bookings but no longer holds
 -- the hiring manager, so they can connect another provider. Neither does a
 -- setup that failed for good on a connection that is not working and holds no
@@ -1389,6 +1392,9 @@ begin
       subscription_resource_id = p_result->>'subscriptionResourceId',
       subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
       sync_token = p_result->>'syncToken',
+      -- A catch-up still running holds the replaced credential, so it loses its
+      -- claim rather than writing that credential over this one.
+      reconcile_claim_token = null, reconcile_claimed_at = null,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     update app.provider_connections set status = 'connected', connected_at = now_value,
@@ -1414,6 +1420,7 @@ begin
       subscription_creator = p_result->>'subscriptionCreator',
       subscription_resource_id = p_result->>'subscriptionResourceId',
       subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
+      reconcile_claim_token = null, reconcile_claimed_at = null,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     return 'settled';
@@ -2331,10 +2338,12 @@ $function$;
 
 -- The deployed worker still saves refreshed cal.com tokens through the
 -- reconcile result; the neutral door takes tokens only under the lease, so the
--- wrapper keeps that write. The provider has already spent the earlier refresh
--- token, so the rotated one is saved while the row still holds a token, for a
--- pending reconnect or a pending teardown to use; once the teardown has cleared
--- the secrets, its settlement has also dropped this claim.
+-- wrapper keeps that write while the catch-up still holds its claim. The
+-- provider has already spent the earlier refresh token, so the rotated one is
+-- saved for a reconnect or teardown that is still pending. A setup that settles
+-- connected, or a teardown that finishes, drops the claim, so a catch-up never
+-- writes the credential it refreshed over a newer one or after the secrets are
+-- cleared.
 create or replace function private.finish_calcom_reconcile(p_connection_id uuid, p_claim_token uuid, p_result jsonb)
 returns text
 language plpgsql
@@ -2351,8 +2360,7 @@ begin
   if error_code is not null and error_code !~ '^[a-z][a-z0-9_]{0,63}$' then
     raise exception 'calcom reconcile error code is invalid';
   end if;
-  if p_result->>'outcome' = 'reconciled' and p_result ? 'accessTokenEnvelope'
-    and account.access_token_envelope is not null then
+  if p_result->>'outcome' = 'reconciled' and p_result ? 'accessTokenEnvelope' then
     if not private.calcom_envelope_is_valid(p_result->>'accessTokenEnvelope') then
       raise exception 'calcom reconcile token is malformed';
     end if;
