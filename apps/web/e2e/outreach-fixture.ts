@@ -13,6 +13,10 @@ import {
 } from "@provena/application";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import {
+  localWebDatabaseUrl,
+  localWorkerDatabaseUrl,
+} from "../../../scripts/local/environment.js";
 
 /**
  * Synthetic sending infrastructure for the browser tests. The Outreach tab's
@@ -237,7 +241,7 @@ export async function readCampaignSendingProgress(
     try {
       await owner.query("set local role provena_migrator");
       const result = await owner.query<{ value: unknown }>(
-        "select private.load_campaign_sending_state_v2($1::uuid,$2::uuid,$3::uuid) as value",
+        "select private.load_campaign_sending_state_v3($1::uuid,$2::uuid,$3::uuid) as value",
         [query.actorMemberId, query.actorAuthUserId, query.roleId],
       );
       const state = parseCampaignSendingState(result.rows[0]?.value, query);
@@ -715,6 +719,115 @@ export async function setSyntheticProviderPauseEvidence(
       }
     },
   );
+}
+
+/**
+ * Archive a live synthetic Role through the web's own archive command, which
+ * makes no provider call and leaves its provider campaigns as they were.
+ * `private.archive_role` refuses outreach that can still send, and the live
+ * fixture's one member is still enrolled, so that member is first written as
+ * `completed`, the state a finished sequence leaves. Its producer is the
+ * worker's confirmation of the final send, which needs a send observation and
+ * attribution this fixture cannot stage, so that one row is written as the
+ * migrator. `supabase/tests/105_final_send_completion.test.sql` produces the
+ * same `completed` membership through `private.record_send_confirmed`.
+ */
+export async function archiveSyntheticOutreachRole(
+  roleId: string,
+  actor: Readonly<{ authUserId: string; memberId: string }>,
+): Promise<void> {
+  await withOwnerClient("provena_e2e_archive_finished", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `update app.campaign_memberships set status='completed'
+          where role_id=$1::uuid and status='enrolled'`,
+        [roleId],
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback");
+      throw error;
+    }
+  });
+  const web = new Client({
+    application_name: "provena_e2e_archive_role",
+    connectionString: localWebDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await web.connect();
+    const archived = await web.query<{ outcome: string }>(
+      `select outcome from private.archive_role(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
+      [actor.memberId, actor.authUserId, roleId, randomUUID()],
+    );
+    if (archived.rows[0]?.outcome !== "archived")
+      throw new Error("Synthetic Role archive was refused");
+  } finally {
+    await web.end().catch(() => undefined);
+  }
+}
+
+/**
+ * Record one Instantly campaign status read for each of the Role's provider
+ * campaigns through the worker's recovery function, as reconcile-sending does
+ * after it reads Instantly. `unavailable` is a read that failed. `readAt` stands
+ * in for the worker's clock, so a read that happened earlier can be recorded.
+ * Nothing contacts Instantly.
+ */
+export async function recordSyntheticInstantlyStatusRead(
+  roleId: string,
+  status: "active" | "completed" | "paused" | "unavailable",
+  readAt: Date,
+): Promise<void> {
+  const failed = status === "unavailable";
+  const campaigns = await withOwnerClient(
+    "provena_e2e_instantly_status_targets",
+    async (owner) =>
+      (
+        await owner.query<{ external_id: string; id: string }>(
+          `select provider.id::text, mapping.external_id
+             from app.provider_campaigns provider
+             join app.provider_object_mappings mapping
+               on mapping.id = provider.provider_mapping_id
+            where provider.role_id = $1::uuid
+            order by provider.id`,
+          [roleId],
+        )
+      ).rows,
+  );
+  if (campaigns.length === 0)
+    throw new Error("Synthetic provider campaign missing for status read");
+  const worker = new Client({
+    application_name: "provena_e2e_instantly_status_read",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await worker.connect();
+    for (const campaign of campaigns) {
+      const recorded = await worker.query<{ outcome: string }>(
+        failed
+          ? `select outcome from private.record_provider_campaign_recovery(
+               $1::uuid, 'unavailable', $2::text, null, null, null, null,
+               null, null, null, $3::timestamptz, $4::uuid)`
+          : `select outcome from private.record_provider_campaign_recovery(
+               $1::uuid, 'observed', $2::text, $5::text, 10, 30, current_date,
+               'UTC', '00:00', '23:59', $3::timestamptz, $4::uuid)`,
+        failed
+          ? [campaign.id, campaign.external_id, readAt, randomUUID()]
+          : [campaign.id, campaign.external_id, readAt, randomUUID(), status],
+      );
+      if (recorded.rows[0]?.outcome !== (failed ? "deferred" : "observed"))
+        throw new Error("Synthetic Instantly status read was not recorded");
+    }
+  } finally {
+    await worker.end().catch(() => undefined);
+  }
 }
 
 export async function createOutreachFixture(

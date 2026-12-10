@@ -83,6 +83,13 @@ function recoveryDatabase(
 }
 
 describe("reconcile-sending-v1", () => {
+  it("runs one pass at a time, which provider status readback evidence relies on", () => {
+    expect(reconciler().opts).toMatchObject({
+      concurrency: 1,
+      id: "reconcile-sending-v1",
+    });
+  });
+
   it.each([
     "complete",
     "mismatched",

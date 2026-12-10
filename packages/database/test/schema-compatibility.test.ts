@@ -1395,7 +1395,10 @@ describe("schema compatibility", () => {
     // repository always selects, so the web minimum moves with the head and an older database fails
     // readiness instead of the Company page. A deployed web build selects the read's other columns by
     // name, and no worker calls it, so the ledger floor and the worker minimum stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261209223436");
+    // Provider status readback: the web reads the new v3 sending-state door, so the web minimum moves.
+    // The nullable columns and the recovery body keep the worker's signature and shape, and v2 stays
+    // for older web builds, so the worker minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261210010227");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1604,6 +1607,20 @@ describe("schema compatibility", () => {
       ).toBe("compatible");
     }
   });
+  it("refuses a web build against a database that lacks the v3 sending-state read, and leaves the worker alone", () => {
+    // The web reads Sending progress only through load_campaign_sending_state_v3, which the
+    // provider status readback revision adds. The worker never calls it.
+    const before = {
+      currentRevision: "20261209223436",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("compatible");
+  });
   it("keeps a worker at its minimum compatible with the persona lessons head", () => {
     expect(
       evaluateSchemaCompatibility(
@@ -1614,7 +1631,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261209223436");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210010227");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });

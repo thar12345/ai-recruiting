@@ -516,22 +516,45 @@ describe("persisted Members card", () => {
   it("serializes automatic and manual refresh requests under one card owner", async () => {
     vi.useFakeTimers();
     let complete: (() => void) | undefined;
-    mocks.router.refresh.mockReturnValueOnce(
+    const inFlight = () =>
       new Promise<void>((resolve) => {
         complete = resolve;
-      }),
-    );
+      });
+    mocks.router.refresh
+      .mockImplementationOnce(inFlight)
+      .mockImplementationOnce(inFlight);
     renderWithIntl(<MembersCard data={data()} gate="open" />);
     advance();
     const refresh = screen.getByRole("button", { name: "Refresh members" });
     expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
     fireEvent.click(refresh);
+    expect(screen.getByText("Updating…")).toBeInTheDocument();
     advance(60_000);
     expect(mocks.router.refresh).toHaveBeenCalledOnce();
     await act(async () => {
       complete?.();
     });
     expect(refresh).toHaveAttribute("aria-disabled", "false");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    await act(async () => {
+      complete?.();
+    });
+  });
+
+  it("leaves refresh on return to the tab to the Sending card while members are pending", () => {
+    vi.useFakeTimers();
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
   });
 
   it("polls at 20 seconds, pauses for any open dialog/sheet, then stops without pending members", () => {
@@ -586,6 +609,135 @@ describe("persisted Members card", () => {
     );
     advance();
     expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-checks settled provider evidence every 5 minutes and on return to the tab, announcing only a manual refresh", async () => {
+    vi.useFakeTimers();
+    const settle: (() => void)[] = [];
+    mocks.router.refresh.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          settle.push(resolve);
+        }),
+    );
+    const finish = async () => {
+      await act(async () => {
+        settle.shift()?.();
+      });
+    };
+    renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={3_600_000}
+      />,
+    );
+    advance(299_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    await finish();
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    await finish();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Updating…")).toBeInTheDocument();
+    await finish();
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+  });
+
+  it("re-checks a confirmed stop just after its readback lapses and clears its timers on unmount", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={90_000}
+      />,
+    );
+    advance(90_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    rendered.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("retries a lapse re-check that an open dialog blocked at the waiting poll's cadence", () => {
+    vi.useFakeTimers();
+    renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={90_000}
+      />,
+    );
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.append(overlay);
+    advance(91_000);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    overlay.remove();
+    advance(19_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("clears a blocked lapse re-check's retry on unmount", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={90_000}
+      />,
+    );
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.append(overlay);
+    advance(91_000);
+    rendered.unmount();
+    overlay.remove();
+    expect(vi.getTimerCount()).toBe(0);
+    advance(60_000);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("re-checks a lapse seconds away just after it, and one already due no sooner than the waiting poll", () => {
+    vi.useFakeTimers();
+    const soon = renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={5_000}
+      />,
+    );
+    advance(5_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    soon.unmount();
+    mocks.router.refresh.mockClear();
+    renderWithIntl(
+      <MembersCard
+        data={data({ pending: false, preLaunch: false, archived: true })}
+        gate="open"
+        sendingLapseMilliseconds={0}
+      />,
+    );
+    advance(19_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
   });
 
   it("pauses automatic refresh while the sequence has unsaved changes", () => {

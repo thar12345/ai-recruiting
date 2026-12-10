@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
@@ -8,6 +8,8 @@ vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
 
 import englishMessages from "../../../../messages/en.json";
 import type { OutreachInboxView } from "../sending-view-model";
+import { defaultLocale, timeZone } from "@/i18n/config";
+import { formats } from "@/i18n/formats";
 import { renderWithIntl } from "@/test/render-with-intl";
 import type { CampaignSendingStateView } from "../campaign-sending-state-view-model";
 import { CampaignSendingProgress } from "./campaign-sending-progress";
@@ -31,6 +33,7 @@ function view(): CampaignSendingStateView {
     observedGeneration: 2,
     observedState: known("paused" as const),
     lastReconciledAt: "2026-09-10T12:00:00.000Z",
+    lastStatusReadAt: "2026-09-10T12:00:00.000Z",
     mailboxHealthHalt: {
       haltedAt: "2026-09-10T11:00:00.000Z",
       reason: "bounce_rate" as const,
@@ -40,6 +43,7 @@ function view(): CampaignSendingStateView {
       generation: true,
       serializedVersion: true,
       authorizationWindow: false,
+      statusReadback: true,
     },
     authorization: {
       state: known("unverified" as const),
@@ -263,6 +267,7 @@ describe("CampaignSendingProgress", () => {
         generation: true,
         serializedVersion: true,
         authorizationWindow: false,
+        statusReadback: true,
       },
     };
     renderWithIntl(
@@ -312,6 +317,311 @@ describe("CampaignSendingProgress", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  function archivedView(
+    providers: readonly CampaignSendingStateView["providerCampaigns"][number][],
+  ): CampaignSendingStateView {
+    const initial = view();
+    return {
+      ...initial,
+      campaignStatus: known("archived" as const),
+      aggregateState: "pausing",
+      providerCampaigns: providers,
+      mailboxes: providers.map((value) => ({ kind: "provider", value })),
+    };
+  }
+
+  function completedAfterPause(
+    overrides: Partial<CampaignSendingStateView["providerCampaigns"][number]>,
+  ) {
+    const initial = view().providerCampaigns[0]!;
+    return {
+      ...initial,
+      mailboxHealthHalt: null,
+      launchState: known("live" as const),
+      desiredState: known("paused" as const),
+      observedGeneration: 1,
+      observedState: known("stopped" as const),
+      lastReconciledAt: "2026-09-10T12:00:00.000Z",
+      lastStatusReadAt: "2026-09-10T12:00:00.000Z",
+      currentEvidence: {
+        ...initial.currentEvidence,
+        generation: false,
+        statusReadback: true,
+      },
+      latestTransition: {
+        ...initial.latestTransition!,
+        kind: known("pause" as const),
+        state: known("pending" as const),
+        createdAt: "2026-09-10T11:55:00.000Z",
+        settledAt: null,
+      },
+      ...overrides,
+    };
+  }
+
+  it("names an archived mailbox's Instantly Paused or Completed readback instead of waiting", () => {
+    const initial = view().providerCampaigns[0]!;
+    const paused = {
+      ...initial,
+      id: id(11),
+      sendingInboxId: id(12),
+      mailboxEmail: "paused@example.com",
+      mailboxHealthHalt: null,
+      launchState: known("live" as const),
+      latestTransition: null,
+    };
+    const completed = completedAfterPause({
+      id: id(13),
+      sendingInboxId: id(14),
+      mailboxEmail: "completed@example.com",
+    });
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={archivedView([paused, completed])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    const mailboxes = screen.getByRole("list", {
+      name: sendingCopy.progress.mailboxesLabel,
+    });
+    expect(
+      screen.getByText("paused@example.com").closest("li"),
+    ).toHaveTextContent(sendingCopy.progress.launchStates.paused);
+    expect(
+      screen.getByText("completed@example.com").closest("li"),
+    ).toHaveTextContent(sendingCopy.progress.completed);
+    expect(mailboxes).not.toHaveTextContent(
+      sendingCopy.progress.waitingForConfirmation,
+    );
+  });
+
+  it.each([
+    [
+      "Instantly reads it Active",
+      completedAfterPause({
+        observedState: known("active" as const),
+        latestTransition: null,
+        currentEvidence: {
+          ...view().providerCampaigns[0]!.currentEvidence,
+          generation: true,
+        },
+        observedGeneration: 2,
+      }),
+    ],
+    [
+      "Instantly has not been read back since the newest pause",
+      completedAfterPause({
+        currentEvidence: {
+          ...view().providerCampaigns[0]!.currentEvidence,
+          generation: false,
+          statusReadback: false,
+        },
+      }),
+    ],
+  ])(
+    "keeps an archived mailbox waiting for confirmation when %s",
+    (_label, provider) => {
+      renderWithIntl(
+        <CampaignSendingProgress
+          view={archivedView([provider])}
+          runtimeAvailable={false}
+          readOnly
+        />,
+      );
+      expect(
+        screen.getByText(sendingCopy.progress.waitingForConfirmation),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(sendingCopy.progress.completed),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps an archived Paused mailbox waiting until Instantly is read back at its generation", () => {
+    const initial = view().providerCampaigns[0]!;
+    const paused = {
+      ...initial,
+      mailboxHealthHalt: null,
+      launchState: known("paused" as const),
+      desiredState: known("paused" as const),
+      observedState: known("paused" as const),
+      currentEvidence: {
+        ...initial.currentEvidence,
+        generation: true,
+        statusReadback: false,
+      },
+    };
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={archivedView([paused])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    const mailboxes = screen.getByRole("list", {
+      name: sendingCopy.progress.mailboxesLabel,
+    });
+    expect(
+      within(mailboxes).getByText(sendingCopy.progress.waitingForConfirmation),
+    ).toBeVisible();
+    expect(
+      within(mailboxes).queryByText(sendingCopy.progress.launchStates.paused),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows when Instantly last reported a status, not a later failed read, once an archived stop lapses", () => {
+    const initial = view().providerCampaigns[0]!;
+    const lapsed = {
+      ...initial,
+      mailboxHealthHalt: null,
+      launchState: known("paused" as const),
+      desiredState: known("paused" as const),
+      observedState: known("paused" as const),
+      lastStatusReadAt: "2026-09-08T09:00:00.000Z",
+      lastReconciledAt: "2026-09-10T12:00:00.000Z",
+      currentEvidence: {
+        ...initial.currentEvidence,
+        generation: true,
+        statusReadback: false,
+      },
+      latestTransition: null,
+    };
+    const shortDateTime = (value: string) =>
+      new Intl.DateTimeFormat(defaultLocale, {
+        ...formats.dateTime.shortDateTime,
+        timeZone,
+      }).format(new Date(value));
+    const { rerender } = renderWithIntl(
+      <CampaignSendingProgress
+        view={archivedView([lapsed])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    const mailbox = () =>
+      screen.getByText(lapsed.mailboxEmail).closest("li") as HTMLElement;
+    expect(
+      within(mailbox()).getByText(sendingCopy.progress.waitingForConfirmation),
+    ).toBeVisible();
+    expect(
+      within(mailbox()).getByText(
+        sendingCopy.progress.statusReadAt.replace(
+          "{date}",
+          shortDateTime(lapsed.lastStatusReadAt),
+        ),
+      ),
+    ).toBeVisible();
+    expect(mailbox()).not.toHaveTextContent(
+      shortDateTime(lapsed.lastReconciledAt),
+    );
+
+    rerender(
+      <CampaignSendingProgress
+        view={archivedView([{ ...lapsed, lastStatusReadAt: null }])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    expect(
+      within(mailbox()).getByText(sendingCopy.progress.statusNotRead),
+    ).toBeVisible();
+    expect(mailbox()).not.toHaveTextContent(
+      shortDateTime(lapsed.lastReconciledAt),
+    );
+
+    rerender(
+      <CampaignSendingProgress
+        view={{
+          ...view(),
+          providerCampaigns: [lapsed],
+          mailboxes: [{ kind: "provider", value: lapsed }],
+        }}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    expect(
+      within(mailbox()).getByText(
+        sendingCopy.progress.checkedAt.replace(
+          "{date}",
+          shortDateTime(lapsed.lastReconciledAt),
+        ),
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows an earlier failed step calmly once an archived mailbox's stop is confirmed", () => {
+    const failedPause = {
+      ...view().providerCampaigns[0]!.latestTransition!,
+      kind: known("pause" as const),
+      state: known("failed" as const),
+      failureCode: "provider_rejected",
+      createdAt: "2026-09-10T11:55:00.000Z",
+      settledAt: "2026-09-10T11:56:00.000Z",
+    };
+    const provider = completedAfterPause({ latestTransition: failedPause });
+    const { rerender } = renderWithIntl(
+      <CampaignSendingProgress
+        view={archivedView([provider])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    const mailboxes = screen.getByRole("list", {
+      name: sendingCopy.progress.mailboxesLabel,
+    });
+    expect(within(mailboxes).queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      within(mailboxes).getByText(
+        sendingCopy.progress.archivedFailure.replace(
+          "{code}",
+          "provider_rejected",
+        ),
+      ),
+    ).toBeVisible();
+    const badge = within(mailboxes).getByText(sendingCopy.progress.completed);
+    expect(badge).toHaveAttribute("data-variant", "outline");
+    expect(mailboxes).not.toHaveTextContent(
+      sendingCopy.progress.transitionStates.failed,
+    );
+
+    rerender(
+      <CampaignSendingProgress
+        view={archivedView([
+          completedAfterPause({
+            latestTransition: failedPause,
+            currentEvidence: {
+              ...view().providerCampaigns[0]!.currentEvidence,
+              generation: false,
+              statusReadback: false,
+            },
+          }),
+        ])}
+        runtimeAvailable={false}
+        readOnly
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("provider_rejected");
+  });
+
+  it("does not read Completed as a stop for a campaign that is not archived", () => {
+    const provider = completedAfterPause({});
+    renderWithIntl(
+      <CampaignSendingProgress
+        view={{
+          ...archivedView([provider]),
+          campaignStatus: known("launched" as const),
+          aggregateState: "pausing",
+        }}
+        runtimeAvailable={false}
+      />,
+    );
+    expect(
+      screen.getByText(sendingCopy.progress.waitingForConfirmation),
+    ).toBeVisible();
+  });
 
   it("shows mailbox health halt truth and a keyboard-reachable disabled reason", () => {
     renderWithIntl(
