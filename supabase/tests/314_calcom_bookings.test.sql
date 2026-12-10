@@ -156,6 +156,24 @@ set local role provena_migrator;
 select is((select payload_json from app.webhook_inbox where provider = 'calcom'), '{"redacted":true}'::jsonb,
   'the dropped delivery is redacted at once');
 
+-- A matched delivery keeps the event type the cal.com projection names eventTypeId.
+set local role provena_worker;
+select is(private.accept_calcom_webhook((select public_id from fixture_connection),
+  'BOOKING_CREATED', pg_temp.booking('ada9', array['ada@example.test']), pg_catalog.repeat('d', 64),
+  pg_catalog.repeat('e', 64), now(), now(), pg_temp.b(65))->>'outcome', 'accepted', 'a matched delivery is accepted');
+select is((select pg_catalog.count(*)::integer from private.claim_webhook_deliveries('calcom', 'pgtap', 10, 60,
+  pg_temp.b(73), now())), 1, 'the cal.com processor claims the matched delivery');
+set local role provena_migrator;
+create temporary table matched_inbox as select id from app.webhook_inbox
+  where provider = 'calcom' and payload_json->>'uid' = 'ada9';
+grant select on matched_inbox to provena_worker;
+set local role provena_worker;
+select is(private.process_calcom_webhook((select id from matched_inbox), pg_temp.b(73), now())
+  ->>'inboxOutcome', 'applied', 'the matched delivery applies');
+set local role provena_migrator;
+select is((select event_type_ref from app.meeting_bookings where booking_uid = 'ada9'), '7',
+  'a booking from a webhook keeps its cal.com event type');
+
 -- A disconnected connection receives nothing.
 update app.provider_connections set status = 'disconnected' where id = pg_temp.b(41);
 set local role provena_worker;

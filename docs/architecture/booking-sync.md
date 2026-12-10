@@ -31,9 +31,10 @@ generic outbox is in [background-jobs.md](background-jobs.md).
   doors.
 - A Company and hiring manager hold at most one live connection: the unique
   index `booking_accounts_live_key` covers rows with no `retired_at`. A
-  disconnect retires the row, and so does a failed first setup of a connection
-  that never connected. Reconnecting the same provider clears `retired_at`. A
-  retired row keeps its bookings.
+  disconnect retires the row, and so does a setup that fails for good while the
+  connection is not `connected` (a first attempt, or a reconnect after a
+  disconnect or revocation). Reconnecting the same provider clears
+  `retired_at`. A retired row keeps its bookings.
 - `private.request_booking_connection_setup` takes a transaction advisory lock
   on the Company and email, then refuses with `already_connected_other_provider`
   while another provider's connection is live. `private.begin_booking_oauth`
@@ -85,7 +86,8 @@ Web never calls cal.com. It encrypts what it receives and hands it to the worker
 - A one-time OAuth code is cleared on settlement whatever the outcome and is
   never retried once an exchange was attempted.
 - Three worker doors guard a token refresh. `private.take_booking_token_lease`
-  takes the lease of a live connection for 10 to 300 seconds and answers `busy`
+  takes the lease of a live connection, or of one being torn down, for 10 to 300
+  seconds and answers `busy`
   while another holder's lease runs. `private.store_booking_tokens` saves rotated
   tokens only under the lease and only while the stored refresh envelope still
   equals the one refreshed from (`refresh_changed` otherwise).
@@ -171,8 +173,10 @@ step decrypts, calls cal.com outside any transaction, and settles through
 `private.apply_meeting_booking` takes one booking in the common shape (`uid`,
 `previousUid`, `status`, `startAt`, `endAt`, `eventTypeRef`, `attendeeEmails`,
 `provenaRef`, `providerUpdatedAt`) or a tombstone (`uid` and `status` `cancelled`
-only, which cancels a stored uid and is otherwise dropped). It decides before
-any write:
+only, which cancels a stored uid and is otherwise dropped). The cal.com inbox
+projection names its event type `eventTypeId`, which
+`private.process_booking_webhook` passes on as `eventTypeRef`. The door decides
+before any write:
 
 - A booking already stored (by uid, or by the uid it reschedules) is updated: the
   row follows the new uid and records the previous one, takes the new time and
@@ -298,8 +302,8 @@ The neutral doors take or return the provider. Apart from
 rolling-compatibility wrapper over its neutral door: it keeps its
 signature and result keys and sees only cal.com rows. The alert doors and
 invitation creation carry nothing provider-specific and delegate unfiltered. The
-OAuth wrappers answer `unavailable` where the neutral door answers
-`already_connected_other_provider`. Web executes the Member and bearer doors;
+OAuth wrappers and `private.submit_calcom_api_key` answer `unavailable` where
+the neutral setup answers `already_connected_other_provider`. Web executes the Member and bearer doors;
 the worker executes the rest. The token lease doors under [Secrets](#secrets)
 have no wrapper.
 

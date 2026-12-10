@@ -1127,8 +1127,8 @@ export const calcomBookingAlertRequestedEventName =
   "provena/calcom.booking.alert.requested.v1" as const;
 
 /**
- * Written by `private.request_calcom_booking_alert` when a kept booking is
- * booked or cancelled. `recordId` is the `app.calcom_booking_alerts.id`; the
+ * Written by `private.request_meeting_booking_alert` when a kept booking is
+ * booked or cancelled. `recordId` is the `app.meeting_booking_alerts.id`; the
  * candidate's name and the meeting time are read inside the worker's claim.
  */
 export const calcomBookingAlertRequestedEnvelopeSchema =

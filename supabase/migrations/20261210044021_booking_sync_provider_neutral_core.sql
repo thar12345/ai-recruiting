@@ -162,11 +162,16 @@ alter table app.booking_accounts drop constraint booking_accounts_webhook_check;
 alter table app.booking_accounts drop constraint booking_accounts_company_email_key;
 
 -- A disconnected connection keeps its row for its bookings but no longer holds
--- the hiring manager, so they can connect another provider.
+-- the hiring manager, so they can connect another provider. Neither does a
+-- setup that failed for good on a connection that is not working: an idle row
+-- left pending, or revoked before it ever connected.
 update app.booking_accounts as account
 set retired_at = coalesce(connection.updated_at, pg_catalog.transaction_timestamp())
 from app.provider_connections as connection
-where connection.id = account.provider_connection_id and connection.status = 'disconnected';
+where connection.id = account.provider_connection_id
+  and (connection.status = 'disconnected'
+    or (account.work_operation is null
+      and (connection.status = 'pending' or (connection.status = 'revoked' and connection.connected_at is null))));
 
 alter table app.booking_accounts
   add constraint booking_accounts_provider_check check (provider in ('calcom', 'calendly', 'google_calendar')),
@@ -1228,7 +1233,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $function$
-declare invite_id uuid;
+declare invite_id uuid; result jsonb;
 begin
   if p_token_hash is null or p_token_hash !~ '^[a-f0-9]{64}$'
     or not private.calcom_envelope_is_valid(p_key_envelope) then
@@ -1236,12 +1241,18 @@ begin
   end if;
   select id into invite_id from app.booking_connect_invitations where token_hash = p_token_hash;
   if invite_id is null then return pg_catalog.jsonb_build_object('outcome', 'unavailable'); end if;
-  return private.request_booking_connection_setup(invite_id, 'calcom', 'api_key', p_key_envelope, null);
+  result := private.request_booking_connection_setup(invite_id, 'calcom', 'api_key', p_key_envelope, null);
+  -- Every deployed reader of this door knows only accepted, pending and
+  -- unavailable; a page can tell another provider is live from the link read.
+  if result->>'outcome' = 'already_connected_other_provider' then
+    return pg_catalog.jsonb_build_object('outcome', 'unavailable');
+  end if;
+  return result;
 end
 $function$;
 
 comment on function private.submit_calcom_api_key(text, text) is
-  'Public bearer door. Requests cal.com setup with an encrypted pasted API key. Outcomes: accepted, pending, unavailable, and already_connected_other_provider while another provider is live for the hiring manager. Web only.';
+  'Public bearer door. Requests cal.com setup with an encrypted pasted API key. Outcomes: accepted, pending, unavailable (also while another provider is live for the hiring manager). Web only.';
 
 -- Worker doors: connection work.
 create function private.claim_booking_connection_work(p_provider text, p_connection_id uuid, p_claim_token uuid)
@@ -1415,13 +1426,10 @@ begin
       where provider_connection_id = p_connection_id;
       return 'settled';
     end if;
-    -- A connection that never connected does not hold the hiring manager, so a
-    -- failed first attempt leaves them free to try another provider.
     update app.booking_accounts set
       work_operation = null, work_status = 'idle', claim_token = null, claimed_at = null,
       next_attempt_at = null, last_error_code = coalesce(error_code, 'setup_failed'),
       pending_credential_envelope = null, pending_verifier_envelope = null,
-      retired_at = case when access_token_envelope is null then coalesce(retired_at, now_value) else retired_at end,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     update app.provider_connections set
@@ -1433,6 +1441,13 @@ begin
       last_health_check_at = now_value, last_error_code = coalesce(error_code, 'setup_failed'),
       updated_at = now_value
     where id = p_connection_id;
+    -- Only a working connection keeps holding the hiring manager after a setup
+    -- that failed for good: a first attempt, or a reconnect after a disconnect
+    -- or revocation, leaves them free to try another provider.
+    update app.booking_accounts set retired_at = now_value
+    where provider_connection_id = p_connection_id and retired_at is null
+      and not exists (select 1 from app.provider_connections
+        where id = p_connection_id and status = 'connected');
     update app.booking_connect_invitations set status = 'failed'
     where provider_connection_id = p_connection_id and status = 'connecting';
     return 'settled';
@@ -1460,10 +1475,12 @@ begin
     return pg_catalog.jsonb_build_object('outcome', 'invalid_request');
   end if;
   select * into account from app.booking_accounts where provider_connection_id = p_connection_id for update;
-  if account.provider_connection_id is null or account.retired_at is not null
-    or account.access_token_envelope is null
-    or not exists (select 1 from app.provider_connections where id = p_connection_id
-      and status in ('connected', 'degraded')) then
+  -- A teardown may need a fresh access token to remove the subscription, so
+  -- a retired connection still being torn down can take the lease.
+  if account.provider_connection_id is null or account.access_token_envelope is null
+    or (account.work_operation is distinct from 'teardown' and (account.retired_at is not null
+      or not exists (select 1 from app.provider_connections where id = p_connection_id
+        and status in ('connected', 'degraded')))) then
     return pg_catalog.jsonb_build_object('outcome', 'unavailable');
   end if;
   if account.token_lease_token is not null and account.token_lease_token <> p_lease_token
@@ -1484,7 +1501,7 @@ end
 $function$;
 
 comment on function private.take_booking_token_lease(uuid, uuid, integer) is
-  'Worker door. Takes (or extends) the token refresh lease of a live connection for 10 to 300 seconds and returns its current token envelopes. Outcomes: taken, busy, unavailable, invalid_request. Worker only.';
+  'Worker door. Takes (or extends) the token refresh lease of a live connection, or of one being torn down, for 10 to 300 seconds and returns its current token envelopes. Outcomes: taken, busy, unavailable, invalid_request. Worker only.';
 
 create function private.store_booking_tokens(
   p_connection_id uuid, p_lease_token uuid, p_previous_refresh_envelope text,
@@ -1793,7 +1810,13 @@ begin
   if inbox.id is null or inbox.claim_token is distinct from p_claim_token or inbox.status <> 'processing' then
     return pg_catalog.jsonb_build_object('outcome', 'claim_lost');
   end if;
-  applied := private.apply_meeting_booking(inbox.provider_connection_id, inbox.payload_json, inbox.correlation_id);
+  -- The cal.com inbox projection names its event type eventTypeId.
+  applied := private.apply_meeting_booking(inbox.provider_connection_id,
+    case when inbox.provider = 'calcom' and inbox.payload_json ? 'eventTypeId'
+      then (inbox.payload_json - 'eventTypeId')
+        || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('eventTypeRef', inbox.payload_json->>'eventTypeId'))
+      else inbox.payload_json end,
+    inbox.correlation_id);
   inbox_outcome := case applied->>'outcome'
     when 'matched' then 'applied' when 'ambiguous' then 'applied' when 'updated' then 'applied'
     when 'stale' then 'informational' when 'dropped' then 'unmatched'

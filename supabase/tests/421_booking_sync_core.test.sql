@@ -2,7 +2,7 @@
 -- Company and hiring manager, a token refresh lease, one booking door for every
 -- provider, and cal.com wrappers that keep the deployed build's contract.
 begin;
-select plan(112);
+select plan(120);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42100000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -303,6 +303,8 @@ select is(private.begin_booking_oauth('calcom', pg_temp.hash('t4'), pg_temp.hash
   'already_connected_other_provider', 'a live Calendly connection refuses a cal.com sign-in');
 select is(private.begin_calcom_oauth(pg_temp.hash('t4'), pg_temp.hash('s7'), pg_temp.envelope('verifier'))->>'outcome',
   'unavailable', 'the cal.com wrapper maps that refusal to unavailable');
+select is(private.submit_calcom_api_key(pg_temp.hash('t4'), pg_temp.envelope('pastedkey'))->>'outcome',
+  'unavailable', 'a pasted cal.com key answers unavailable while Calendly is live');
 select is(private.load_booking_connect_invitation(pg_temp.hash('t4'))->>'liveProvider', 'calendly',
   'the neutral link read names the live provider');
 select ok((select w->>'outcome' = 'loaded' and not (w ? 'provider') and not (w ? 'liveProvider')
@@ -394,8 +396,15 @@ select is(private.take_booking_token_lease(pg_temp.id('calendly_a'), pg_temp.u(8
   'an expired lease passes to another holder');
 select is(private.take_booking_token_lease(pg_temp.id('calendly_a'), pg_temp.u(83), 5)->>'outcome', 'invalid_request',
   'a lease shorter than ten seconds is refused');
-select is(private.take_booking_token_lease(pg_temp.u(41), pg_temp.u(83), 60)->>'outcome', 'unavailable',
-  'a retired, disconnected connection has no lease');
+select is(private.take_booking_token_lease(pg_temp.u(41), pg_temp.u(83), 60)->>'outcome', 'taken',
+  'a disconnected connection still being torn down can take the lease');
+set local role provena_migrator;
+update app.booking_accounts set work_operation = null, work_status = 'idle', next_attempt_at = null,
+  token_lease_token = null, token_lease_expires_at = null
+where provider_connection_id = pg_temp.u(41);
+set local role provena_worker;
+select is(private.take_booking_token_lease(pg_temp.u(41), pg_temp.u(84), 60)->>'outcome', 'unavailable',
+  'a retired connection whose teardown is over has no lease');
 
 -- 7. One booking door for every provider. Company B: hmb on cal.com, hmc on
 -- Calendly. Ada, Bo, Di and Ed are introduced on the Calendly Role; Cy and Fay
@@ -654,6 +663,39 @@ select ok((private.raise_unbooked_candidate_tasks(now() + interval '10 days', 10
 set local role provena_migrator;
 select is((select t.status from app.operator_tasks t where t.dedupe_key = 'candidate_not_booked:' || pg_temp.id('ivy')::text),
   'open', 'a hiring manager connected through Calendly gets the hasn''t-booked task');
+
+-- 11. A reconnect after a disconnect that then fails for good leaves the hiring
+-- manager free again.
+set local role provena_migrator;
+insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
+  (pg_temp.u(301), 'Core E Co', 'core-e-co', 'UTC', pg_temp.u(11));
+insert into app.roles(id, company_id, title, status, time_zone, hiring_manager_email, created_by_member_id) values
+  (pg_temp.u(302), pg_temp.u(301), 'Engineer', 'active', 'UTC', 'hme@example.test', pg_temp.u(11));
+insert into app.provider_connections(id, provider, scope_type, scope_key, company_id, display_name, status,
+  config_json, capabilities_json, connected_at, created_by_member_id) values
+  (pg_temp.u(303), 'calcom', 'company', pg_temp.u(301)::text || ':hme@example.test', pg_temp.u(301), 'cal.com',
+    'connected', '{}', '{}', now(), pg_temp.u(11));
+insert into app.booking_accounts(provider_connection_id, provider, company_id, hiring_manager_email, auth_kind,
+  access_token_envelope, subscription_id, webhook_secret_envelope) values
+  (pg_temp.u(303), 'calcom', pg_temp.u(301), 'hme@example.test', 'api_key', pg_temp.envelope('eaccess'), '303',
+    pg_temp.envelope('esecret'));
+set local role provena_web;
+select is(private.disconnect_booking_connection(pg_temp.u(11), pg_temp.u(1), pg_temp.u(303), pg_temp.u(304))->>'outcome',
+  'accepted', 'a Member disconnects the working cal.com connection');
+select is(private.create_booking_connect_invitation(pg_temp.u(11), pg_temp.u(1), pg_temp.u(301), 'hme@example.test',
+  pg_temp.hash('t9'), pg_temp.u(305), pg_temp.u(306))->>'outcome', 'accepted', 'a fresh link is sent');
+select is(private.submit_calcom_api_key(pg_temp.hash('t9'), pg_temp.envelope('ekey'))->>'outcome', 'accepted',
+  'the hiring manager reconnects cal.com');
+set local role provena_worker;
+select is(private.claim_booking_connection_work('calcom', pg_temp.u(303), pg_temp.u(307))->>'operation', 'setup',
+  'the reconnect is claimed as a setup');
+select is(private.settle_booking_connection_work(pg_temp.u(303), pg_temp.u(307),
+  '{"outcome":"failed","errorCode":"invalid_credential","retryable":false}'::jsonb), 'settled',
+  'the reconnect fails for good');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('status', c.status::text, 'retired', a.retired_at is not null)
+  from app.provider_connections c join app.booking_accounts a on a.provider_connection_id = c.id where c.id = pg_temp.u(303)),
+  '{"status":"pending","retired":true}'::jsonb, 'a failed reconnect of a disconnected connection is retired');
 
 select * from finish();
 rollback;
