@@ -2,7 +2,7 @@
 -- Company and hiring manager, a token refresh lease, one booking door for every
 -- provider, and cal.com wrappers that keep the deployed build's contract.
 begin;
-select plan(146);
+select plan(153);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42100000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -825,6 +825,63 @@ select is((select pg_catalog.jsonb_build_object('access', access_token_envelope 
     'refresh', refresh_token_envelope, 'claim', reconcile_claim_token)
   from app.booking_accounts where provider_connection_id = pg_temp.u(332)),
   '{"access":true,"refresh":null,"claim":null}'::jsonb, 'no refreshed token is written back');
+
+-- A catch-up that finishes while a reconnect is pending still saves the token
+-- the provider has already rotated.
+set local role provena_migrator;
+insert into app.roles(id, company_id, title, status, time_zone, hiring_manager_email, created_by_member_id) values
+  (pg_temp.u(341), pg_temp.u(301), 'Editor', 'active', 'UTC', 'hmi@example.test', pg_temp.u(11));
+insert into app.provider_connections(id, provider, scope_type, scope_key, company_id, display_name, status,
+  config_json, capabilities_json, connected_at, created_by_member_id) values
+  (pg_temp.u(342), 'calcom', 'company', pg_temp.u(301)::text || ':hmi@example.test', pg_temp.u(301), 'cal.com',
+    'connected', '{}', '{}', now(), pg_temp.u(11));
+insert into app.booking_accounts(provider_connection_id, provider, company_id, hiring_manager_email, auth_kind,
+  access_token_envelope, subscription_id, webhook_secret_envelope, reconcile_claim_token, reconcile_claimed_at) values
+  (pg_temp.u(342), 'calcom', pg_temp.u(301), 'hmi@example.test', 'oauth', pg_temp.envelope('iaccess'), '342',
+    pg_temp.envelope('isecret'), pg_temp.u(343), now());
+set local role provena_web;
+select is(private.create_booking_connect_invitation(pg_temp.u(11), pg_temp.u(1), pg_temp.u(301), 'hmi@example.test',
+  pg_temp.hash('t12'), pg_temp.u(344), pg_temp.u(345))->>'outcome', 'accepted', 'a reconnect link is sent');
+select is(private.submit_calcom_api_key(pg_temp.hash('t12'), pg_temp.envelope('ikey'))->>'outcome', 'accepted',
+  'the hiring manager starts the reconnect');
+set local role provena_worker;
+select is(private.finish_calcom_reconcile(pg_temp.u(342), pg_temp.u(343), pg_catalog.jsonb_build_object(
+    'outcome', 'reconciled', 'cursor', '2026-11-30T00:00:00Z', 'accessTokenEnvelope', pg_temp.envelope('irefreshed'),
+    'refreshTokenEnvelope', pg_temp.envelope('irotated'), 'accessTokenExpiresAt', '2026-12-31T00:00:00Z')),
+  'settled', 'the catch-up finishes during the pending reconnect');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('access', access_token_envelope = pg_temp.envelope('irefreshed'),
+    'refresh', refresh_token_envelope = pg_temp.envelope('irotated'), 'operation', work_operation)
+  from app.booking_accounts where provider_connection_id = pg_temp.u(342)),
+  '{"access":true,"refresh":true,"operation":"setup"}'::jsonb, 'the rotated tokens are saved');
+
+-- 14. The neutral Member doors fail closed on their own.
+set local role provena_web;
+select is(array[
+    private.create_booking_connect_invitation(pg_temp.u(11), pg_temp.u(2), pg_temp.u(301), 'hmi@example.test',
+      pg_temp.hash('t13'), pg_temp.u(351), pg_temp.u(352))->>'outcome',
+    private.load_booking_connections(pg_temp.u(11), pg_temp.u(2), pg_temp.u(301))->>'outcome',
+    private.disconnect_booking_connection(pg_temp.u(11), pg_temp.u(2), pg_temp.u(342), pg_temp.u(352))->>'outcome',
+    private.load_role_meeting_bookings(pg_temp.u(11), pg_temp.u(2), pg_temp.u(331))->>'outcome',
+    private.load_ambiguous_meeting_bookings(pg_temp.u(11), pg_temp.u(2), pg_temp.u(301))->>'outcome',
+    private.resolve_meeting_booking(pg_temp.u(11), pg_temp.u(2), pg_temp.u(353), 'dismiss', null, pg_temp.u(352))->>'outcome'],
+  array_fill('actor_forbidden'::text, array[6]), 'every neutral Member door refuses a mismatched auth user');
+select is(array[
+    private.create_booking_connect_invitation(pg_temp.u(11), pg_temp.u(1), null, 'hmi@example.test',
+      pg_temp.hash('t13'), pg_temp.u(351), pg_temp.u(352))->>'outcome',
+    private.disconnect_booking_connection(pg_temp.u(11), pg_temp.u(1), null, pg_temp.u(352))->>'outcome',
+    private.resolve_meeting_booking(pg_temp.u(11), pg_temp.u(1), pg_temp.u(353), null, null, pg_temp.u(352))->>'outcome',
+    private.resolve_meeting_booking(pg_temp.u(11), pg_temp.u(1), pg_temp.u(353), 'link', null, pg_temp.u(352))->>'outcome'],
+  array_fill('invalid_request'::text, array[4]), 'the neutral Member doors refuse malformed input');
+select is(array[
+    private.load_booking_connections(pg_temp.u(11), pg_temp.u(1), pg_temp.u(399))->>'outcome',
+    private.load_role_meeting_bookings(pg_temp.u(11), pg_temp.u(1), pg_temp.u(399))->>'outcome',
+    private.load_ambiguous_meeting_bookings(pg_temp.u(11), pg_temp.u(1), pg_temp.u(399))->>'outcome',
+    private.disconnect_booking_connection(pg_temp.u(11), pg_temp.u(1), pg_temp.u(399), pg_temp.u(352))->>'outcome',
+    private.resolve_meeting_booking(pg_temp.u(11), pg_temp.u(1), pg_temp.u(399), 'dismiss', null, pg_temp.u(352))->>'outcome',
+    private.create_booking_connect_invitation(pg_temp.u(11), pg_temp.u(1), pg_temp.u(301), 'stranger@example.test',
+      pg_temp.hash('t13'), pg_temp.u(351), pg_temp.u(352))->>'outcome'],
+  array_fill('not_found'::text, array[6]), 'the neutral Member doors answer not_found for unknown or unnamed targets');
 
 select * from finish();
 rollback;

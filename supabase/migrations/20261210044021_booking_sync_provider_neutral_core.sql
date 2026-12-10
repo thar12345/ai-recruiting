@@ -2322,7 +2322,9 @@ $function$;
 
 -- The deployed worker still saves refreshed cal.com tokens through the
 -- reconcile result; the neutral door takes tokens only under the lease, so the
--- wrapper keeps that write.
+-- wrapper keeps that write. It still saves them while a reconnect is pending,
+-- because the provider has already spent the earlier refresh token, but never
+-- on a connection being torn down or retired.
 create or replace function private.finish_calcom_reconcile(p_connection_id uuid, p_claim_token uuid, p_result jsonb)
 returns text
 language plpgsql
@@ -2340,7 +2342,7 @@ begin
     raise exception 'calcom reconcile error code is invalid';
   end if;
   if p_result->>'outcome' = 'reconciled' and p_result ? 'accessTokenEnvelope'
-    and account.retired_at is null and account.work_operation is null then
+    and account.retired_at is null and account.work_operation is distinct from 'teardown' then
     if not private.calcom_envelope_is_valid(p_result->>'accessTokenEnvelope') then
       raise exception 'calcom reconcile token is malformed';
     end if;
