@@ -78,7 +78,8 @@ begin
     join pg_catalog.pg_namespace namespace_row
       on namespace_row.oid = procedure_row.pronamespace
     where namespace_row.nspname = 'private'
-      and procedure_row.prosrc like '%calendly[.]com%'
+      and (procedure_row.prosrc like '%calendly[.]com|cal[.]com%'
+        or procedure_row.prosrc like '%cal[.]com|calendly[.]com%')
       and procedure_row.proname <> 'is_role_scheduling_url'
   ) then
     raise exception 'A scheduling link check outside private.is_role_scheduling_url remains';
@@ -104,7 +105,7 @@ end
 $check$;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261209183333', '20261130133859', null);
+values ('20261210235213', '20261130133859', null);
 
 reset search_path;
 reset role;

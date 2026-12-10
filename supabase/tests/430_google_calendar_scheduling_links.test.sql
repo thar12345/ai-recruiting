@@ -6,7 +6,7 @@ create function pg_temp.tid(n integer) returns uuid language sql immutable as $f
 $fn$;
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261209183333'
+  where revision.revision = '20261210235213'
     and revision.minimum_runtime_revision = '20261130133859'
     and revision.release_sha is null),
   'the Google Calendar scheduling link revision keeps the previous floor');
@@ -73,7 +73,8 @@ select is((
   from pg_catalog.pg_proc procedure_row
   join pg_catalog.pg_namespace namespace_row on namespace_row.oid = procedure_row.pronamespace
   where namespace_row.nspname = 'private'
-    and procedure_row.prosrc like '%calendly[.]com%'
+    and (procedure_row.prosrc like '%calendly[.]com|cal[.]com%'
+      or procedure_row.prosrc like '%cal[.]com|calendly[.]com%')
     and procedure_row.proname <> 'is_role_scheduling_url'),
   0, 'no door keeps its own copy of the scheduling host pattern');
 
