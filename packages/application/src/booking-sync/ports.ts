@@ -1,0 +1,544 @@
+import type {
+  BookingLinkTool,
+  BookingProvider,
+  MeetingBookingChange,
+} from "@provena/contracts";
+
+import type { OutreachActor } from "../outreach-sending.ts";
+
+/** What a secret is for. Each purpose is bound into its envelope, so a
+ * ciphertext stored in one column cannot be decrypted as another. */
+export type BookingSecretPurpose =
+  | "api_key"
+  | "authorization_code"
+  | "pkce_verifier"
+  | "access_token"
+  | "refresh_token"
+  | "webhook_secret";
+
+/** App-side AES-256-GCM under one provider's key. The database only ever
+ * holds the envelope. */
+export interface BookingSecretCipher {
+  readonly provider: BookingProvider;
+  encrypt(purpose: BookingSecretPurpose, plaintext: string): string;
+  /** Null for a malformed, tampered or wrong-purpose envelope, or an unknown key. */
+  decrypt(purpose: BookingSecretPurpose, envelope: string): string | null;
+}
+
+export type BookingAuthKind = "api_key" | "oauth";
+
+export type BookingConnectionStatus =
+  "pending" | "connected" | "degraded" | "disconnected" | "revoked";
+
+export type BookingInvitationStatus =
+  "pending" | "connecting" | "connected" | "failed" | "expired";
+
+export type BookingRole = Readonly<{
+  roleId: string;
+  title: string;
+  linkTool: BookingLinkTool | null;
+}>;
+
+export type BookingHiringManager = Readonly<{
+  email: string;
+  roleTitles: readonly string[];
+  roles: readonly BookingRole[];
+  connection: Readonly<{
+    id: string;
+    provider: BookingProvider;
+    status: BookingConnectionStatus;
+    workOperation: "setup" | "teardown" | null;
+    lastErrorCode: string | null;
+    connectedAt: string | null;
+    emailMismatch: boolean;
+  }> | null;
+  invitation: Readonly<{
+    id: string;
+    status: BookingInvitationStatus;
+    expiresAt: string;
+  }> | null;
+}>;
+
+export type BookingConnectionList =
+  | Readonly<{
+      outcome: "loaded";
+      companyId: string;
+      hiringManagers: readonly BookingHiringManager[];
+    }>
+  | Readonly<{ outcome: "actor_forbidden" | "not_found" }>;
+
+export type BookingInvitationCommandResult =
+  | Readonly<{ outcome: "accepted"; invitationId: string; expiresAt: string }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "invalid_request"
+        | "not_found"
+        | "idempotency_conflict";
+    }>;
+
+export type BookingDisconnectResult =
+  | Readonly<{ outcome: "accepted"; outboxEventId: string | null }>
+  | Readonly<{
+      outcome:
+        | "already_disconnected"
+        | "actor_forbidden"
+        | "invalid_request"
+        | "not_found";
+    }>;
+
+export type PublicBookingInvitation =
+  | Readonly<{
+      outcome: "loaded";
+      invitationId: string;
+      companyName: string;
+      email: string;
+      expiresAt: string;
+      status:
+        "pending" | "connecting" | "connected" | "failed" | "disconnected";
+      errorCode: string | null;
+      /** The provider this link connected, once it has. */
+      provider: BookingProvider | null;
+      /** The provider live for this hiring manager at the Company, if any. */
+      liveProvider: BookingProvider | null;
+    }>
+  | Readonly<{ outcome: "unavailable" }>;
+
+export type PublicBookingCommandResult =
+  | Readonly<{
+      outcome: "accepted";
+      outboxEventId: string | null;
+      correlationId: string | null;
+    }>
+  | Readonly<{
+      outcome: "pending" | "unavailable" | "already_connected_other_provider";
+    }>;
+
+/** Web doors. Member doors take the actor pair; public doors take only the
+ * SHA-256 of the private link token or OAuth state. */
+export interface BookingConnectionPort {
+  createBookingInvitation(
+    actor: OutreachActor,
+    command: Readonly<{
+      companyId: string;
+      email: string;
+      tokenHash: string;
+      idempotencyKey: string;
+      correlationId: string;
+    }>,
+  ): Promise<BookingInvitationCommandResult>;
+  loadBookingConnections(
+    actor: OutreachActor,
+    companyId: string,
+  ): Promise<BookingConnectionList>;
+  disconnectBookingConnection(
+    actor: OutreachActor,
+    command: Readonly<{ connectionId: string; correlationId: string }>,
+  ): Promise<BookingDisconnectResult>;
+  loadBookingInvitation(tokenHash: string): Promise<PublicBookingInvitation>;
+  /** cal.com only: no other provider takes a pasted key. While another
+   * provider is live the door answers `unavailable`. */
+  submitCalcomApiKey(
+    tokenHash: string,
+    keyEnvelope: string,
+  ): Promise<Exclude<
+    PublicBookingCommandResult,
+    { outcome: "already_connected_other_provider" }
+  >>;
+  beginBookingOAuth(
+    provider: BookingProvider,
+    command: Readonly<{
+      tokenHash: string;
+      stateHash: string;
+      verifierEnvelope: string;
+    }>,
+  ): Promise<
+    Readonly<{
+      outcome: "accepted" | "unavailable" | "already_connected_other_provider";
+    }>
+  >;
+  completeBookingOAuth(
+    provider: BookingProvider,
+    command: Readonly<{ stateHash: string; codeEnvelope: string }>,
+  ): Promise<PublicBookingCommandResult>;
+  disconnectBookingByInvitation(
+    tokenHash: string,
+  ): Promise<
+    Exclude<
+      PublicBookingCommandResult,
+      { outcome: "already_connected_other_provider" }
+    >
+  >;
+}
+
+export type BookingConnectionWorkClaim = Readonly<{
+  connectionId: string;
+  publicId: string;
+  provider: BookingProvider;
+  operation: "setup" | "teardown";
+  authKind: BookingAuthKind;
+  attempt: number;
+  credentialEnvelope: string | null;
+  verifierEnvelope: string | null;
+  accessTokenEnvelope: string | null;
+  refreshTokenEnvelope: string | null;
+  accessTokenExpiresAt: string | null;
+  subscriptionId: string | null;
+  subscriptionCreator: string | null;
+  subscriptionResourceId: string | null;
+}>;
+
+export type BookingConnectionSettlement =
+  | Readonly<{
+      outcome: "connected";
+      accessTokenEnvelope: string;
+      refreshTokenEnvelope: string | null;
+      accessTokenExpiresAt: string | null;
+      providerUserId: string;
+      providerEmail: string | null;
+      subscriptionId: string;
+      webhookSecretEnvelope: string;
+      subscriptionCreator: string | null;
+      subscriptionResourceId: string | null;
+      subscriptionExpiresAt: string | null;
+      syncToken: string | null;
+    }>
+  | Readonly<{ outcome: "torn_down" }>
+  | Readonly<{
+      outcome: "failed";
+      errorCode: string;
+      retryable: boolean;
+      revoked: boolean;
+      credentialConsumed: boolean;
+    }>;
+
+export interface BookingConnectionWorkerPort {
+  /** Claims one due setup or teardown of this provider. */
+  claimBookingConnectionWork(
+    provider: BookingProvider,
+    connectionId: string | null,
+    claimToken: string,
+  ): Promise<BookingConnectionWorkClaim | null>;
+  settleBookingConnectionWork(
+    connectionId: string,
+    claimToken: string,
+    settlement: BookingConnectionSettlement,
+  ): Promise<"settled" | "claim_lost">;
+}
+
+export type BookingTokenLease =
+  | Readonly<{
+      outcome: "taken";
+      provider: BookingProvider;
+      authKind: BookingAuthKind;
+      accessTokenEnvelope: string;
+      refreshTokenEnvelope: string | null;
+      accessTokenExpiresAt: string | null;
+    }>
+  | Readonly<{ outcome: "busy" | "unavailable" }>;
+
+/**
+ * The per-connection token refresh lease. Every refresh takes it first, saves
+ * the rotated tokens compare-and-set on the refresh envelope it started from,
+ * and releases it, so two runs never spend one refresh token.
+ */
+export interface BookingTokenLeaseStore {
+  takeBookingTokenLease(
+    connectionId: string,
+    leaseToken: string,
+    leaseSeconds: number,
+  ): Promise<BookingTokenLease>;
+  storeBookingTokens(
+    connectionId: string,
+    leaseToken: string,
+    tokens: Readonly<{
+      previousRefreshTokenEnvelope: string | null;
+      accessTokenEnvelope: string;
+      refreshTokenEnvelope: string | null;
+      accessTokenExpiresAt: string | null;
+    }>,
+  ): Promise<"stored" | "lease_lost" | "refresh_changed" | "not_found">;
+  releaseBookingTokenLease(
+    connectionId: string,
+    leaseToken: string,
+  ): Promise<"released" | "not_held">;
+}
+
+/** A provider call either answers, refuses the credential, or fails. A
+ * refusal names the step when the provider can accept a credential on one
+ * endpoint and refuse it on another. */
+export type BookingProviderResult<T> =
+  | Readonly<{ outcome: "ok"; value: T }>
+  | Readonly<{ outcome: "unauthorized"; status: 401 | 403; step?: string }>
+  | Readonly<{ outcome: "failed"; errorCode: string; retryable: boolean }>;
+
+export type BookingTokens = Readonly<{
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: Date | null;
+}>;
+
+export type BookingProviderProfile = Readonly<{
+  userId: string;
+  email: string | null;
+}>;
+
+/** What setup gives the provider to know where and how to deliver changes. */
+export type BookingSubscriptionRequest = Readonly<{
+  authKind: BookingAuthKind;
+  callbackUrl: string;
+  secret: string;
+}>;
+
+/** The subscription a provider created, as the settlement stores it. */
+export type BookingSubscription = Readonly<{
+  id: string;
+  creator: string | null;
+  resourceId: string | null;
+  expiresAt: Date | null;
+}>;
+
+export type StoredBookingSubscription = Readonly<{
+  authKind: BookingAuthKind;
+  callbackUrl: string;
+  id: string | null;
+  creator: string | null;
+  resourceId: string | null;
+}>;
+
+export type BookingChangePage = Readonly<{
+  changes: readonly MeetingBookingChange[];
+  /** Null on the last page. */
+  nextPageToken: string | null;
+}>;
+
+/** The credential a hiring manager handed over, decrypted inside the worker. */
+export type BookingCredential =
+  | Readonly<{ kind: "api_key"; apiKey: string }>
+  | Readonly<{
+      kind: "authorization_code";
+      code: string;
+      verifier: string | null;
+    }>;
+
+/**
+ * One booking provider. Every call takes plaintext tokens the worker
+ * decrypted; nothing here touches the database, and a result carries codes,
+ * never bodies.
+ */
+export interface BookingProviderAdapter {
+  readonly provider: BookingProvider;
+  /** Exchange a one-time code, or check a pasted key and use it as the token. */
+  obtainTokens(
+    credential: BookingCredential,
+  ): Promise<BookingProviderResult<BookingTokens>>;
+  refreshTokens(
+    refreshToken: string,
+  ): Promise<BookingProviderResult<BookingTokens>>;
+  readProfile(
+    accessToken: string,
+  ): Promise<BookingProviderResult<BookingProviderProfile>>;
+  /** Creates Provena's subscription, replacing any earlier one of Provena's
+   * that the credential can see, never doubling it. */
+  createSubscription(
+    accessToken: string,
+    request: BookingSubscriptionRequest,
+  ): Promise<BookingProviderResult<BookingSubscription>>;
+  /** `unknown` when the credential cannot read subscriptions. */
+  checkSubscription(
+    accessToken: string,
+    subscription: StoredBookingSubscription,
+  ): Promise<BookingProviderResult<"active" | "missing" | "unknown">>;
+  /** Removes Provena's subscription. A missing one counts as removed. */
+  deleteSubscription(
+    accessToken: string,
+    subscription: StoredBookingSubscription,
+  ): Promise<BookingProviderResult<null>>;
+  /** Bookings changed since `since`, oldest change first, one page at a time. */
+  listChanges(
+    accessToken: string,
+    query: Readonly<{ since: string; pageToken: string | null }>,
+  ): Promise<BookingProviderResult<BookingChangePage>>;
+  /** A provider booking or delivery body in the common shape, or null when it
+   * carries no booking Provena reads. */
+  projectPayload(payload: unknown): MeetingBookingChange | null;
+}
+
+/** Everything a worker needs for one provider it can reach. */
+export type BookingProviderRuntime = Readonly<{
+  adapter: BookingProviderAdapter;
+  cipher: BookingSecretCipher;
+  webhookUrl: (publicId: string) => string;
+}>;
+
+export type BookingProviderRuntimes = Readonly<
+  Partial<Record<BookingProvider, BookingProviderRuntime>>
+>;
+
+export type BookingApplyResult = Readonly<{
+  outcome:
+    | "matched"
+    | "ambiguous"
+    | "updated"
+    | "stale"
+    | "dropped"
+    | "connection_unavailable"
+    | "invalid";
+  bookingId: string | null;
+  candidacyId: string | null;
+}>;
+
+export type BookingSyncClaim = Readonly<{
+  connectionId: string;
+  provider: BookingProvider;
+  authKind: BookingAuthKind;
+  accessTokenEnvelope: string;
+  refreshTokenEnvelope: string | null;
+  accessTokenExpiresAt: string | null;
+  cursor: string;
+  syncToken: string | null;
+}>;
+
+export type BookingSyncResult =
+  | Readonly<{ outcome: "reconciled"; cursor: string; syncToken: string | null }>
+  | Readonly<{ outcome: "failed"; errorCode: string; revoked: boolean }>;
+
+export interface BookingSyncStore {
+  claimBookingSync(
+    provider: BookingProvider,
+    claimToken: string,
+    limit: number,
+  ): Promise<readonly BookingSyncClaim[]>;
+  loadBookingSyncClaim(
+    connectionId: string,
+    claimToken: string,
+  ): Promise<BookingSyncClaim | null>;
+  applyMeetingBooking(
+    connectionId: string,
+    booking: MeetingBookingChange,
+    correlationId: string,
+  ): Promise<BookingApplyResult>;
+  finishBookingSync(
+    connectionId: string,
+    claimToken: string,
+    result: BookingSyncResult,
+  ): Promise<"settled" | "claim_lost">;
+}
+
+export type BookingInboxDelivery = Readonly<{
+  id: string;
+  providerConnectionId: string;
+  attemptCount: number;
+}>;
+
+export type BookingWebhookProcessResult =
+  | Readonly<{ outcome: "claim_lost" }>
+  | Readonly<{
+      outcome: BookingApplyResult["outcome"];
+      inboxOutcome: "applied" | "informational" | "unmatched" | "unknown_event";
+      bookingId: string | null;
+      candidacyId: string | null;
+    }>;
+
+export interface BookingInboxStore {
+  claimBookingWebhooks(
+    input: Readonly<{
+      provider: BookingProvider;
+      batchSize: number;
+      claimToken: string;
+      leaseSeconds: number;
+      now: Date;
+      workerId: string;
+    }>,
+  ): Promise<readonly BookingInboxDelivery[]>;
+  processBookingWebhook(
+    id: string,
+    claimToken: string,
+    now: Date,
+  ): Promise<BookingWebhookProcessResult>;
+  recordBookingWebhookFailure(
+    input: Readonly<{
+      id: string;
+      claimToken: string;
+      errorCode: string;
+      deadLetter: boolean;
+      nextAttemptAt: Date | null;
+      now: Date;
+    }>,
+  ): Promise<"recorded" | "claim_lost">;
+}
+
+export type MeetingBookingStatus =
+  "accepted" | "pending" | "cancelled" | "rejected" | "rescheduled";
+
+export type RoleMeetingBooking = Readonly<{
+  candidacyId: string;
+  provider: BookingProvider;
+  startAt: string;
+  endAt: string;
+  status: MeetingBookingStatus;
+}>;
+
+export type RoleMeetingBookings =
+  | Readonly<{
+      outcome: "loaded";
+      roleId: string;
+      bookings: readonly RoleMeetingBooking[];
+    }>
+  | Readonly<{ outcome: "actor_forbidden" | "not_found" }>;
+
+export type AmbiguousMeetingBooking = Readonly<{
+  id: string;
+  provider: BookingProvider;
+  startAt: string;
+  status: MeetingBookingStatus;
+  attendeeEmail: string | null;
+  options: readonly Readonly<{
+    candidacyId: string;
+    candidateName: string;
+    roleTitle: string;
+    pipelineState: string;
+  }>[];
+}>;
+
+export type AmbiguousMeetingBookings =
+  | Readonly<{
+      outcome: "loaded";
+      bookings: readonly AmbiguousMeetingBooking[];
+    }>
+  | Readonly<{ outcome: "actor_forbidden" | "not_found" }>;
+
+export type ResolveMeetingBookingResult = Readonly<{
+  outcome:
+    | "accepted"
+    | "actor_forbidden"
+    | "invalid_request"
+    | "not_found"
+    | "state_conflict";
+}>;
+
+/** Member reads and the one Member decision on an ambiguous booking. */
+export interface BookingReviewPort {
+  loadRoleMeetingBookings(
+    actor: OutreachActor,
+    roleId: string,
+  ): Promise<RoleMeetingBookings>;
+  loadAmbiguousMeetingBookings(
+    actor: OutreachActor,
+    companyId: string,
+  ): Promise<AmbiguousMeetingBookings>;
+  resolveMeetingBooking(
+    actor: OutreachActor,
+    command: Readonly<{
+      bookingId: string;
+      action: "link" | "dismiss";
+      candidacyId: string | null;
+      correlationId: string;
+    }>,
+  ): Promise<ResolveMeetingBookingResult>;
+}
+
+/** Worker retention for dismissed ambiguous bookings. */
+export interface MeetingBookingRetentionStore {
+  redactDismissedMeetingBookings(): Promise<number>;
+}

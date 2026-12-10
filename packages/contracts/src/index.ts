@@ -955,6 +955,20 @@ export {
   type CalcomWebhookTrigger,
 } from "./calcom-webhooks.ts";
 export {
+  bookingLinkToolSchema,
+  bookingProviderSchema,
+  bookingProviders,
+  isMeetingBookingTombstone,
+  meetingBookingChangeSchema,
+  meetingBookingSchema,
+  meetingBookingTombstoneSchema,
+  type BookingLinkTool,
+  type BookingProvider,
+  type MeetingBooking,
+  type MeetingBookingChange,
+  type MeetingBookingTombstone,
+} from "./booking-sync.ts";
+export {
   autonomousSourcingPersonaAgentJsonSchema,
   autonomousSourcingPersonaAgentOutputSchema,
   autonomousSourcingPersonaProtectedAttributeFindings,
