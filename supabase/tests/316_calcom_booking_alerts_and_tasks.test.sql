@@ -26,8 +26,8 @@ select ok(pg_catalog.has_function_privilege('provena_web', 'private.resolve_calc
   and not pg_catalog.has_function_privilege('provena_web', 'private.raise_calcom_task(text,text,uuid,uuid,uuid)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker', 'private.raise_calcom_task(text,text,uuid,uuid,uuid)', 'EXECUTE'),
   'Member doors are web only, alert doors worker only, helpers ungranted');
-select ok((select relrowsecurity from pg_catalog.pg_class where oid = 'app.calcom_booking_alerts'::regclass)
-  and not pg_catalog.has_table_privilege('provena_worker', 'app.calcom_booking_alerts', 'select'),
+select ok((select relrowsecurity from pg_catalog.pg_class where oid = 'app.meeting_booking_alerts'::regclass)
+  and not pg_catalog.has_table_privilege('provena_worker', 'app.meeting_booking_alerts', 'select'),
   'alerts are reachable only through doors');
 
 grant provena_web, provena_worker to postgres with inherit false, set true;
@@ -44,9 +44,9 @@ insert into app.provider_connections(id, provider, scope_type, scope_key, compan
   config_json, capabilities_json, connected_at, created_by_member_id) values
   (pg_temp.a(41), 'calcom', 'company', pg_temp.a(21)::text || ':hm@example.test', pg_temp.a(21), 'cal.com',
     'connected', '{}', '{}', now(), pg_temp.a(11));
-insert into app.calcom_accounts(provider_connection_id, company_id, hiring_manager_email, auth_kind,
-  access_token_envelope, webhook_id, webhook_secret_envelope) values
-  (pg_temp.a(41), pg_temp.a(21), 'hm@example.test', 'api_key', pg_temp.envelope('a'), '1', pg_temp.envelope('s'));
+insert into app.booking_accounts(provider_connection_id, provider, company_id, hiring_manager_email, auth_kind,
+  access_token_envelope, subscription_id, webhook_secret_envelope) values
+  (pg_temp.a(41), 'calcom', pg_temp.a(21), 'hm@example.test', 'api_key', pg_temp.envelope('a'), '1', pg_temp.envelope('s'));
 insert into app.people(id, full_name) values (pg_temp.a(51), 'Ada Synthetic'), (pg_temp.a(52), 'Cy Synthetic');
 insert into app.contact_methods(person_id, classification, value, normalized_value, first_seen_at, last_seen_at) values
   (pg_temp.a(51), 'personal', 'ada@example.test', 'ada@example.test', now(), now()),
@@ -65,12 +65,12 @@ select is(private.apply_calcom_booking(pg_temp.a(41), pg_temp.booking('ada1', ar
 select is(private.apply_calcom_booking(pg_temp.a(41), pg_temp.booking('cy1', array['cy@example.test']), pg_temp.a(62))
   ->>'outcome', 'ambiguous', 'Cy''s booking is ambiguous');
 set local role provena_migrator;
-select is((select pg_catalog.array_agg(kind order by kind) from app.calcom_booking_alerts), array['booked'],
+select is((select pg_catalog.array_agg(kind order by kind) from app.meeting_booking_alerts), array['booked'],
   'a kept booking raises one booked alert and an ambiguous one none');
 select is((select pg_catalog.count(*)::integer from app.outbox_events
   where event_type = 'provena/calcom.booking.alert.requested.v1'), 1, 'the alert event is written once');
 select is((select pg_catalog.count(*)::integer from app.operator_tasks
-  where type = 'calcom_booking_ambiguous' and status = 'open' and company_id = pg_temp.a(21)), 1,
+  where type = 'booking_ambiguous' and status = 'open' and company_id = pg_temp.a(21)), 1,
   'an ambiguous booking raises one task for the Company');
 
 set local role provena_worker;
@@ -81,7 +81,7 @@ select is(private.apply_calcom_booking(pg_temp.a(41),
   pg_temp.booking('ada1', array['ada@example.test'], 'cancelled', '2026-11-25T11:00:00Z'), pg_temp.a(63))->>'outcome',
   'updated', 'the cancellation arrives again');
 set local role provena_migrator;
-select is((select pg_catalog.array_agg(kind order by kind) from app.calcom_booking_alerts), array['booked', 'cancelled'],
+select is((select pg_catalog.array_agg(kind order by kind) from app.meeting_booking_alerts), array['booked', 'cancelled'],
   'the cancellation raises one cancelled alert');
 select is((select pg_catalog.jsonb_build_object('count', pg_catalog.count(*), 'candidacy', bool_and(candidacy_id =
     (select candidacy_id from fixture where name = 'ada')), 'role', bool_and(role_id = pg_temp.a(31)))
@@ -91,7 +91,7 @@ select is((select current_pipeline_state::text from app.candidacies where id = (
   'scheduled', 'the cancellation does not move the stage back');
 
 -- The alert worker reads names only inside its claim and settles through it.
-create temporary table alert_ids on commit drop as select id, kind from app.calcom_booking_alerts;
+create temporary table alert_ids on commit drop as select id, kind from app.meeting_booking_alerts;
 grant select on alert_ids to provena_worker;
 set local role provena_worker;
 create temporary table claimed on commit drop as
@@ -121,7 +121,7 @@ select is(private.resolve_calcom_booking(pg_temp.a(11), pg_temp.a(2), pg_temp.a(
   'actor_forbidden', 'a wrong auth user is forbidden');
 set local role provena_migrator;
 create temporary table ambiguous on commit drop as
-  select id from app.calcom_bookings where match_state = 'ambiguous';
+  select id from app.meeting_bookings where match_state = 'ambiguous';
 grant select on ambiguous to provena_web;
 set local role provena_web;
 select is(private.resolve_calcom_booking(pg_temp.a(11), pg_temp.a(1), (select id from ambiguous), 'link',
@@ -134,33 +134,33 @@ select is((select pg_catalog.jsonb_build_object('state', c.current_pipeline_stat
   from app.candidacies c join app.candidate_state_events e on e.id = c.current_state_event_id
   where c.id = (select candidacy_id from fixture where name = 'cy_designer')),
   '{"state":"scheduled","actor":"member"}'::jsonb, 'linking moves the introduced candidacy as the Member');
-select is((select status from app.operator_tasks where dedupe_key = 'calcom_booking_ambiguous:' || (select id from ambiguous)::text),
+select is((select status from app.operator_tasks where dedupe_key = 'booking_ambiguous:' || (select id from ambiguous)::text),
   'completed', 'linking closes the ambiguous task');
-select is((select pg_catalog.count(*)::integer from app.calcom_booking_alerts a join ambiguous b on b.id = a.booking_id
+select is((select pg_catalog.count(*)::integer from app.meeting_booking_alerts a join ambiguous b on b.id = a.booking_id
   where a.kind = 'booked'), 1, 'the linked booking raises its booked alert');
 
 -- Connection health raises and closes one task.
 update app.provider_connections set status = 'revoked', revoked_at = now() where id = pg_temp.a(41);
-select is((select pg_catalog.count(*)::integer from app.operator_tasks where type = 'calcom_connection_unhealthy'
+select is((select pg_catalog.count(*)::integer from app.operator_tasks where type = 'booking_connection_unhealthy'
   and status = 'open'), 1, 'a revoked connection raises a task');
 update app.provider_connections set status = 'revoked' where id = pg_temp.a(41);
-select is((select pg_catalog.count(*)::integer from app.operator_tasks where type = 'calcom_connection_unhealthy'),
+select is((select pg_catalog.count(*)::integer from app.operator_tasks where type = 'booking_connection_unhealthy'),
   1, 'no duplicate task for the same state');
 update app.provider_connections set status = 'connected', revoked_at = null, connected_at = now() where id = pg_temp.a(41);
-select is((select status from app.operator_tasks where type = 'calcom_connection_unhealthy'), 'completed',
+select is((select status from app.operator_tasks where type = 'booking_connection_unhealthy'), 'completed',
   'reconnecting closes it');
 select ok(private.slack_task_is_visible((select id from app.operator_tasks where type = 'candidate_meeting_cancelled'), pg_temp.a(11)),
   'booking-sync tasks show on the Tasks page');
 
 -- Dismissed ambiguous bookings lose their address after 90 days.
-insert into app.calcom_bookings (provider_connection_id, company_id, booking_uid, status, start_at, end_at,
+insert into app.meeting_bookings (provider_connection_id, provider, company_id, booking_uid, status, start_at, end_at,
   attendee_email, match_method, match_state, dismissed_at, dismissed_by_member_id, correlation_id)
-values (pg_temp.a(41), pg_temp.a(21), 'old1', 'accepted', now() - interval '100 days', now() - interval '100 days',
+values (pg_temp.a(41), 'calcom', pg_temp.a(21), 'old1', 'accepted', now() - interval '100 days', now() - interval '100 days',
   'old@example.test', 'email', 'dismissed', now() - interval '99 days', pg_temp.a(11), pg_temp.a(90));
 set local role provena_worker;
 select is(private.redact_dismissed_calcom_bookings(), 1, 'retention clears one old dismissed address');
 set local role provena_migrator;
-select is((select attendee_email from app.calcom_bookings where booking_uid = 'old1'), null, 'the address is gone');
+select is((select attendee_email from app.meeting_bookings where booking_uid = 'old1'), null, 'the address is gone');
 
 -- A retry waits, an expired lease is reclaimed, and ten attempts dead-letter.
 set local role provena_worker;
@@ -169,7 +169,7 @@ select is(private.settle_calcom_booking_alert((select id from alert_ids where ki
 select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(74), 'C0INTERNAL'), null,
   'a retried alert waits at least 30 seconds');
 set local role provena_migrator;
-update app.calcom_booking_alerts set next_attempt_at = now() - interval '1 second', status = 'claimed',
+update app.meeting_booking_alerts set next_attempt_at = now() - interval '1 second', status = 'claimed',
   claim_token = pg_temp.a(75), claimed_at = now() - interval '3 minutes' where kind = 'cancelled';
 set local role provena_worker;
 select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(76), 'C0INTERNAL')->>'kind', 'cancelled',
@@ -177,13 +177,13 @@ select is(private.claim_calcom_booking_alert((select id from alert_ids where kin
 select is(private.settle_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(75),
   '{"outcome":"posted","messageTs":"1700000000.000002"}'), 'claim_lost', 'the expired claim can no longer settle');
 set local role provena_migrator;
-update app.calcom_booking_alerts set status = 'pending', claim_token = null, claimed_at = null, attempt_count = 10
+update app.meeting_booking_alerts set status = 'pending', claim_token = null, claimed_at = null, attempt_count = 10
   where kind = 'cancelled';
 set local role provena_worker;
 select is(private.claim_calcom_booking_alert((select id from alert_ids where kind = 'cancelled'), pg_temp.a(77), 'C0INTERNAL'), null,
   'an alert out of attempts is not claimed');
 set local role provena_migrator;
-select is((select status || ':' || last_error_code from app.calcom_booking_alerts where kind = 'cancelled'),
+select is((select status || ':' || last_error_code from app.meeting_booking_alerts where kind = 'cancelled'),
   'dead_lettered:retry_budget_exhausted', 'and is dead-lettered');
 
 -- A rebooking closes the cancelled-meeting task; a dismissal closes the ambiguous one.
@@ -197,7 +197,7 @@ set local role provena_migrator;
 select is((select status from app.operator_tasks where type = 'candidate_meeting_cancelled'), 'completed',
   'the rebooking closes the cancelled-meeting task');
 create temporary table second_ambiguous on commit drop as
-  select id from app.calcom_bookings where booking_uid = 'cy2';
+  select id from app.meeting_bookings where booking_uid = 'cy2';
 grant select on second_ambiguous to provena_web, provena_worker;
 set local role provena_web;
 select is(private.resolve_calcom_booking(pg_temp.a(11), pg_temp.a(1), (select id from second_ambiguous), 'dismiss',
@@ -208,7 +208,7 @@ select is(private.resolve_calcom_booking(pg_temp.a(11), pg_temp.a(1), (select id
 set local role provena_migrator;
 select is((select pg_catalog.jsonb_build_object('state', b.match_state, 'by', b.dismissed_by_member_id = pg_temp.a(11),
     'kept', b.attendee_email is not null, 'task', t.status)
-  from app.calcom_bookings b join app.operator_tasks t on t.dedupe_key = 'calcom_booking_ambiguous:' || b.id::text
+  from app.meeting_bookings b join app.operator_tasks t on t.dedupe_key = 'booking_ambiguous:' || b.id::text
   where b.id = (select id from second_ambiguous)),
   '{"state":"dismissed","by":true,"kept":true,"task":"completed"}'::jsonb,
   'the dismissal is recorded, closes its task and keeps the address for now');
@@ -217,7 +217,7 @@ select is(private.apply_calcom_booking(pg_temp.a(41),
   pg_temp.booking('cy2', array['cy@example.test'], 'accepted', '2026-11-25T13:00:00Z'), pg_temp.a(66))->>'outcome',
   'updated', 'a later update of the dismissed booking is applied');
 set local role provena_migrator;
-select is((select match_state from app.calcom_bookings where id = (select id from second_ambiguous)), 'dismissed',
+select is((select match_state from app.meeting_bookings where id = (select id from second_ambiguous)), 'dismissed',
   'and leaves it dismissed');
 
 -- A confirmed pending booking raises its booked alert; the claim refuses a
@@ -248,9 +248,9 @@ set local role provena_worker;
 select is(private.apply_calcom_booking(pg_temp.a(41), pg_temp.booking('eve1', array['eve@example.test'], 'pending'),
   pg_temp.a(67))->>'outcome', 'matched', 'Eve''s booking waits for confirmation');
 set local role provena_migrator;
-create temporary table eve_booking on commit drop as select id from app.calcom_bookings where booking_uid = 'eve1';
+create temporary table eve_booking on commit drop as select id from app.meeting_bookings where booking_uid = 'eve1';
 grant select on eve_booking to provena_worker;
-select is((select pg_catalog.count(*)::integer from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id),
+select is((select pg_catalog.count(*)::integer from app.meeting_booking_alerts a join eve_booking b on b.id = a.booking_id),
   0, 'a pending booking raises no alert');
 set local role provena_worker;
 select is(private.apply_calcom_booking(pg_temp.a(41),
@@ -258,7 +258,7 @@ select is(private.apply_calcom_booking(pg_temp.a(41),
   'updated', 'the host confirms Eve''s booking');
 set local role provena_migrator;
 create temporary table eve_alert on commit drop as
-  select a.id from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id where a.kind = 'booked';
+  select a.id from app.meeting_booking_alerts a join eve_booking b on b.id = a.booking_id where a.kind = 'booked';
 grant select on eve_alert to provena_worker;
 set local role provena_worker;
 select is(private.claim_calcom_booking_alert((select id from eve_alert), pg_temp.a(78), null),
@@ -270,7 +270,7 @@ select is(private.apply_calcom_booking(pg_temp.a(41),
   'updated', 'Eve cancels');
 set local role provena_migrator;
 create temporary table eve_cancelled on commit drop as
-  select a.id from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id where a.kind = 'cancelled';
+  select a.id from app.meeting_booking_alerts a join eve_booking b on b.id = a.booking_id where a.kind = 'cancelled';
 grant select on eve_cancelled to provena_worker;
 set local role provena_worker;
 select is(private.claim_calcom_booking_alert((select id from eve_cancelled), pg_temp.a(79), 'C0CLIENT01') - 'alertId',
@@ -278,7 +278,7 @@ select is(private.claim_calcom_booking_alert((select id from eve_cancelled), pg_
   'a client''s channel is refused and nothing about the candidate is returned');
 set local role provena_migrator;
 select is((select pg_catalog.array_agg(a.status || ':' || a.last_error_code order by a.kind)
-  from app.calcom_booking_alerts a join eve_booking b on b.id = a.booking_id),
+  from app.meeting_booking_alerts a join eve_booking b on b.id = a.booking_id),
   array['skipped:channel_not_configured', 'skipped:client_channel_refused'], 'both refusals are recorded as skipped');
 
 -- A booking with two candidate attendees offers both.
@@ -306,8 +306,8 @@ select is((select b->>'status' from pg_catalog.jsonb_array_elements(
 -- A restored booking task knows whether its cause is gone.
 set local role provena_migrator;
 select is((select pg_catalog.jsonb_object_agg(coalesce(b.booking_uid, 'connection'), private.slack_task_work_is_done(t.id))
-  from app.operator_tasks t left join app.calcom_bookings b on t.dedupe_key = 'calcom_booking_ambiguous:' || b.id::text
-  where t.type in ('calcom_connection_unhealthy', 'calcom_booking_ambiguous')),
+  from app.operator_tasks t left join app.meeting_bookings b on t.dedupe_key = 'booking_ambiguous:' || b.id::text
+  where t.type in ('booking_connection_unhealthy', 'booking_ambiguous')),
   '{"cy1": true, "cy2": true, "fg1": false, "connection": true}'::jsonb,
   'linked, dismissed and reconnected causes are gone; an open ambiguous booking is not');
 
@@ -319,7 +319,7 @@ select ok((select bool_and(r->>'type' in ('post_approval_intro', 'pending_client
   is not false, 'the old Tasks door leaves booking-sync tasks out');
 select ok(exists(select 1 from pg_catalog.jsonb_array_elements(
     private.load_operator_task_page(pg_temp.a(11), pg_temp.a(1), 100)->'rows') r
-  where r->>'type' = 'calcom_booking_ambiguous'), 'the Tasks page door includes them');
+  where r->>'type' = 'booking_ambiguous'), 'the Tasks page door includes them');
 
 select * from finish();
 rollback;
