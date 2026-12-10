@@ -16,6 +16,7 @@ function inbox(overrides: Record<string, unknown> = {}) {
     inboxId: "11111111-1111-4111-8111-111111111111",
     lastName: "Chen",
     localPart: "sarah",
+    releasedAt: null,
     safeToSendAt: new Date("2026-08-20T00:00:00.000Z"),
     warmupHealthScore: 96,
     warmupStartedAt: new Date("2026-08-10T00:00:00.000Z"),
@@ -225,6 +226,114 @@ describe("the Company sending register", () => {
       renderWithIntl(<CompanySendingRegister domains={[domain([inbox()])]} />);
 
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  // Archiving a Role releases its mailboxes but they still exist with the
+  // provider and still cost money, so the register keeps listing them and says
+  // they are released rather than reading their warm-up status.
+  describe("a released mailbox", () => {
+    const released = (overrides: Record<string, unknown> = {}) =>
+      inbox({ releasedAt: new Date("2026-12-05T10:00:00.000Z"), ...overrides });
+
+    it("reads as released from its Role rather than ready for it", () => {
+      renderWithIntl(
+        <CompanySendingRegister domains={[domain([released()])]} />,
+      );
+
+      expect(screen.getByText("sarah@warpcareers.com")).toBeVisible();
+      expect(screen.getByText("Released from Sr SDR")).toBeVisible();
+      expect(screen.queryByText("Set up for Sr SDR")).toBeNull();
+      expect(screen.queryByText("Ready")).toBeNull();
+      expect(screen.queryByText(/safe to send/iu)).toBeNull();
+      // A released mailbox sends for no Role, so it names no sender.
+      expect(screen.queryByText(/sends as/iu)).toBeNull();
+      // The domain badge and the mailbox badge both read Released, each with
+      // an icon beside its colour.
+      const badges = screen
+        .getAllByText("Released")
+        .map((label) => label.closest("[data-slot='badge']"));
+      expect(badges).toHaveLength(2);
+      for (const badge of badges) {
+        expect(badge?.querySelector("svg")).not.toBeNull();
+      }
+    });
+
+    it.each(["requested", "provisioning", "warming", "ready"] as const)(
+      "never reads a %s domain whose mailboxes are all released as anything but released",
+      (status) => {
+        renderWithIntl(
+          <CompanySendingRegister
+            domains={[
+              domain(
+                [
+                  released(),
+                  released({
+                    email: "priya@warpcareers.com",
+                    inboxId: "33333333-3333-4333-8333-333333333333",
+                    warmupStatus: "warming",
+                  }),
+                ],
+                { status },
+              ),
+            ]}
+          />,
+        );
+
+        expect(screen.getAllByText("Released")).toHaveLength(3);
+        for (const label of [
+          "Ready",
+          "Warming",
+          "Ordering",
+          "Provisioning",
+          "No mailboxes",
+        ]) {
+          expect(screen.queryByText(label)).toBeNull();
+        }
+      },
+    );
+
+    it("raises no failure alert on a domain its archived Role released", () => {
+      renderWithIntl(
+        <CompanySendingRegister
+          domains={[
+            domain([released({ warmupStatus: "not_started" })], {
+              failureCode: "domain_unavailable",
+              status: "failed",
+            }),
+          ]}
+        />,
+      );
+
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText("Needs attention")).toBeNull();
+    });
+
+    it("reads a domain from the mailboxes its Role still holds", () => {
+      renderWithIntl(
+        <CompanySendingRegister
+          domains={[
+            domain([
+              released(),
+              inbox({
+                email: "priya@warpcareers.com",
+                inboxId: "33333333-3333-4333-8333-333333333333",
+                warmupStatus: "warming",
+              }),
+            ]),
+          ]}
+        />,
+      );
+
+      // The released mailbox is warm, but only the held one counts, so the
+      // domain and the held mailbox both read Warming.
+      expect(screen.getAllByText("Warming")).toHaveLength(2);
+      expect(screen.getAllByText("Released")).toHaveLength(1);
+      expect(screen.queryByText("Ready")).toBeNull();
+      expect(screen.getByText("Set up for Sr SDR")).toBeVisible();
+      expect(screen.getByText("Released from Sr SDR")).toBeVisible();
+      // Both fixtures send as Sarah Chen; only the held mailbox names her.
+      expect(screen.getAllByText("Sends as Sarah Chen")).toHaveLength(1);
     });
   });
 

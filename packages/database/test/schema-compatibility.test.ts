@@ -1391,7 +1391,30 @@ describe("schema compatibility", () => {
     // Release admission replaces its two outreach checks, and the email release rewrites its body to read
     // the same policy in one call, with the same signatures, results, owner and grants. No runtime calls
     // anything new, so both runtime minimums and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261206002915");
+    // Released mailboxes: the Company register read gains a trailing release time that the web
+    // repository always selects, so the web minimum moves with the head and an older database fails
+    // readiness instead of the Company page. A deployed web build selects the read's other columns by
+    // name, and no worker calls it, so the ledger floor and the worker minimum stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261209223436");
+  });
+  it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
+    // The Company register adapter always selects inbox_released_at, which the released mailboxes
+    // revision added as the read's last column, and refuses a row without it rather than reading a
+    // released mailbox as held. Later migrations can move the web minimum on, so the revision the
+    // adapter needs is named here and the minimum stays at least it.
+    const releasedMailboxesRevision = "20261209223436";
+    expect(WEB_MIN_SCHEMA_REVISION >= releasedMailboxesRevision).toBe(true);
+    for (const [currentRevision, status] of [
+      ["20261206002915", "incompatible"],
+      [releasedMailboxesRevision, "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          { currentRevision, minimumRuntimeRevision: "20261130133859" },
+          releasedMailboxesRevision,
+        ).status,
+      ).toBe(status);
+    }
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
@@ -1591,7 +1614,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261205095732");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261209223436");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });

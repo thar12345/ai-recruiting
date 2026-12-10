@@ -2891,6 +2891,7 @@
           "noInbox": "No mailboxes",
           "warming": "Warming",
           "ready": "Ready",
+          "released": "Released",
           "retired": "Retired"
         },
         "failures": {
@@ -2913,12 +2914,14 @@
           "notStarted": "Not started",
           "paused": "Paused",
           "failed": "Failed",
+          "released": "Released",
           "retired": "Retired"
         },
         "registerDescription": "Sending domains and connected emails for this client. Connect an existing email here or order new mailboxes from a role’s Outreach tab.",
         "emptyTitle": "No sending domains yet",
         "emptyDescription": "Order a domain and new mailboxes from a role’s Outreach tab, or connect an existing email here.",
-        "heldBy": "Set up for {role}"
+        "heldBy": "Set up for {role}",
+        "releasedFrom": "Released from {role}"
       },
       "suppression": {
         "title": "Suppression list",
