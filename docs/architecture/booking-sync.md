@@ -112,13 +112,14 @@ step decrypts, calls cal.com outside any transaction, and settles through
   `WEBHOOK_WRITE` only, and a spent code is never retried.
 - A Member disconnect (Company page) or the hiring manager's disconnect (their
   link, while valid) marks the connection `disconnected` and retires it at once,
-  through `private.request_booking_teardown`, drops any catch-up claim so a
-  running catch-up cannot write tokens back, and queues a teardown that deletes
+  through `private.request_booking_teardown`, and queues a teardown that deletes
   the webhook and then clears every secret, the subscription detail and the
   lease. A setup the worker holds at that moment becomes a teardown under the
   same claim. An API-key teardown deletes every webhook at Provena's URL; an
   OAuth teardown deletes the stored webhook id. After five failed attempts, or at
-  once when no access token is held, the secrets are cleared anyway.
+  once when no access token is held, the secrets are cleared anyway. A catch-up
+  that finishes before the teardown completes saves its rotated tokens for the
+  teardown to use, and the completed teardown drops the catch-up claim.
 - The real adapter (`packages/integrations/src/calcom/`, subpath
   `./calcom/execution`) is built only in hosted environments with the key and the
   workflows origin (`apps/workflows/src/lib/calcom.ts`). Local and test runs

@@ -2,7 +2,7 @@
 -- Company and hiring manager, a token refresh lease, one booking door for every
 -- provider, and cal.com wrappers that keep the deployed build's contract.
 begin;
-select plan(153);
+select plan(156);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42100000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -800,7 +800,8 @@ select is((select a.work_status || ':' || coalesce(a.work_operation, 'none')
   from app.booking_accounts a where a.provider_connection_id = (select id from hmf_connection)),
   'idle:none', 'a teardown with no token is not retried');
 
--- 13. A catch-up that finishes after a disconnect writes no token back.
+-- 13. A catch-up that finishes during a disconnect hands its rotated token to
+-- the teardown, and writes nothing once the teardown is done.
 set local role provena_migrator;
 insert into app.roles(id, company_id, title, status, time_zone, hiring_manager_email, created_by_member_id) values
   (pg_temp.u(331), pg_temp.u(301), 'Writer', 'active', 'UTC', 'hmh@example.test', pg_temp.u(11));
@@ -819,12 +820,20 @@ set local role provena_worker;
 select is(private.finish_calcom_reconcile(pg_temp.u(332), pg_temp.u(333), pg_catalog.jsonb_build_object(
     'outcome', 'reconciled', 'cursor', '2026-11-30T00:00:00Z', 'accessTokenEnvelope', pg_temp.envelope('hrefreshed'),
     'refreshTokenEnvelope', pg_temp.envelope('hrotated'), 'accessTokenExpiresAt', '2026-12-31T00:00:00Z')),
-  'claim_lost', 'the catch-up finishing afterwards has lost its claim');
+  'settled', 'the catch-up finishes before the teardown runs');
+select is(private.claim_booking_connection_work('calcom', pg_temp.u(332), pg_temp.u(335))
+    ->>'refreshTokenEnvelope', pg_temp.envelope('hrotated'), 'the teardown claims the rotated refresh token');
+select is(private.settle_booking_connection_work(pg_temp.u(332), pg_temp.u(335), '{"outcome":"torn_down"}'),
+  'settled', 'the teardown finishes');
+select is(private.finish_calcom_reconcile(pg_temp.u(332), pg_temp.u(333), pg_catalog.jsonb_build_object(
+    'outcome', 'reconciled', 'cursor', '2026-11-30T00:00:00Z', 'accessTokenEnvelope', pg_temp.envelope('hlate'),
+    'refreshTokenEnvelope', pg_temp.envelope('hlate'), 'accessTokenExpiresAt', '2026-12-31T00:00:00Z')),
+  'claim_lost', 'a catch-up finishing after the teardown has lost its claim');
 set local role provena_migrator;
-select is((select pg_catalog.jsonb_build_object('access', access_token_envelope = pg_temp.envelope('haccess'),
-    'refresh', refresh_token_envelope, 'claim', reconcile_claim_token)
+select is((select pg_catalog.jsonb_build_object('access', access_token_envelope, 'refresh', refresh_token_envelope,
+    'claim', reconcile_claim_token, 'retired', retired_at is not null)
   from app.booking_accounts where provider_connection_id = pg_temp.u(332)),
-  '{"access":true,"refresh":null,"claim":null}'::jsonb, 'no refreshed token is written back');
+  '{"access":null,"refresh":null,"claim":null,"retired":true}'::jsonb, 'no token survives the teardown');
 
 -- A catch-up that finishes while a reconnect is pending still saves the token
 -- the provider has already rotated.

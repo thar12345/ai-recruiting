@@ -804,9 +804,6 @@ begin
     next_attempt_at = case when access_token_envelope is null and work_status <> 'claimed' then null
       else now_value end,
     attempt_count = 0, setup_generation = setup_generation + 1,
-    -- A catch-up still running fences on its claim, so dropping the claim keeps
-    -- it from writing refreshed tokens back after the teardown clears them.
-    reconcile_claim_token = null, reconcile_claimed_at = null,
     retired_at = coalesce(retired_at, now_value), updated_at = now_value
   where provider_connection_id = p_connection_id
   returning * into account;
@@ -1433,7 +1430,10 @@ begin
       access_token_envelope = null, refresh_token_envelope = null, access_token_expires_at = null,
       subscription_id = null, webhook_secret_envelope = null, subscription_creator = null,
       subscription_resource_id = null, subscription_expires_at = null, sync_token = null,
-      token_lease_token = null, token_lease_expires_at = null, updated_at = now_value
+      token_lease_token = null, token_lease_expires_at = null,
+      -- A catch-up still running loses its claim, so it cannot write a token
+      -- back once the secrets are gone.
+      reconcile_claim_token = null, reconcile_claimed_at = null, updated_at = now_value
     where provider_connection_id = p_connection_id;
     return 'settled';
   end if;
@@ -2322,9 +2322,10 @@ $function$;
 
 -- The deployed worker still saves refreshed cal.com tokens through the
 -- reconcile result; the neutral door takes tokens only under the lease, so the
--- wrapper keeps that write. It still saves them while a reconnect is pending,
--- because the provider has already spent the earlier refresh token, but never
--- on a connection being torn down or retired.
+-- wrapper keeps that write. The provider has already spent the earlier refresh
+-- token, so the rotated one is saved while the row still holds a token, for a
+-- pending reconnect or a pending teardown to use; once the teardown has cleared
+-- the secrets, its settlement has also dropped this claim.
 create or replace function private.finish_calcom_reconcile(p_connection_id uuid, p_claim_token uuid, p_result jsonb)
 returns text
 language plpgsql
@@ -2342,7 +2343,7 @@ begin
     raise exception 'calcom reconcile error code is invalid';
   end if;
   if p_result->>'outcome' = 'reconciled' and p_result ? 'accessTokenEnvelope'
-    and account.retired_at is null and account.work_operation is distinct from 'teardown' then
+    and account.access_token_envelope is not null then
     if not private.calcom_envelope_is_valid(p_result->>'accessTokenEnvelope') then
       raise exception 'calcom reconcile token is malformed';
     end if;
