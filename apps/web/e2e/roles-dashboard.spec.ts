@@ -1505,7 +1505,7 @@ test.describe("live Roles register", () => {
       authUserId: syntheticSession.ids.authUserId,
       memberId: syntheticSession.ids.memberId,
     });
-    // As long as a Google Calendar appointment link, about 140 characters.
+    // About 140 characters, too long to fit beside the edit control at any width.
     const schedulingUrl = `https://cal.com/provena-${randomUUID()}/${"synthetic-interview-".repeat(4)}slot`;
     const label = role.overview.properties.fields.schedulingLink;
     await page.setViewportSize({ width: 390, height: 844 });
