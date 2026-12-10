@@ -473,6 +473,9 @@ as $function$
     and b.match_state in ('matched', 'linked') and b.status in ('accepted', 'pending', 'rescheduled'))
 $function$;
 
+comment on function private.candidacy_has_kept_booking(uuid) is
+  'Internal. True while a matched or linked booking of any provider for the candidacy is accepted, pending or rescheduled.';
+
 create or replace function private.close_unbooked_candidate_task()
 returns trigger
 language plpgsql
@@ -522,6 +525,9 @@ as $function$
   end
 $function$;
 
+comment on function private.candidacy_scheduling_url(uuid, text) is
+  'The per-candidacy booking link for intros and drafts: a cal.com link without a query gains metadata[provena_ref] and a calendly.com link without a query gains utm_content when the Role''s hiring manager has a live, connected or degraded connection on that same tool; any other link is returned unchanged.';
+
 create or replace function private.raise_unbooked_candidate_tasks(p_now timestamptz, p_limit integer)
 returns jsonb
 language plpgsql
@@ -569,6 +575,9 @@ begin
   return pg_catalog.jsonb_build_object('schemaVersion', 1, 'raisedCount', raised, 'closedCount', closed);
 end
 $function$;
+
+comment on function private.raise_unbooked_candidate_tasks(timestamptz, integer) is
+  'Worker sweep: opens one task for each candidacy introduced three or more business days ago (Role time zone) with no kept booking while its hiring manager has a live, connected booking connection of any provider, unless a Member dismissed it; closes tasks whose candidacy booked, moved on or lost that connection.';
 
 create or replace function private.claim_webhook_deliveries(
   p_provider text, p_worker_id text, p_batch_size integer, p_lease_seconds integer,
