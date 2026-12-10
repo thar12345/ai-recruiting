@@ -1539,22 +1539,34 @@ test.describe("live Roles register", () => {
     await expect(link).toHaveAttribute("href", schedulingUrl);
 
     const value = link.getByText(schedulingUrl, { exact: true });
-    const valueColumn = row.locator("dd");
-    for (const [width, height] of [
-      [390, 844],
-      [1280, 800],
+    const desktopSidebar = page.locator('aside[data-slot="sidebar"]');
+    for (const [width, height, sidebarCount] of [
+      [390, 844, 0],
+      [1280, 800, 1],
     ] as const) {
       await page.setViewportSize({ width, height });
-      const column = await valueColumn.boundingBox();
-      if (column === null) throw new Error("The value column is not visible.");
-      for (const control of [value, edit]) {
-        const box = await control.boundingBox();
-        if (box === null) throw new Error("A row control is not visible.");
-        expect(box.x).toBeGreaterThanOrEqual(column.x - 1);
-        expect(box.x + box.width).toBeLessThanOrEqual(
-          column.x + column.width + 1,
-        );
-      }
+      // The desktop sidebar mounts a frame after a resize and narrows the
+      // row, so measure only once it matches the width.
+      await expect(desktopSidebar).toHaveCount(sidebarCount);
+      await expect(value).toBeVisible();
+      await expect(edit).toBeVisible();
+      expect(
+        await row.locator("dd").evaluate((column) => {
+          const bounds = column.getBoundingClientRect();
+          const controls = [...column.querySelectorAll("a, a > span, button")];
+          return {
+            checked: controls.length,
+            escaping: controls
+              .filter((control) => {
+                const box = control.getBoundingClientRect();
+                return (
+                  box.left < bounds.left - 1 || box.right > bounds.right + 1
+                );
+              })
+              .map((control) => control.tagName.toLowerCase()),
+          };
+        }),
+      ).toEqual({ checked: 3, escaping: [] });
       // The value keeps its start and ends in an ellipsis.
       expect(
         await value.evaluate(
@@ -1568,13 +1580,12 @@ test.describe("live Roles register", () => {
         body: await row.screenshot({ animations: "disabled" }),
         contentType: "image/png",
       });
+      await expectNoAccessibilityViolations({
+        attachmentName: `role-properties-long-link-${width}-axe-results`,
+        page,
+        testInfo,
+      });
     }
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expectNoAccessibilityViolations({
-      attachmentName: "role-properties-long-link-mobile-axe-results",
-      page,
-      testInfo,
-    });
   });
 
   test("keeps the live table accessible and contained at 320 pixels", async ({
