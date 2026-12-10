@@ -6,6 +6,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { readStoredCompanyDataUsePolicies } from "./company-data-use-policy-fixture";
+import { expectHydrated } from "./hydration";
 import { roleOverview, waitForLandmark, workspaceMain } from "./landmarks";
 import {
   createRoleBrainReviewFixture,
@@ -1495,6 +1496,86 @@ test.describe("live Roles register", () => {
       );
     });
   }
+
+  test("keeps a long scheduling link and its edit control inside the property row", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    // As long as a Google Calendar appointment link, about 140 characters.
+    const schedulingUrl = `https://cal.com/provena-${randomUUID()}/${"synthetic-interview-".repeat(4)}slot`;
+    const label = role.overview.properties.fields.schedulingLink;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/roles/${fixture.activeRoleId}`);
+    const overview = await waitForLandmark(roleOverview(page));
+    const row = overview
+      .getByText(label, { exact: true })
+      .locator("xpath=ancestor::dl");
+    const edit = row.getByRole("button", {
+      name: role.overview.properties.editProperty.replace("{label}", label),
+    });
+    await expectHydrated(edit);
+    await edit.click();
+    await row
+      .getByRole("textbox", {
+        name: role.overview.properties.valueLabel.replace("{label}", label),
+      })
+      .fill(schedulingUrl);
+    await row
+      .getByRole("button", {
+        name: role.overview.properties.saveProperty,
+        exact: true,
+      })
+      .click();
+    const link = row.getByRole("link", {
+      name: role.overview.properties.openLink.replace("{label}", label),
+    });
+    await expect(link).toHaveAttribute("href", schedulingUrl);
+    await page.reload();
+    await waitForLandmark(roleOverview(page));
+    await expect(link).toHaveAttribute("href", schedulingUrl);
+
+    const value = link.getByText(schedulingUrl, { exact: true });
+    const valueColumn = row.locator("dd");
+    for (const [width, height] of [
+      [390, 844],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const column = await valueColumn.boundingBox();
+      if (column === null) throw new Error("The value column is not visible.");
+      for (const control of [value, edit]) {
+        const box = await control.boundingBox();
+        if (box === null) throw new Error("A row control is not visible.");
+        expect(box.x).toBeGreaterThanOrEqual(column.x - 1);
+        expect(box.x + box.width).toBeLessThanOrEqual(
+          column.x + column.width + 1,
+        );
+      }
+      // The value keeps its start and ends in an ellipsis.
+      expect(
+        await value.evaluate(
+          (element) => element.scrollWidth > element.clientWidth,
+        ),
+      ).toBe(true);
+      await link.focus();
+      await page.keyboard.press("Tab");
+      await expect(edit).toBeFocused();
+      await testInfo.attach(`role-properties-long-link-${width}`, {
+        body: await row.screenshot({ animations: "disabled" }),
+        contentType: "image/png",
+      });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-properties-long-link-mobile-axe-results",
+      page,
+      testInfo,
+    });
+  });
 
   test("keeps the live table accessible and contained at 320 pixels", async ({
     page,

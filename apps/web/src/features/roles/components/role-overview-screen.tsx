@@ -427,7 +427,7 @@ function RolePropertiesCard({
                         <Button
                           variant="link"
                           size="xs"
-                          className="max-w-full min-w-0 justify-end"
+                          className="min-w-0 shrink justify-end"
                           render={
                             <a
                               href={property.href}
