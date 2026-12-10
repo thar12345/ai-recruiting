@@ -31,6 +31,7 @@ Browser tests live in `apps/web/e2e/` and run on the Playwright suites in `apps/
 3. **Write the spec.** Start from `references/spec-template.md`. Its shape comes from the Sourcing tab's candidate-card spec, which was deleted with that surface. Read `apps/web/e2e/role-candidates.spec.ts` for the same checks (phone width, dark mode, no sideways scroll) on a surface that still exists. A further model is `apps/web/e2e/triage-inbox.spec.ts` (landmark-scoped helpers, ICU message helper).
    - Prove persistence against stored rows or a reload, not only the screen.
    - Check phone width (320 is the common choice; 375, 390, 768, 1280 and 1440 also appear), no horizontal overflow, and `expectNoAccessibilityViolations` from `apps/web/e2e/accessibility.ts`.
+   - A `Card` hides its overflow (`apps/web/src/components/ui/card.tsx`), so a page-width check cannot see a long value clipped at the card's edge. Where a row shows user-supplied text such as a link or an address, compare its elements' boxes with their column or card, as `apps/web/e2e/role-archive.spec.ts` and `apps/web/e2e/roles-dashboard.spec.ts` do.
    - Check dark mode with `test.use({ colorScheme: "dark" })` when colour is involved.
    - Use `page.emulateMedia({ reducedMotion: "reduce" })` when the story has motion (`apps/web/e2e/heyreach-export.spec.ts`).
    - Attach screenshots with `testInfo.attach` for the PR (step 7).
