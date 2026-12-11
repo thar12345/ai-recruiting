@@ -12,10 +12,7 @@ import type {
   BookingSyncClaim,
   BookingSyncContextStore,
 } from "../src/booking-sync/ports.ts";
-import {
-  bookingSubscriptionRepairRequests,
-  syncBookingConnection,
-} from "../src/booking-sync/sync.ts";
+import { syncBookingConnection } from "../src/booking-sync/sync.ts";
 import {
   adapter,
   claimToken,
@@ -537,7 +534,7 @@ describe("booking sync subscription repair", () => {
       provider: calendly,
     });
 
-  it("re-creates a missing subscription with a new secret after the catch-up", async () => {
+  it("re-creates a missing subscription with a new secret before the catch-up", async () => {
     const port = missing();
     const { result, store } = calendlyRun(port);
     await expect(result).resolves.toMatchObject({
@@ -568,10 +565,8 @@ describe("booking sync subscription repair", () => {
       },
     );
     expect(
-      vi.mocked(port.listChanges).mock.invocationCallOrder[0]!,
-    ).toBeLessThan(
-      vi.mocked(port.checkSubscription).mock.invocationCallOrder[0]!,
-    );
+      vi.mocked(port.createSubscription).mock.invocationCallOrder[0]!,
+    ).toBeLessThan(vi.mocked(port.listChanges).mock.invocationCallOrder[0]!);
     expect(store.finishBookingSync).toHaveBeenCalledWith(
       connectionId,
       claimToken,
@@ -654,6 +649,7 @@ describe("booking sync subscription repair", () => {
       outcome: "failed",
       errorCode: "calendly_subscription_conflict",
     });
+    expect(port.listChanges).toHaveBeenCalledTimes(1);
     expect(store.finishBookingSync).toHaveBeenCalledWith(
       connectionId,
       claimToken,
@@ -693,33 +689,6 @@ describe("booking sync subscription repair", () => {
     },
   );
 
-  it.each([
-    [null, true],
-    [bookingSubscriptionRepairRequests + 6, true],
-    [bookingSubscriptionRepairRequests + 5, false],
-    [5, false],
-  ] as const)(
-    "with %s requests left after the catch-up, checks the subscription: %s",
-    async (remaining, checks) => {
-      const port = missing({
-        listChanges: vi.fn().mockResolvedValue({
-          outcome: "ok",
-          value: {
-            changes: [],
-            nextPageToken: null,
-            nextCursor: "calendly.v1.0.4",
-            rateLimit: { remaining, resetAt: null },
-          },
-        }),
-      });
-      const { result } = calendlyRun(port);
-      await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
-      expect(vi.mocked(port.checkSubscription).mock.calls.length > 0).toBe(
-        checks,
-      );
-    },
-  );
-
   it("abandons the re-create without failing when its claim is gone, so a settled reconnect keeps its subscription", async () => {
     const port = missing();
     const { result, store } = calendlyRun(port);
@@ -736,7 +705,7 @@ describe("booking sync subscription repair", () => {
     });
   });
 
-  it("does not check the subscription after a catch-up Calendly stopped for rate", async () => {
+  it("repairs first, so a catch-up that then spends Calendly's whole allowance cannot hold it back", async () => {
     const port = missing({
       listChanges: vi.fn().mockResolvedValue({
         outcome: "ok",
@@ -749,9 +718,13 @@ describe("booking sync subscription repair", () => {
       }),
     });
     const { result, store } = calendlyRun(port);
-    await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
-    expect(port.checkSubscription).not.toHaveBeenCalled();
+    await expect(result).resolves.toMatchObject({
+      outcome: "reconciled",
+      subscriptionRepaired: true,
+    });
+    expect(store.replaceBookingSubscription).toHaveBeenCalledTimes(1);
     expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
+      outcome: "reconciled",
       syncToken: "calendly.v1.0.4",
     });
   });
@@ -764,6 +737,7 @@ describe("booking sync subscription repair", () => {
       outcome: "claim_lost",
       subscriptionRepaired: false,
     });
+    expect(port.listChanges).not.toHaveBeenCalled();
     expect(port.deleteSubscription).toHaveBeenCalledWith(
       "at",
       expect.objectContaining({

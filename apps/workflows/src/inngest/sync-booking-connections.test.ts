@@ -500,7 +500,7 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     });
     expect(r.applied).toEqual([]);
     expect(r.sleeps).toEqual([]);
-    expect(r.requests("webhook_subscription_get")).toEqual([]);
+    expect(r.requests("webhook_subscription_get")).toHaveLength(1);
   });
 
   it("waits once for a short reset and carries on", async () => {
@@ -601,14 +601,40 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     });
   });
 
-  it("leaves the subscription alone when the catch-up left Calendly's allowance too low for a repair", async () => {
-    const r = await calendlyRig(12);
-    r.fake.setSubscriptionState(r.state.subscriptionId, "disabled");
-    r.fake.setRateLimit({ limit: 30, windowSeconds: 60 });
+  it("re-creates a disabled subscription in the first run of a Free-plan cycle whose catch-up then spends the rest of the minute", async () => {
+    const r = await calendlyRig(30);
+    const disabled = r.state.subscriptionId;
+    r.fake.setSubscriptionState(disabled, "disabled");
+    r.fake.setRateLimit({ limit: 50, windowSeconds: 60 });
 
-    await r.hour();
+    const first = await r.hour();
+    expect(first).toMatchObject({
+      outcomes: { reconciled: 1 },
+      subscriptionsRepaired: 1,
+    });
+    expect(r.state.subscriptionId).not.toBe(disabled);
+    expect(r.fake.subscriptions().map((item) => item.state)).toEqual([
+      "active",
+    ]);
+    // The repair's seven requests come first; the catch-up then stops at the
+    // reserve partway through the candidates.
+    const createdAt = r.fake.requests.findIndex(
+      (request) => request.endpoint === "webhook_subscription_create",
+    );
+    const firstEvents = r.fake.requests.findIndex(
+      (request) =>
+        request.endpoint === "scheduled_events" &&
+        request.query.invitee_email !== undefined,
+    );
+    expect(createdAt).toBeLessThan(firstEvents);
+    expect(r.fake.requests).toHaveLength(45);
+    const resumeFrom = "calendly.v1.19.0";
+    expect(r.state.syncToken).toBe(resumeFrom);
+    expect(r.applied).toHaveLength(19);
+
+    const second = await r.hour();
+    expect(second).toMatchObject({ subscriptionsRepaired: 0 });
+    expect(r.applied).toEqual(r.invitees);
     expect(r.state.status).toBe("connected");
-    expect(r.requests("webhook_subscription_get")).toEqual([]);
-    expect(r.requests("webhook_subscription_create")).toEqual([]);
   });
 });

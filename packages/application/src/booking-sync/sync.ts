@@ -1,11 +1,9 @@
 import { isMeetingBookingTombstone } from "@provena/contracts";
 
-import { calendlyCatchUpLimits } from "./calendly-catch-up.ts";
 import type {
   BookingProviderResult,
   BookingProviderRuntime,
   BookingProviderRuntimes,
-  BookingRateLimit,
   BookingSyncClaim,
   BookingSyncContext,
   BookingSyncContextStore,
@@ -31,24 +29,6 @@ export type BookingSyncDependencies = Readonly<{
 
 /** At most this many pages of changes are read per connection per run. */
 export const bookingSyncPageLimit = 5;
-
-/**
- * Requests one subscription repair can make: the check, the profile read
- * (three probes), then listing Provena's earlier subscriptions, deleting one
- * and creating the new one, twice when Calendly answers 409.
- */
-export const bookingSubscriptionRepairRequests = 10;
-
-/** The repair runs only while the provider's reported allowance covers it and
- * still leaves the catch-up's reserve for the hiring manager's other
- * integrations; an allowance the provider did not report is not a limit. */
-function allowsRepair(rateLimit: BookingRateLimit | null): boolean {
-  return (
-    rateLimit?.remaining == null ||
-    rateLimit.remaining >
-      calendlyCatchUpLimits.reserve + bookingSubscriptionRepairRequests
-  );
-}
 
 export type BookingSyncSummary = Readonly<{
   /** `busy`: another run held the token lease; the claim lapses and the
@@ -154,8 +134,12 @@ async function repairSubscription(
  * replays them through the same door as webhooks. The claim's time cursor is
  * the window start and its sync token the provider's own cursor; a provider
  * that refuses the cursor is read again from the window start. A provider
- * whose runtime sets `repairsSubscription` then has its subscription checked
- * and re-created when missing, while the provider's allowance covers it.
+ * whose runtime sets `repairsSubscription` first has its subscription checked
+ * and re-created when missing, while the minute's allowance is still fresh, so
+ * a catch-up that spends its whole budget every run cannot hold the repair
+ * back; the catch-up then paces on whatever allowance is left. A failed repair
+ * does not stop the catch-up: the run settles failed with the position the
+ * catch-up reached.
  * A token close to expiry is refreshed under the token lease first; a rejected
  * credential settles the connection revoked and any other provider failure
  * degraded. Nothing here runs inside a database transaction.
@@ -232,11 +216,24 @@ export async function syncBookingConnection(
           candidateEmails: context.candidateEmails,
         }
       : { providerUserId: null, candidateEmails: [] };
+  let repairFailure: ProviderFailure | null = null;
+  if (runtime.repairsSubscription && context !== null) {
+    const repair = await repairSubscription(
+      deps,
+      runtime,
+      claim,
+      claimToken,
+      access.token,
+      context,
+    );
+    if (repair.outcome === "claim_lost") return summary("claim_lost", null);
+    if (repair.outcome === "failed") repairFailure = repair.failure;
+    subscriptionRepaired = repair.outcome === "repaired";
+  }
   let cursor = claim.cursor;
   let providerCursor = claim.syncToken;
   let nextCursor: string | null = null;
   let pageToken: string | null = null;
-  let rateLimit: BookingRateLimit | null = null;
   for (let page = 0; page < bookingSyncPageLimit; page += 1) {
     // The window stays fixed while paging; only the stored cursor advances.
     const listed = await runtime.adapter.listChanges(access.token, {
@@ -252,7 +249,6 @@ export async function syncBookingConnection(
       continue;
     }
     if (listed.outcome !== "ok") return rejected(listed);
-    rateLimit = listed.value.rateLimit ?? rateLimit;
     for (const change of listed.value.changes) {
       const applied = await deps.store.applyMeetingBooking(
         claim.connectionId,
@@ -275,31 +271,15 @@ export async function syncBookingConnection(
       break;
     }
   }
-  if (
-    runtime.repairsSubscription &&
-    context !== null &&
-    allowsRepair(rateLimit)
-  ) {
-    const repair = await repairSubscription(
-      deps,
-      runtime,
-      claim,
-      claimToken,
-      access.token,
-      context,
-    );
-    // The catch-up itself finished, so its position is kept even though the
-    // connection is marked unhealthy.
-    if (repair.outcome === "failed")
-      return finish({
-        outcome: "failed",
-        ...(repair.failure.outcome === "unauthorized"
-          ? { errorCode: `${provider}_credential_rejected`, revoked: true }
-          : { errorCode: repair.failure.errorCode, revoked: false }),
-        syncToken: nextCursor,
-      });
-    if (repair.outcome === "claim_lost") return summary("claim_lost", null);
-    subscriptionRepaired = repair.outcome === "repaired";
-  }
+  // The catch-up itself finished, so its position is kept even though the
+  // failed repair marks the connection unhealthy.
+  if (repairFailure !== null)
+    return finish({
+      outcome: "failed",
+      ...(repairFailure.outcome === "unauthorized"
+        ? { errorCode: `${provider}_credential_rejected`, revoked: true }
+        : { errorCode: repairFailure.errorCode, revoked: false }),
+      syncToken: nextCursor,
+    });
   return finish({ outcome: "reconciled", cursor, syncToken: nextCursor });
 }
