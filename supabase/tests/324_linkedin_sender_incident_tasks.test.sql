@@ -89,7 +89,7 @@ select ok((select pg_catalog.pg_get_constraintdef(oid) like '%linkedin_sender_di
   where conname='operator_tasks_type_check' and conrelid='app.operator_tasks'::pg_catalog.regclass),'the task type vocabulary admits LinkedIn sender tasks');
 select ok((select bool_and(pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%'''||task_type||'''%')
   from pg_catalog.pg_constraint constraint_row,
-    pg_catalog.unnest(array['client_passed','calcom_booking_ambiguous','candidate_meeting_cancelled','calcom_connection_unhealthy','candidate_not_booked']) task_type
+    pg_catalog.unnest(array['client_passed','booking_ambiguous','candidate_meeting_cancelled','booking_connection_unhealthy','candidate_not_booked']) task_type
   where constraint_row.conname='operator_tasks_type_check' and constraint_row.conrelid='app.operator_tasks'::pg_catalog.regclass),
   'the LinkedIn vocabulary keeps every task type earlier migrations admit');
 select ok(exists(select 1 from pg_catalog.pg_constraint where conname='operator_tasks_linkedin_sender_incident_check'

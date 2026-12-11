@@ -1412,8 +1412,8 @@
         "scheduling": {
           "label": "Scheduling link",
           "placeholder": "https://cal.com/…",
-          "description": "Use a secure Calendly or Cal.com link.",
-          "invalid": "Enter a valid Calendly or Cal.com HTTPS link."
+          "description": "Use a Cal.com, Calendly or Google Calendar booking page.",
+          "invalid": "Enter a valid Cal.com, Calendly or Google Calendar booking link."
         },
         "target": {
           "label": "Weekly approval target",
@@ -1507,7 +1507,7 @@
           "cancelEdit": "Cancel",
           "saveProperty": "Save",
           "schedulingErrors": {
-            "invalid": "Enter a Calendly or Cal.com HTTPS link with a booking path.",
+            "invalid": "Enter a Cal.com, Calendly or Google Calendar booking link.",
             "conflict": "The scheduling link changed. Reload this Role before saving.",
             "not_found": "This Role is unavailable or archived.",
             "unavailable": "The scheduling link could not be saved. Try again."

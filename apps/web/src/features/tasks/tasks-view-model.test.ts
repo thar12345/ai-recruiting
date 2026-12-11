@@ -32,8 +32,8 @@ describe("Tasks projection", () => {
   it("links booking-sync tasks to the Company card or the Role's Candidates tab", () => {
     const roleId = "00000000-0000-4000-8000-000000000031";
     for (const type of [
-      "calcom_booking_ambiguous",
-      "calcom_connection_unhealthy",
+      "booking_ambiguous",
+      "booking_connection_unhealthy",
     ] as const)
       expect(
         taskDestination(

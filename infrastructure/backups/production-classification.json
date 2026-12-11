@@ -238,19 +238,11 @@
       "disposition": "exported"
     },
     {
-      "name": "app.calcom_accounts",
+      "name": "app.booking_accounts",
       "disposition": "exported"
     },
     {
-      "name": "app.calcom_booking_alerts",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.calcom_bookings",
-      "disposition": "exported"
-    },
-    {
-      "name": "app.calcom_connect_invitations",
+      "name": "app.booking_connect_invitations",
       "disposition": "exported"
     },
     {
@@ -911,6 +903,14 @@
     },
     {
       "name": "app.mcp_oauth_tokens",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.meeting_booking_alerts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.meeting_bookings",
       "disposition": "exported"
     },
     {

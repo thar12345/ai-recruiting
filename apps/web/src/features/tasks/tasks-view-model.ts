@@ -45,8 +45,8 @@ export function taskDestination(task: SlackOperatorTask): string | null {
     case "submission_delivery_failed":
     case "slack_channel_unhealthy":
       return `/companies/${encodeURIComponent(task.companySlug)}#slack-channel`;
-    case "calcom_booking_ambiguous":
-    case "calcom_connection_unhealthy":
+    case "booking_ambiguous":
+    case "booking_connection_unhealthy":
       return `/companies/${encodeURIComponent(task.companySlug)}#booking-sync`;
     case "candidate_meeting_cancelled":
     case "candidate_not_booked":
