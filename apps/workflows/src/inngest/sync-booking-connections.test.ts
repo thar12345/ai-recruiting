@@ -466,6 +466,9 @@ async function calendlyRig(
     user,
     state,
     applied,
+    /** The distinct bookings replayed so far: a run that wraps past the end
+     * of the list can replay a booking an earlier run already did. */
+    appliedSet: () => new Set(applied),
     invitees,
     sleeps,
     store,
@@ -481,7 +484,7 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
       failing: { email: unlistable, status: 400 },
     });
     const resumeAt = "calendly.v1.20.0";
-    const cycleStart = "calendly.v1.0.0";
+    const wrappedTo = "calendly.v1.10.0";
 
     const first = await r.hour();
     expect(first).toMatchObject({ outcomes: { reconciled: 1 } });
@@ -492,73 +495,86 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
       ...r.invitees.slice(4, 20),
     ]);
 
-    await r.hour();
-    expect(r.state.syncToken).toBe(cycleStart);
-    expect(r.applied).toEqual([
-      ...r.invitees.slice(0, 3),
-      ...r.invitees.slice(4),
-    ]);
-
-    await r.hour();
+    // The next run reads to the end, wraps and skips the bad candidate again,
+    // still healthy.
+    const second = await r.hour();
+    expect(second).toMatchObject({
+      outcomes: { reconciled: 1 },
+      skippedCandidates: 1,
+    });
     expect(r.state).toMatchObject({ status: "connected", errorCode: null });
-    expect(r.state.syncToken).toBe(resumeAt);
+    expect(r.appliedSet()).toEqual(
+      new Set([...r.invitees.slice(0, 3), ...r.invitees.slice(4)]),
+    );
+    expect(r.state.syncToken).toBe(wrappedTo);
   });
 
-  it("keeps the progress of a run a 5xx ends and moves past the failing candidate", async () => {
+  it("keeps the connection healthy every hour when one candidate keeps answering 503", async () => {
     const r = await calendlyRig(30, {
       failing: { email: "candidate-05@example.test", status: 503 },
     });
 
     const first = await r.hour();
     expect(first).toMatchObject({
-      outcomes: { failed: 1 },
+      outcomes: { reconciled: 1 },
       skippedCandidates: 1,
+    });
+    expect(r.state).toMatchObject({ status: "connected", errorCode: null });
+    expect(r.applied).toEqual([
+      ...r.invitees.slice(0, 5),
+      ...r.invitees.slice(6, 20),
+    ]);
+    const stoppedAt = "calendly.v1.20.0";
+    expect(r.state.syncToken).toBe(stoppedAt);
+
+    const second = await r.hour();
+    expect(second).toMatchObject({
+      outcomes: { reconciled: 1 },
+      skippedCandidates: 1,
+    });
+    expect(r.state.status).toBe("connected");
+    expect(r.appliedSet()).toEqual(
+      new Set([...r.invitees.slice(0, 5), ...r.invitees.slice(6)]),
+    );
+  });
+
+  it("keeps the connection healthy when the first candidate times out every hour, reading the others", async () => {
+    const r = await calendlyRig(3, {
+      failing: { email: "candidate-00@example.test", status: 503 },
+    });
+
+    for (let hour = 0; hour < 2; hour += 1) {
+      const result = await r.hour();
+      expect(result).toMatchObject({
+        outcomes: { reconciled: 1 },
+        skippedCandidates: 1,
+      });
+      expect(r.state.status).toBe("connected");
+      expect(r.state.syncToken).toBe("calendly.v1.0.0");
+    }
+    expect(r.appliedSet()).toEqual(new Set(r.invitees.slice(1)));
+  });
+
+  it("degrades the connection through the streak in an outage where every request answers 503", async () => {
+    const r = await calendlyRig(5);
+    r.breakEventsWith(
+      async () =>
+        new Response(JSON.stringify({ title: "Unavailable" }), {
+          status: 503,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+
+    const result = await r.hour();
+    expect(result).toMatchObject({
+      outcomes: { failed: 1 },
+      skippedCandidates: 3,
     });
     expect(r.state).toMatchObject({
       status: "degraded",
       errorCode: "calendly_unavailable",
     });
-    expect(r.applied).toEqual(r.invitees.slice(0, 5));
-    const pastFailure = "calendly.v1.6.0";
-    expect(r.state.syncToken).toBe(pastFailure);
-
-    const second = await r.hour();
-    expect(second).toMatchObject({
-      outcomes: { reconciled: 1 },
-      skippedCandidates: 0,
-    });
-    expect(r.state.status).toBe("connected");
-    expect(r.applied).toEqual([
-      ...r.invitees.slice(0, 5),
-      ...r.invitees.slice(6, 26),
-    ]);
-
-    await r.hour();
-    expect(r.applied).toEqual([
-      ...r.invitees.slice(0, 5),
-      ...r.invitees.slice(6),
-    ]);
-    expect(r.state.syncToken).toBe("calendly.v1.0.0");
-  });
-
-  it("never pins the cycle on a first candidate that times out every hour", async () => {
-    const r = await calendlyRig(3, {
-      failing: { email: "candidate-00@example.test", status: 503 },
-    });
-    const pastFirst = "calendly.v1.1.0";
-
-    await r.hour();
-    expect(r.state.status).toBe("degraded");
-    expect(r.state.syncToken).toBe(pastFirst);
     expect(r.applied).toEqual([]);
-
-    await r.hour();
-    expect(r.state.status).toBe("connected");
-    expect(r.applied).toEqual(r.invitees.slice(1));
-    expect(r.state.syncToken).toBe("calendly.v1.0.0");
-
-    await r.hour();
-    expect(r.state.syncToken).toBe(pastFirst);
   });
 
   it("marks the connection degraded, not healthy, when every candidate fails alike", async () => {
@@ -579,15 +595,16 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     });
     expect(r.state.syncToken).toBe(pastStreak);
 
-    // The two candidates left before the cycle wraps fail alike too, so the
-    // connection stays degraded rather than turning healthy for an hour.
+    // The next run wraps past the end of the list, so its streak still sees
+    // three candidates: the connection stays degraded rather than turning
+    // healthy for an hour.
     const second = await r.hour();
     expect(second).toMatchObject({
       outcomes: { failed: 1 },
-      skippedCandidates: 2,
+      skippedCandidates: 3,
     });
     expect(r.state.status).toBe("degraded");
-    expect(r.state.syncToken).toBe("calendly.v1.0.0");
+    expect(r.state.syncToken).toBe("calendly.v1.1.0");
     expect(r.applied).toEqual([]);
   });
 
@@ -612,11 +629,11 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     ).toBe(40);
 
     await r.hour();
-    expect(r.state.syncToken).toBe("calendly.v1.0.0");
-    expect(r.applied).toEqual(r.invitees);
+    expect(r.state.syncToken).toBe("calendly.v1.10.0");
+    expect(r.appliedSet()).toEqual(new Set(r.invitees));
 
     await r.hour();
-    expect(r.state.syncToken).toBe("calendly.v1.20.0");
+    expect(r.state.syncToken).toBe("calendly.v1.0.0");
     expect(r.state.status).toBe("connected");
     expect(JSON.stringify(first)).not.toContain("example.test");
     for (const request of r.requests("scheduled_events"))
@@ -634,8 +651,8 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     expect(r.sleeps).toEqual([]);
 
     await r.hour();
-    expect(r.applied).toEqual(r.invitees);
-    expect(r.state.syncToken).toBe("calendly.v1.0.0");
+    expect(r.appliedSet()).toEqual(new Set(r.invitees));
+    expect(r.state.syncToken).toBe("calendly.v1.2.0");
   });
 
   it("keeps the position and the connection healthy on a 429 with a distant reset", async () => {
@@ -748,11 +765,9 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     expect(r.store.replaceBookingSubscription).not.toHaveBeenCalled();
 
     await r.hour();
-    expect(r.applied).toEqual(r.invitees);
-    expect(r.state).toMatchObject({
-      status: "connected",
-      syncToken: "calendly.v1.0.0",
-    });
+    expect(r.appliedSet()).toEqual(new Set(r.invitees));
+    expect(r.state.status).toBe("connected");
+    expect(r.state.syncToken).toBe("calendly.v1.10.0");
   });
 
   it("re-creates a disabled subscription in the first run of a Free-plan cycle whose catch-up then spends the rest of the minute", async () => {
@@ -788,7 +803,7 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
 
     const second = await r.hour();
     expect(second).toMatchObject({ subscriptionsRepaired: 0 });
-    expect(r.applied).toEqual(r.invitees);
+    expect(r.appliedSet()).toEqual(new Set(r.invitees));
     expect(r.state.status).toBe("connected");
   });
 });

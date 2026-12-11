@@ -184,33 +184,33 @@ the adapter's `listChanges` and
    so a spent allowance never marks the connection unhealthy. A 401 marks the
    connection revoked; a 403 is a scope or account refusal and marks it
    degraded with `calendly_scope_missing` or `calendly_access_refused`, so the
-   webhook route keeps answering. Any other failure of one candidate's request
-   skips that candidate for the cycle and keeps the events read before it; the
-   next cycle tries it again. The run's result counts the candidates skipped
-   (`skippedCandidates`).
-   - A failure Calendly will repeat, such as a 400 for an address it will not
-     filter on or an answer that does not parse, is a fault in that
-     candidate's data: reconnecting cannot fix it, so the run carries on and
-     the connection stays healthy. The same code on three candidates in a row
-     is a fault of the whole connection instead: the run ends degraded with
-     that code and stores the position past the third, so the next run moves
-     on, while a fault of the whole connection fails the next three as well
-     and keeps it degraded. So does a run that reaches the end of the list
-     without reading any candidate, every one it tried failing with the same
-     code, which also means a Company whose only candidates all fail that way
-     stays degraded.
-   - A failure worth retrying, such as a 5xx or a timeout, ends the run
-     degraded with its code and stores the position past that candidate. A
-     candidate that times out every hour, the cycle's first included, is
-     retried next cycle and never pins the Company at its email.
+   webhook route keeps answering. Any other failure of one candidate's request,
+   retryable or not, skips that candidate, keeps the events read before it and
+   carries on in the same run; a later run tries it again. The run's result
+   counts the candidates skipped (`skippedCandidates`).
+   - One candidate failing is about that candidate: a 400 for an address
+     Calendly will not filter on, an answer that does not parse, or a request
+     that keeps timing out or answering a 5xx. Reconnecting cannot fix any of
+     them, so the connection stays healthy.
+   - The only failure that marks the connection unhealthy is the same code on
+     three candidates in a row, retryable or not, as an outage or a response
+     Calendly changed shape for produces. The run then ends degraded with that
+     code and stores the position past the third, so the next run moves on,
+     while a lasting fault fails the next three as well and keeps it degraded.
+     Because a run carries on past the end of the list (step 5), it sees three
+     in a row from any starting point once the Company has three candidates.
+     One or two failing candidates only ever count as skipped.
 5. The call returns where it stopped, `calendly.v1.<email index>.<event offset>`,
    as the next position. `private.finish_booking_sync` stores it as the
    account's `sync_token`, and the next run resumes from it. A run whose
    subscription repair failed still runs the catch-up and stores its position,
-   so a failing repair never holds the catch-up on the same candidates. Once
-   the last email is read the position wraps to the start. The emails are
-   lowercased, deduplicated and sorted, so an index names the same address on
-   every run that receives the same candidates.
+   so a failing repair never holds the catch-up on the same candidates. A run
+   that reads the last email carries on from the first within the same run,
+   trying each candidate at most once. It stops at its budget, on a failure
+   that ends it, or back where it began, and stores where it stopped. A stored position past a list that has since
+   shrunk starts the list over. The emails are lowercased, deduplicated and
+   sorted, so an index names the same address on every run that receives the
+   same candidates.
 6. The position is numbers only, so it never holds an email.
    `booking_accounts_sync_token_check` admits only that shape for Calendly, and
    a stored position the adapter cannot read is refused as `cursor_invalid`,

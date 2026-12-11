@@ -774,9 +774,10 @@ describe("Calendly booking adapter", () => {
         tokens.accessToken,
         query(user, candidates, first.nextCursor),
       );
-      expect(second.nextCursor).toBe("calendly.v1.0.0");
-      expect([...first.changes, ...second.changes].map(uidOf)).toEqual(
-        expected,
+      // The second run reads to the end, then carries on from the start.
+      expect(second.nextCursor).toBe("calendly.v1.15.0");
+      expect(new Set([...first.changes, ...second.changes].map(uidOf))).toEqual(
+        new Set(expected),
       );
     });
 

@@ -63,12 +63,15 @@ type SubscriptionRepair =
 /**
  * Reads the stored subscription and, when the provider reports it missing (a
  * disabled Calendly subscription included), creates a new one with a new
- * secret and stores both through the claim fence. A provider that refuses for
- * rate, with or without telling when to retry, is skipped until the next run
- * rather than failing the connection. A subscription created for a claim that
- * was lost meanwhile is deleted again, so nothing is left delivering with a
- * secret Provena did not keep; a delete that fails is reported in the run's
- * summary.
+ * secret and stores both through the claim fence. A refusal for rate, with or
+ * without telling when to retry, leaves the repair to the next run: refusing
+ * the check itself is `skipped` and leaves the connection as the catch-up
+ * finds it, while refusing the profile read or the create of a subscription
+ * already known missing is `deferred`, and the run then settles degraded as
+ * `<provider>_subscription_missing`, since no webhooks are arriving. A
+ * subscription created for a claim that was lost meanwhile is deleted again,
+ * so nothing is left delivering with a secret Provena did not keep; a delete
+ * that fails is reported in the run's summary.
  *
  * Creating replaces every Provena subscription at the callback URL, so a
  * reconnect whose setup creates its own subscription at the same moment can
