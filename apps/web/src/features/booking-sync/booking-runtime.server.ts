@@ -5,6 +5,10 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { bookingProviders, type BookingProvider } from "@provena/contracts";
 import { createBookingSecretCipher } from "@provena/integrations/booking-sync/ingress";
 import { calcomAuthorizationUrl } from "@provena/integrations/calcom/ingress";
+import {
+  buildCalendlyAuthorizeUrl,
+  calendlyCodeChallenge,
+} from "@provena/integrations/calendly/ingress";
 
 import { bookingOAuthReturns } from "./booking-oauth-return";
 
@@ -64,6 +68,41 @@ function calcomRuntime(
   });
 }
 
+/**
+ * Calendly connects by OAuth alone, so it is offered only with its client
+ * pair, which the config sets only beside a valid key. The consent URL
+ * carries the S256 challenge of the attempt's verifier; the verifier itself
+ * stays encrypted in the database until the worker exchanges the code.
+ */
+function calendlyRuntime(
+  config: WebServerConfig,
+): BookingProviderWebRuntime | null {
+  const key = config.calendlyTokenEncryptionKey;
+  const oauth = config.calendlyOAuth;
+  const callback = bookingOAuthReturns.calendly;
+  if (key === undefined || oauth === undefined || callback === undefined)
+    return null;
+  const redirectUri = new URL(
+    callback.callbackPath,
+    config.appOrigin,
+  ).toString();
+  return Object.freeze({
+    provider: "calendly",
+    cipher: createBookingSecretCipher("calendly", [{ version: 1, key }]),
+    apiKey: false,
+    oauth: Object.freeze({
+      redirectUri,
+      authorizationUrl: (state: string, verifier: string) =>
+        buildCalendlyAuthorizeUrl({
+          clientId: oauth.clientId,
+          redirectUri,
+          state,
+          codeChallenge: calendlyCodeChallenge(verifier),
+        }),
+    }),
+  });
+}
+
 const builders: Readonly<
   Partial<
     Record<
@@ -71,7 +110,7 @@ const builders: Readonly<
       (config: WebServerConfig) => BookingProviderWebRuntime | null
     >
   >
-> = Object.freeze({ calcom: calcomRuntime });
+> = Object.freeze({ calcom: calcomRuntime, calendly: calendlyRuntime });
 
 /**
  * Every booking provider this deployment can offer, keyed by provider. A

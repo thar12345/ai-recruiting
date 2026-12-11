@@ -473,6 +473,7 @@ export {
 export {
   createBookingSyncRepository,
   type BookingWebhookIntakeStore,
+  type BookingWebhookTarget,
 } from "./booking-sync-repository.ts";
 export {
   createBookingReviewRepository,

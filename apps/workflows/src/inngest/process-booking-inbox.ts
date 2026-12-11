@@ -13,7 +13,7 @@ const workerId = "process-calcom-inbox-v1";
 const claimBatchSize = 10;
 const claimLeaseSeconds = 120;
 /** The providers whose deliveries reach the webhook inbox. */
-const bookingWebhookProviders = Object.freeze(["calcom"] as const);
+const bookingWebhookProviders = Object.freeze(["calcom", "calendly"] as const);
 
 /** Eight retries cover a database outage around a batch; each delivery keeps
  * its own bounded failure budget in the inbox. */

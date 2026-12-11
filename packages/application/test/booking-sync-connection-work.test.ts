@@ -394,6 +394,254 @@ describe("booking connection work", () => {
         errorCode: "calcom_token_missing",
       });
     });
+
+    const revoking = (
+      revokeTokens: BookingProviderAdapter["revokeTokens"] = vi
+        .fn()
+        .mockResolvedValue({ outcome: "ok", value: null }),
+      overrides: Partial<BookingProviderAdapter> = {},
+    ) => adapter({ revokeTokens, ...overrides });
+
+    it("revokes both tokens once the subscription is removed", async () => {
+      const port = revoking();
+      await expect(run(teardown(), port).result).resolves.toMatchObject({
+        outcome: "torn_down",
+      });
+      expect(port.revokeTokens).toHaveBeenCalledWith({
+        accessToken: "at",
+        refreshToken: "rt",
+      });
+      const deleteOrder = vi.mocked(port.deleteSubscription).mock
+        .invocationCallOrder[0]!;
+      const revokeOrder = vi.mocked(port.revokeTokens!).mock
+        .invocationCallOrder[0]!;
+      expect(deleteOrder).toBeLessThan(revokeOrder);
+    });
+
+    it("revokes the refresh token a refresh just rotated, not the spent one", async () => {
+      const port = revoking();
+      await expect(
+        run(teardown({ accessTokenExpiresAt: "2026-11-24T23:00:00Z" }), port)
+          .result,
+      ).resolves.toMatchObject({ outcome: "torn_down" });
+      expect(port.revokeTokens).toHaveBeenCalledWith({
+        accessToken: "fresh",
+        refreshToken: "rt2",
+      });
+    });
+
+    it("revokes only the access token when there is no refresh token", async () => {
+      const port = revoking();
+      await expect(
+        run(teardown({ refreshTokenEnvelope: null }), port).result,
+      ).resolves.toMatchObject({ outcome: "torn_down" });
+      expect(port.revokeTokens).toHaveBeenCalledWith({
+        accessToken: "at",
+        refreshToken: null,
+      });
+    });
+
+    it("retries a failed revoke and counts a refused token as revoked", async () => {
+      const failing = revoking(
+        vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_unavailable",
+          retryable: true,
+        }),
+      );
+      const { result, settle } = run(teardown(), failing);
+      await expect(result).resolves.toMatchObject({
+        outcome: "retry",
+        errorCode: "calendly_unavailable",
+      });
+      expect(settledWith(settle)).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+        revoked: false,
+        credentialConsumed: false,
+      });
+      const refused = revoking(
+        vi.fn().mockResolvedValue({ outcome: "unauthorized", status: 401 }),
+      );
+      await expect(run(teardown(), refused).result).resolves.toMatchObject({
+        outcome: "torn_down",
+      });
+    });
+
+    it("settles a revoke a retry cannot change as a failure it does not retry", async () => {
+      const refused = revoking(
+        vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_revoke_refused",
+          retryable: false,
+        }),
+      );
+      const { result, settle } = run(teardown(), refused);
+      await expect(result).resolves.toEqual({
+        outcome: "failed",
+        provider: "calcom",
+        connectionId,
+        errorCode: "calendly_revoke_refused",
+      });
+      expect(settledWith(settle)).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_revoke_refused",
+        retryable: false,
+        revoked: false,
+        credentialConsumed: false,
+      });
+    });
+
+    it("does not revoke when the subscription delete fails", async () => {
+      const port = revoking(undefined, {
+        deleteSubscription: vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_unavailable",
+          retryable: true,
+        }),
+      });
+      await expect(run(teardown(), port).result).resolves.toMatchObject({
+        outcome: "retry",
+      });
+      expect(port.revokeTokens).not.toHaveBeenCalled();
+    });
+
+    it("fails closed on an unreadable refresh token before any provider call", async () => {
+      const port = revoking();
+      await expect(
+        run(teardown({ refreshTokenEnvelope: "garbage" }), port).result,
+      ).resolves.toMatchObject({
+        outcome: "failed",
+        errorCode: "calcom_token_unreadable",
+      });
+      expect(port.deleteSubscription).not.toHaveBeenCalled();
+      expect(port.revokeTokens).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a provider that removes the old subscription first", () => {
+    const oauthClaim = (overrides: Partial<BookingConnectionWorkClaim> = {}) =>
+      claim({
+        authKind: "oauth",
+        credentialEnvelope: "enc:authorization_code:code",
+        verifierEnvelope: "enc:pkce_verifier:verifier",
+        ...overrides,
+      });
+    const removing = (overrides: Partial<BookingProviderAdapter> = {}) =>
+      adapter({ setupRemovesSubscription: true, ...overrides });
+    const createFails = {
+      createSubscription: vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+      }),
+    };
+    const createFailsAfterDelete = {
+      createSubscription: vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+        subscriptionRemoved: true,
+      }),
+    };
+
+    it("leaves a setup that failed at the subscription before any delete alone", async () => {
+      const { settle } = run(oauthClaim(), removing(createFails));
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+        revoked: false,
+        credentialConsumed: true,
+      });
+    });
+
+    it("marks a setup that failed after deleting the old subscription as at risk", async () => {
+      const { result, settle } = run(
+        oauthClaim(),
+        removing(createFailsAfterDelete),
+      );
+      await expect(result).resolves.toMatchObject({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+      });
+      expect(settledWith(settle)).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+        revoked: false,
+        credentialConsumed: true,
+        subscriptionAtRisk: true,
+      });
+    });
+
+    it("marks a subscription returned without its creator as at risk, whether or not its cleanup worked", async () => {
+      const port = removing({
+        createSubscription: vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_subscription_creator_missing",
+          retryable: false,
+          subscriptionRemoved: true,
+        }),
+      });
+      const { settle } = run(oauthClaim(), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toMatchObject({
+        errorCode: "calendly_subscription_creator_missing",
+        subscriptionAtRisk: true,
+      });
+    });
+
+    it("marks a setup that threw at the subscription as at risk", async () => {
+      const port = removing({
+        createSubscription: vi.fn().mockRejectedValue(new Error("network")),
+      });
+      const { settle } = run(oauthClaim(), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toMatchObject({
+        errorCode: "calcom_call_failed",
+        subscriptionAtRisk: true,
+      });
+    });
+
+    it("marks a retried OAuth setup as at risk wherever it fails", async () => {
+      const port = removing({
+        obtainTokens: vi
+          .fn()
+          .mockResolvedValue({ outcome: "unauthorized", status: 401 }),
+      });
+      const { settle } = run(oauthClaim({ attempt: 2 }), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toMatchObject({
+        errorCode: "calcom_oauth_rejected",
+        subscriptionAtRisk: true,
+      });
+    });
+
+    it("leaves a first attempt that failed before the subscription alone", async () => {
+      const port = removing({
+        readProfile: vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_scope_missing",
+          retryable: false,
+        }),
+      });
+      const { settle } = run(oauthClaim(), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).not.toHaveProperty("subscriptionAtRisk");
+      expect(port.createSubscription).not.toHaveBeenCalled();
+    });
+
+    it("leaves a provider that adds beside the old subscription alone", async () => {
+      const { settle } = run(
+        oauthClaim({ attempt: 2 }),
+        adapter(createFailsAfterDelete),
+      );
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).not.toHaveProperty("subscriptionAtRisk");
+    });
   });
 
   it("reports a lost claim", async () => {

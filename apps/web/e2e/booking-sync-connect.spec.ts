@@ -193,7 +193,7 @@ for (const width of [1440, 320]) {
     }
   });
 
-  test(`a hiring manager with Calendly live is told to disconnect it first at ${width}px`, async ({
+  test(`a hiring manager with Calendly live is offered only a Calendly reconnect at ${width}px`, async ({
     page,
     browser,
     syntheticSession,
@@ -219,12 +219,21 @@ for (const width of [1440, 320]) {
       const hm = await outsider.newPage();
       await hm.goto(connectionUrl);
       const calendly = { provider: providerNames.calendly };
+      const note = hm.getByRole("main").getByRole("note");
+      await expect(note).toContainText(
+        fill(publicCopy.liveProvider.title, calendly),
+      );
+      await expect(note).toContainText(
+        fill(publicCopy.liveProvider.description, calendly),
+      );
+      await expect(hm.getByRole("main").getByRole("alert")).toHaveCount(0);
+      // Calendly can be reconnected; cal.com is not offered while it is live.
       await expect(
-        hm.getByText(fill(publicCopy.otherProvider.title, calendly)),
-      ).toBeVisible();
+        hm.getByRole("button", { name: fill(publicCopy.reconnect, calendly) }),
+      ).toBeEnabled();
       await expect(
-        hm.getByText(fill(publicCopy.otherProvider.description, calendly)),
-      ).toBeVisible();
+        hm.getByRole("heading", { level: 2, name: providerNames.calcom }),
+      ).toHaveCount(0);
       await expect(hm.getByLabel(publicCopy.calcom.apiKeyLabel)).toHaveCount(0);
       await expectNoAccessibilityViolations({
         page: hm,

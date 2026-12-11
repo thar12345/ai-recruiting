@@ -18,7 +18,14 @@ export function bookingTokenExpired(
 }
 
 export type UsableAccessToken =
-  | Readonly<{ ok: true; token: string }>
+  | Readonly<{
+      ok: true;
+      token: string;
+      /** The connection's current refresh envelope when the call went through
+       * the lease, which may differ from the caller's after a refresh; absent
+       * when the caller's own envelopes are current. */
+      refreshTokenEnvelope?: string | null;
+    }>
   | Readonly<{
       ok: false;
       /** Another run holds the lease; nothing was spent, so try again later. */
@@ -77,7 +84,7 @@ export async function usableBookingAccessToken(
       const token = cipher.decrypt("access_token", lease.accessTokenEnvelope);
       return token === null
         ? { ok: false, reason: "unreadable" }
-        : { ok: true, token };
+        : { ok: true, token, refreshTokenEnvelope: lease.refreshTokenEnvelope };
     }
     const refresh =
       lease.refreshTokenEnvelope === null
@@ -87,6 +94,12 @@ export async function usableBookingAccessToken(
     const refreshed = await adapter.refreshTokens(refresh);
     if (refreshed.outcome !== "ok")
       return { ok: false, reason: "provider", result: refreshed };
+    // A provider that does not rotate the refresh token omits it; the stored
+    // one stays valid and must not be erased.
+    const refreshTokenEnvelope =
+      refreshed.value.refreshToken === null
+        ? lease.refreshTokenEnvelope
+        : cipher.encrypt("refresh_token", refreshed.value.refreshToken);
     const stored = await deps.store.storeBookingTokens(
       connection.connectionId,
       leaseToken,
@@ -96,17 +109,16 @@ export async function usableBookingAccessToken(
           "access_token",
           refreshed.value.accessToken,
         ),
-        // A provider that does not rotate the refresh token omits it; the
-        // stored one stays valid and must not be erased.
-        refreshTokenEnvelope:
-          refreshed.value.refreshToken === null
-            ? lease.refreshTokenEnvelope
-            : cipher.encrypt("refresh_token", refreshed.value.refreshToken),
+        refreshTokenEnvelope,
         accessTokenExpiresAt: refreshed.value.expiresAt?.toISOString() ?? null,
       },
     );
     if (stored !== "stored") return { ok: false, reason: "conflict" };
-    return { ok: true, token: refreshed.value.accessToken };
+    return {
+      ok: true,
+      token: refreshed.value.accessToken,
+      refreshTokenEnvelope,
+    };
   } finally {
     await deps.store
       .releaseBookingTokenLease(connection.connectionId, leaseToken)

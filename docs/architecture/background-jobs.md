@@ -210,6 +210,10 @@ and external event id.
 - Both call `private.accept_webhook_event`, which upserts the dedupe key, inserts
   the inbox row and appends a `webhook.process.requested.v1` outbox row in one
   transaction.
+- Booking intake from cal.com and Calendly is under
+  `apps/workflows/src/app/api/webhooks/`. It calls
+  `private.accept_booking_webhook` instead, and `process-calcom-inbox-v1` claims
+  those rows. See [booking-sync.md](booking-sync.md).
 - `process-webhook-inbox-v1` and `process-slack-inbox-v1` claim rows through the
   provider-filtered `private.claim_webhook_deliveries`. A wake for the other
   provider claims nothing.

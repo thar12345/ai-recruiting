@@ -432,6 +432,11 @@ async function main() {
       },
       {
         allowed: true,
+        name: "Calendly connect ingress",
+        source: 'import "@provena/integrations/calendly/ingress";',
+      },
+      {
+        allowed: true,
         name: "Slack interactive replies",
         source: 'import "@provena/integrations/slack/interactive";',
       },
@@ -548,6 +553,11 @@ async function main() {
         allowed: false,
         name: "booking sync provider execution",
         source: 'import "@provena/integrations/booking-sync/execution";',
+      },
+      {
+        allowed: false,
+        name: "Calendly provider execution",
+        source: 'import "@provena/integrations/calendly/execution";',
       },
       {
         allowed: false,

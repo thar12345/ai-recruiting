@@ -399,6 +399,63 @@ describe("workflows environment", () => {
     ).toThrow(/CALCOM_TOKEN_ENCRYPTION_KEY/u);
   });
 
+  it("reads the Calendly key and OAuth pair, and refuses half a pair or a malformed key", () => {
+    const key = Buffer.alloc(32, 9).toString("base64");
+    const unset = parseWorkflowsEnv(hostedWorkflowsEnv);
+    expect(unset.calendlyTokenEncryptionKey).toBeUndefined();
+    expect(unset.calendlyOAuth).toBeUndefined();
+    const configured = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+      CALENDLY_OAUTH_CLIENT_ID: "client",
+      CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.calendlyTokenEncryptionKey).toBe(key);
+    expect(configured.calendlyOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    expect(Object.isFrozen(configured.calendlyOAuth)).toBe(true);
+    expect(configured.calcomOAuth).toBeUndefined();
+    for (const malformed of ["c2hvcnQ=", `${key}=`, key.replace("=", "")]) {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          CALENDLY_TOKEN_ENCRYPTION_KEY: malformed,
+        }),
+      ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
+    }
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+        CALENDLY_OAUTH_CLIENT_ID: "client",
+      }),
+    ).toThrow(/CALENDLY_OAUTH_CLIENT_SECRET/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_OAUTH_CLIENT_ID/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALENDLY_OAUTH_CLIENT_ID: "client",
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_TOKEN_ENCRYPTION_KEY: key,
+        CALENDLY_OAUTH_CLIENT_ID: "client",
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
+  });
+
   it("parses only the exact three distinct internal Slack user IDs", () => {
     const config = parseWorkflowsEnv({
       ...hostedWorkflowsEnv,

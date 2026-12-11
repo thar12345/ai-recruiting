@@ -35,6 +35,11 @@ function templatePath(path: string): string {
       /(^|\/)connect\/calcom\/(?!callback(?:$|[/?#]))[^/]+/gu,
       "$1connect/calcom/[id]",
     )
+    // Calendly has only its callback; any other leaf is treated as a token.
+    .replace(
+      /(^|\/)connect\/calendly\/(?!callback(?:$|[/?#]))[^/]+/gu,
+      "$1connect/calendly/[id]",
+    )
     .replace(/(^|\/)connect\/calendar\/[^/]+/gu, "$1connect/calendar/[id]")
     .replace(
       /(^|\/)connect\/mcp\/authorize\/[^/]+/gu,
