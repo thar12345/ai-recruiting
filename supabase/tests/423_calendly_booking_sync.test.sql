@@ -3,7 +3,7 @@
 -- reads a webhook target that tells a removed connection from an unknown one,
 -- and a sync context with the candidate emails a booking could match.
 begin;
-select plan(84);
+select plan(108);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42300000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -131,14 +131,15 @@ insert into app.booking_accounts(provider_connection_id, provider, company_id, h
   (pg_temp.u(46), 'calendly', pg_temp.u(21), 'failed@example.test', 'oauth', null, null, null, null, null, null,
     now() - interval '1 hour');
 
--- Candidates. Ann, Ben, Cat, Dan, Eve and Jo are introduced on the Calendly
+-- Candidates. Ann, Ben, Cat, Dan, Eve, Gwen, Hugo and Jo are introduced on the Calendly
 -- Role; Fay on the cal.com Role; Kim on both; Hal and Ida are client approved;
 -- Gil is submitted; Lee is introduced at Company B.
 insert into app.people(id, full_name) values
   (pg_temp.u(51), 'Ann Synthetic'), (pg_temp.u(52), 'Ben Synthetic'), (pg_temp.u(53), 'Cat Synthetic'),
   (pg_temp.u(54), 'Dan Synthetic'), (pg_temp.u(55), 'Eve Synthetic'), (pg_temp.u(56), 'Fay Synthetic'),
   (pg_temp.u(57), 'Gil Synthetic'), (pg_temp.u(58), 'Hal Synthetic'), (pg_temp.u(59), 'Ida Synthetic'),
-  (pg_temp.u(60), 'Jo Synthetic'), (pg_temp.u(61), 'Kim Synthetic'), (pg_temp.u(62), 'Lee Synthetic');
+  (pg_temp.u(60), 'Jo Synthetic'), (pg_temp.u(61), 'Kim Synthetic'), (pg_temp.u(62), 'Lee Synthetic'),
+  (pg_temp.u(63), 'Gwen Synthetic'), (pg_temp.u(64), 'Hugo Synthetic');
 insert into app.contact_methods(person_id, classification, value, normalized_value, first_seen_at, last_seen_at,
   invalidated_at)
   select v.person_id, 'personal', v.email, v.email, now(), now(), v.invalidated_at
@@ -148,7 +149,8 @@ insert into app.contact_methods(person_id, classification, value, normalized_val
     (pg_temp.u(57), 'gil@example.test', null), (pg_temp.u(58), 'hal@example.test', null),
     (pg_temp.u(59), 'ida@example.test', null), (pg_temp.u(60), 'jo@example.test', null),
     (pg_temp.u(60), 'jo.old@example.test', now()), (pg_temp.u(61), 'kim@example.test', null),
-    (pg_temp.u(62), 'lee@example.test', null)) v(person_id, email, invalidated_at);
+    (pg_temp.u(62), 'lee@example.test', null), (pg_temp.u(63), 'gwen@example.test', null),
+    (pg_temp.u(64), 'hugo@example.test', null)) v(person_id, email, invalidated_at);
 insert into ids
   select v.name, (private.open_candidacy(v.role_id, v.person_id, 'system', null, null, null, null, 'calendly_fixture',
     null, now(), null, null)).candidacy_id
@@ -156,9 +158,10 @@ insert into ids
     ('cat', pg_temp.u(31), pg_temp.u(53)), ('dan', pg_temp.u(31), pg_temp.u(54)), ('eve', pg_temp.u(31), pg_temp.u(55)),
     ('fay', pg_temp.u(32), pg_temp.u(56)), ('gil', pg_temp.u(31), pg_temp.u(57)), ('hal', pg_temp.u(31), pg_temp.u(58)),
     ('ida', pg_temp.u(31), pg_temp.u(59)), ('jo', pg_temp.u(31), pg_temp.u(60)), ('kim_a', pg_temp.u(31), pg_temp.u(61)),
-    ('kim_b', pg_temp.u(32), pg_temp.u(61)), ('lee', pg_temp.u(33), pg_temp.u(62))) v(name, role_id, person_id);
+    ('kim_b', pg_temp.u(32), pg_temp.u(61)), ('lee', pg_temp.u(33), pg_temp.u(62)),
+    ('gwen', pg_temp.u(31), pg_temp.u(63)), ('hugo', pg_temp.u(31), pg_temp.u(64))) v(name, role_id, person_id);
 update app.candidacies c set current_pipeline_state = 'introduced' from ids i
-  where i.id = c.id and i.name in ('ann', 'ben', 'cat', 'dan', 'eve', 'fay', 'jo', 'kim_a', 'kim_b', 'lee');
+  where i.id = c.id and i.name in ('ann', 'ben', 'cat', 'dan', 'eve', 'fay', 'jo', 'kim_a', 'kim_b', 'lee', 'gwen', 'hugo');
 update app.candidacies c set current_pipeline_state = 'client_approved' from ids i
   where i.id = c.id and i.name in ('hal', 'ida');
 update app.candidacies c set current_pipeline_state = 'submitted' from ids i
@@ -251,29 +254,30 @@ select is(pg_temp.follow_up(pg_temp.id('ben')),
   'one booking, one scheduled move and nothing cancelled');
 
 -- 4. A reschedule of a booking never stored, cancellation first: the
--- candidate moves when the successor turns up.
+-- cancellation stores nothing, and the successor's creation matches as usual.
 set local role provena_worker;
 select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('CAT1', 'CAT2', 'cat@example.test'),
-    pg_temp.u(73)) - 'bookingId',
-  pg_catalog.jsonb_build_object('outcome', 'matched', 'candidacyId', pg_temp.id('cat'), 'matchState', 'matched',
-    'transitioned', false),
-  'the cancellation of an unstored original is matched and kept');
+    pg_temp.u(73)), '{"outcome":"dropped"}'::jsonb,
+  'the cancellation of an unstored original is dropped');
 set local role provena_migrator;
-select is(pg_temp.row_of(pg_temp.id('cat')),
-  pg_catalog.jsonb_build_object('uid', pg_temp.calendly_uid('CAT2'), 'previous', pg_temp.calendly_uid('CAT1'),
-    'status', 'rescheduled', 'start', '2026-12-01T15:00:00Z'::timestamptz, 'updated', null, 'cancelledAt', null),
-  'it is kept under the successor uid as rescheduled, with the old time and no update time');
 select is(pg_temp.follow_up(pg_temp.id('cat')),
-  '{"rows":1,"state":"introduced","scheduledEvents":0,"booked":0,"cancelled":0,"cancelledTask":false}'::jsonb,
-  'a rescheduled booking moves nobody and raises nothing');
+  '{"rows":0,"state":"introduced","scheduledEvents":0,"booked":0,"cancelled":0,"cancelledTask":false}'::jsonb,
+  'nothing is stored for Cat, who stays introduced');
+select ok(not exists(select 1 from app.meeting_bookings
+    where booking_uid in (pg_temp.calendly_uid('CAT1'), pg_temp.calendly_uid('CAT2'))),
+  'no booking is stored under either uid, matched or not');
 set local role provena_worker;
 select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('CAT1', 'CAT2', 'cat@example.test'),
     pg_temp.u(73)) - 'bookingId',
-  pg_catalog.jsonb_build_object('outcome', 'updated', 'candidacyId', pg_temp.id('cat'), 'matchState', 'matched',
+  pg_catalog.jsonb_build_object('outcome', 'matched', 'candidacyId', pg_temp.id('cat'), 'matchState', 'matched',
     'transitioned', true),
-  'the successor''s creation is never stale against the kept row and moves the candidate');
+  'the successor''s creation is matched and moves the candidate');
 set local role provena_migrator;
-select is(pg_temp.row_of(pg_temp.id('cat'))->>'status', 'accepted', 'Cat''s booking is accepted');
+select is(pg_temp.row_of(pg_temp.id('cat')),
+  pg_catalog.jsonb_build_object('uid', pg_temp.calendly_uid('CAT2'), 'previous', pg_temp.calendly_uid('CAT1'),
+    'status', 'accepted', 'start', '2026-12-03T16:00:00Z'::timestamptz,
+    'updated', '2026-11-26T09:59:00Z'::timestamptz, 'cancelledAt', null),
+  'Cat''s booking is stored accepted on the successor uid at the new time');
 select is(pg_temp.follow_up(pg_temp.id('cat')),
   '{"rows":1,"state":"scheduled","scheduledEvents":1,"booked":1,"cancelled":0,"cancelledTask":false}'::jsonb,
   'Cat moves from introduced to scheduled once, with one booked alert');
@@ -302,6 +306,82 @@ select is(pg_temp.row_of(pg_temp.id('dan')),
 select is(pg_temp.follow_up(pg_temp.id('dan')),
   '{"rows":1,"state":"scheduled","scheduledEvents":1,"booked":1,"cancelled":0,"cancelledTask":false}'::jsonb,
   'one booking, one move and nothing cancelled');
+
+-- 5b. Two reschedules in a row. The catch-up re-reads every earlier invitee
+-- of the chain, each now reporting itself rescheduled to its successor, and
+-- webhooks can be delivered again; none of that adds a booking.
+-- Gwen: the first hop's cancellation arrives first, the second's creation.
+set local role provena_worker;
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.booking(pg_temp.calendly_uid('GW1'),
+    array['gwen@example.test']), pg_temp.u(77))->>'outcome', 'matched', 'Gwen books');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('GW1', 'GW2', 'gwen@example.test'),
+    pg_temp.u(77))->>'outcome', 'updated', 'the first reschedule''s cancellation moves her booking on');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('GW1', 'GW2', 'gwen@example.test'),
+    pg_temp.u(77))->>'outcome', 'updated', 'and its successor''s creation accepts it');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('GW2', 'GW3', 'gwen@example.test'),
+    pg_temp.u(77))->>'outcome', 'updated', 'the second reschedule''s creation moves it on again');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('GW2', 'GW3', 'gwen@example.test'),
+    pg_temp.u(77))->>'outcome', 'stale', 'and its cancellation is stale');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('GW1', 'GW2', 'gwen@example.test'),
+    pg_temp.u(77)), '{"outcome":"dropped"}'::jsonb,
+  'the catch-up''s report of the first invitee, rescheduled to the second, is dropped');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('GW2', 'GW3', 'gwen@example.test'),
+    pg_temp.u(77))->>'outcome', 'stale', 'its report of the second invitee is stale');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('GW1', 'GW2', 'gwen@example.test'),
+    pg_temp.u(77))->>'outcome', 'stale', 'a replayed creation of the second invitee is stale');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('GW2', 'GW3', 'gwen@example.test'),
+    pg_temp.u(77))->>'transitioned', 'false', 'a replayed creation of the third invitee moves nothing');
+set local role provena_migrator;
+select is(pg_temp.row_of(pg_temp.id('gwen')),
+  pg_catalog.jsonb_build_object('uid', pg_temp.calendly_uid('GW3'), 'previous', pg_temp.calendly_uid('GW2'),
+    'status', 'accepted', 'start', '2026-12-03T16:00:00Z'::timestamptz,
+    'updated', '2026-11-26T09:59:00Z'::timestamptz, 'cancelledAt', null),
+  'Gwen keeps one booking, accepted on the third uid');
+select is(pg_temp.follow_up(pg_temp.id('gwen')),
+  '{"rows":1,"state":"scheduled","scheduledEvents":1,"booked":1,"cancelled":0,"cancelledTask":false}'::jsonb,
+  'one booking, one move and nothing cancelled for Gwen');
+
+-- Hugo: the first hop's creation arrives first, the second's cancellation.
+set local role provena_worker;
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.booking(pg_temp.calendly_uid('HU1'),
+    array['hugo@example.test']), pg_temp.u(78))->>'outcome', 'matched', 'Hugo books');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('HU1', 'HU2', 'hugo@example.test'),
+    pg_temp.u(78))->>'outcome', 'updated', 'the first reschedule''s creation moves his booking on');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('HU1', 'HU2', 'hugo@example.test'),
+    pg_temp.u(78))->>'outcome', 'stale', 'and its cancellation is stale');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('HU2', 'HU3', 'hugo@example.test'),
+    pg_temp.u(78))->>'outcome', 'updated', 'the second reschedule''s cancellation moves it on again');
+set local role provena_migrator;
+select is(pg_temp.row_of(pg_temp.id('hugo')) - 'start' - 'updated' - 'cancelledAt',
+  pg_catalog.jsonb_build_object('uid', pg_temp.calendly_uid('HU3'), 'previous', pg_temp.calendly_uid('HU2'),
+    'status', 'rescheduled'),
+  'Hugo''s booking waits on the third uid as rescheduled');
+set local role provena_worker;
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('HU2', 'HU3', 'hugo@example.test'),
+    pg_temp.u(78))->>'outcome', 'updated', 'the third invitee''s creation accepts it');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('HU1', 'HU2', 'hugo@example.test'),
+    pg_temp.u(78)), '{"outcome":"dropped"}'::jsonb, 'the catch-up''s report of the first invitee is dropped');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_cancel('HU2', 'HU3', 'hugo@example.test'),
+    pg_temp.u(78))->>'outcome', 'stale', 'its report of the second invitee is stale');
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.reschedule_create('HU1', 'HU2', 'hugo@example.test'),
+    pg_temp.u(78))->>'outcome', 'stale', 'a replayed creation of the second invitee is stale');
+set local role provena_migrator;
+select is(pg_temp.row_of(pg_temp.id('hugo')),
+  pg_catalog.jsonb_build_object('uid', pg_temp.calendly_uid('HU3'), 'previous', pg_temp.calendly_uid('HU2'),
+    'status', 'accepted', 'start', '2026-12-03T16:00:00Z'::timestamptz,
+    'updated', '2026-11-26T09:59:00Z'::timestamptz, 'cancelledAt', null),
+  'Hugo keeps one booking, accepted on the third uid');
+select is(pg_temp.follow_up(pg_temp.id('hugo')),
+  '{"rows":1,"state":"scheduled","scheduledEvents":1,"booked":1,"cancelled":0,"cancelledTask":false}'::jsonb,
+  'one booking, one move and nothing cancelled for Hugo');
+
+select is((select pg_catalog.array_agg(b.booking_uid order by b.booking_uid collate "C") from app.meeting_bookings b
+    where b.booking_uid ~ '/EV(GW|HU)[0-9]/'),
+  array[pg_temp.calendly_uid('GW3'), pg_temp.calendly_uid('HU3')],
+  'the two chains keep exactly one booking each, on their last uid');
+select ok(not exists(select 1 from app.meeting_bookings where company_id = pg_temp.u(21) and candidacy_id is null)
+    and not exists(select 1 from app.operator_tasks where type = 'booking_ambiguous' and company_id = pg_temp.u(21)),
+  'no booking without a candidacy and no ambiguous-booking task is raised');
 
 -- 6. A successor is refused anywhere but on a rescheduled booking.
 set local role provena_worker;
@@ -416,7 +496,7 @@ select is(private.load_booking_sync_context(pg_temp.u(41)) - 'candidateEmails',
     'subscriptionCreator', 'https://api.calendly.com/users/USERA'),
   'it names the connected user and the subscription');
 select is(private.load_booking_sync_context(pg_temp.u(41))->'candidateEmails',
-  '["ann@example.test", "ben@example.test", "cat@example.test", "dan@example.test", "eve@example.test", "fay@example.test", "hal@example.test", "jo@example.test", "kim@example.test"]'::jsonb,
+  '["ann@example.test", "ben@example.test", "cat@example.test", "dan@example.test", "eve@example.test", "fay@example.test", "gwen@example.test", "hal@example.test", "hugo@example.test", "jo@example.test", "kim@example.test"]'::jsonb,
   'the candidate emails are the Company''s matchable candidates, deduplicated and sorted');
 select ok(not (private.load_booking_sync_context(pg_temp.u(41))->'candidateEmails' ? 'lee@example.test'),
   'a candidate at another Company is left out');

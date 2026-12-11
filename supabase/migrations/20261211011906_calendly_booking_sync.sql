@@ -28,6 +28,10 @@ $check$;
 -- one. A stored row moves onto the successor's uid at once, keeping its time
 -- and provider update time, so the successor's own creation, whichever order
 -- it arrives in, finds the row by uid and is never older than what it holds.
+-- A report that finds nothing stored is dropped, never inserted: after a
+-- second reschedule the stored row has moved past this uid, and the catch-up
+-- re-reads every earlier invitee of the chain, so inserting would keep a
+-- phantom booking per hop. The successor's own creation matches as usual.
 create function private.apply_meeting_booking_successor(
   p_connection_id uuid, p_uid text, p_previous_uid text, p_successor_uid text, p_event_type_ref text,
   p_updated_at timestamptz, p_now timestamptz)
@@ -49,7 +53,7 @@ begin
     and (booking_uid = p_uid or (p_previous_uid is not null and booking_uid = p_previous_uid))
   order by (booking_uid = p_uid) desc limit 1 for update;
   if existing.id is null then
-    return null;
+    return pg_catalog.jsonb_build_object('outcome', 'dropped');
   end if;
   if existing.provider_updated_at is not null and p_updated_at is not null
     and p_updated_at < existing.provider_updated_at then
@@ -69,7 +73,7 @@ end
 $function$;
 
 comment on function private.apply_meeting_booking_successor(uuid, text, text, text, text, timestamptz, timestamptz) is
-  'Internal. The stored-row half of a reschedule that names its successor: stale when a row already follows the successor, otherwise moves the stored original onto the successor uid as rescheduled with its time kept, or returns null when nothing is stored. No grant.';
+  'Internal. The stored-row half of a reschedule that names its successor: stale when a row already follows the successor, otherwise moves the stored original onto the successor uid as rescheduled with its time kept; dropped when nothing is stored. No grant.';
 
 -- The common booking shape: uid, previousUid, successorUid, status, startAt,
 -- endAt, eventTypeRef, attendeeEmails, provenaRef, providerUpdatedAt. A
@@ -88,7 +92,6 @@ declare
   uid_value text := p_booking->>'uid';
   previous_value text := nullif(p_booking->>'previousUid', '');
   successor_value text := nullif(p_booking->>'successorUid', '');
-  successor_result jsonb;
   status_value text := p_booking->>'status';
   tombstone boolean := pg_catalog.jsonb_typeof(p_booking) = 'object' and not (p_booking ? 'startAt');
   start_value timestamptz;
@@ -173,19 +176,11 @@ begin
   into emails from pg_catalog.jsonb_array_elements_text(p_booking->'attendeeEmails') as value
   where pg_catalog.length(value) between 3 and 254;
 
-  -- A reschedule that names its successor moves a stored original onto the
-  -- successor uid. With nothing stored, the booking is matched below and kept
-  -- under the successor uid with no provider update time, so the successor's
-  -- own creation is never judged older than its cancelled original.
+  -- A reschedule that names its successor only moves a stored original onto
+  -- the successor uid; it never stores a booking of its own.
   if successor_value is not null then
-    successor_result := private.apply_meeting_booking_successor(p_connection_id, uid_value, previous_value,
+    return private.apply_meeting_booking_successor(p_connection_id, uid_value, previous_value,
       successor_value, event_type_value, updated_value, now_value);
-    if successor_result is not null then
-      return successor_result;
-    end if;
-    previous_value := uid_value;
-    uid_value := successor_value;
-    updated_value := null;
   end if;
 
   select * into existing from app.meeting_bookings
@@ -279,7 +274,7 @@ end
 $function$;
 
 comment on function private.apply_meeting_booking(uuid, jsonb, uuid) is
-  'Worker door. Applies one booking in the common shape, or a tombstone, from a live connection of any provider: matches by reference then attendee email, drops anything unmatched before a write, and moves an introduced candidacy to scheduled whenever a matched or linked booking becomes accepted. A rescheduled booking that names its successorUid is kept under the successor uid with its old time until the successor arrives. Outcomes: matched, ambiguous, updated, stale, dropped, connection_unavailable, invalid. Worker only.';
+  'Worker door. Applies one booking in the common shape, or a tombstone, from a live connection of any provider: matches by reference then attendee email, drops anything unmatched before a write, and moves an introduced candidacy to scheduled whenever a matched or linked booking becomes accepted. A rescheduled booking that names its successorUid moves a stored booking onto the successor uid with its old time until the successor arrives, and is dropped when nothing is stored. Outcomes: matched, ambiguous, updated, stale, dropped, connection_unavailable, invalid. Worker only.';
 
 -- The webhook route answers a delivery for a removed connection differently
 -- from one for a connection it has never seen or that is still being set up,

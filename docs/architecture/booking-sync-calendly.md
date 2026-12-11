@@ -52,7 +52,8 @@ origin, as it does for cal.com.
    `private.complete_booking_oauth`, which stores the encrypted one-time code.
 4. Setup then runs in the worker. A setup that fails with
    `calendly_scope_missing` is explained on the hiring manager's page as a
-   permission they left out of the consent.
+   permission they left out of the consent; one that fails with
+   `calendly_access_refused` as an account Calendly will not let add webhooks.
 
 ## Secrets
 
@@ -75,8 +76,10 @@ takes the client pair as Basic authorization; the API takes the bearer token.
    other than an authorization code with a verifier fails setup with
    `calendly_credential_unsupported`.
 2. It probes one endpoint per scope: `/users/me`, `/scheduled_events` and
-   `/webhook_subscriptions`. A 403 on any of them fails setup with
-   `calendly_scope_missing` and is not retried.
+   `/webhook_subscriptions`. A 403 during setup, on these or on the
+   subscription calls, fails it without retry: `calendly_scope_missing` when
+   Calendly names a missing scope ("Insufficient scope"), otherwise
+   `calendly_access_refused`. Neither marks a working connection revoked.
 3. It deletes every user-scope subscription of Provena's at
    `WORKFLOWS_ORIGIN/api/webhooks/calendly/<public_id>`, then creates one for
    `invitee.created` and `invitee.canceled` with the signing key. A 409 deletes
@@ -139,11 +142,13 @@ has no grant.
 - Otherwise the stored original moves onto the successor uid at once as
   `rescheduled`, keeping its time and update time, and records the original as
   its previous uid.
-- With nothing stored, the booking is matched as usual and kept under the
-  successor uid with no update time.
+- With nothing stored, the report is dropped and writes nothing. The catch-up
+  re-reads every earlier invitee of a chain of reschedules, so storing one
+  would leave a second booking behind.
 
 Either delivery order ends on one row. The successor's own `invitee.created`
-then finds the row by uid and sets the new time and status.
+then finds the row by uid and sets the new time and status, or, when nothing
+was stored, is matched as usual and stores the booking.
 
 ## Catch-up
 
