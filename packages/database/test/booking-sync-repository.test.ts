@@ -75,6 +75,15 @@ describe("booking webhook intake database boundary", () => {
     ).rejects.toThrow("database_unavailable");
   });
 
+  it("stores a common-shape booking unchanged", async () => {
+    const execute = value({ outcome: "accepted" });
+    await createBookingSyncRepository(execute, error).acceptBookingWebhook(
+      "calcom",
+      { ...intake, booking },
+    );
+    expect(JSON.parse(String(call(execute).values[3]))).toEqual(booking);
+  });
+
   it("stores the cal.com projection unchanged and reads every intake outcome", async () => {
     const execute = value({ outcome: "accepted" });
     await expect(
@@ -129,6 +138,13 @@ describe("booking inbox database boundary", () => {
       }),
     ).resolves.toEqual([{ id, providerConnectionId: id, attemptCount: 1 }]);
     expect(call(execute).text).toContain("private.claim_webhook_deliveries(");
+    // The worker never reads a stored body: rows in cal.com's earlier
+    // projection and in the common shape are applied by SQL alone, whichever
+    // build claims them.
+    expect(call(execute).text).toContain(
+      "select webhook_inbox_id, provider_connection_id, attempt_count from",
+    );
+    expect(call(execute).text).not.toContain("payload_json");
     expect(call(execute).values).toEqual([
       "calendly",
       "worker-1",
