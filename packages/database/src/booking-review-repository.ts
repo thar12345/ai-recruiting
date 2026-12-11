@@ -1,20 +1,25 @@
 import type {
-  CalcomAmbiguousBookings,
-  CalcomBookingAlertStore,
-  CalcomBookingReviewPort,
-  CalcomResolveBookingResult,
-  CalcomRetentionStore,
-  CalcomRoleBookings,
+  AmbiguousMeetingBookings,
+  BookingReviewPort,
+  MeetingBookingAlertStore,
+  MeetingBookingRetentionStore,
+  ResolveMeetingBookingResult,
+  RoleMeetingBookings,
   UnbookedCandidateSweepStore,
 } from "@provena/application";
 
 import {
+  document,
+  identifier,
+  nullableIdentifier,
+  outcomeOf,
+  readBookingProvider,
+} from "./booking-repository-values.ts";
+import {
   fail,
-  normalizeUuidInput,
   readMember,
   readNullableString,
   readRecord,
-  readSingleRow,
   readString,
   readTimestampText,
   readUuid,
@@ -26,23 +31,10 @@ const bookingStatuses = [
   "pending",
   "cancelled",
   "rejected",
+  "rescheduled",
 ] as const;
 
-function document(rows: unknown): unknown {
-  return readSingleRow(rows, ["value"]).value;
-}
-function identifier(value: string): string {
-  const id = normalizeUuidInput(value);
-  if (id === null) fail();
-  return id;
-}
-function outcomeOf(value: unknown): unknown {
-  if (typeof value !== "object" || value === null || !("outcome" in value))
-    fail();
-  return value.outcome;
-}
-
-function roleBookings(value: unknown): CalcomRoleBookings {
+function roleBookings(value: unknown): RoleMeetingBookings {
   if (outcomeOf(value) !== "loaded")
     return {
       outcome: readMember(readRecord(value, ["outcome"]).outcome, [
@@ -61,9 +53,11 @@ function roleBookings(value: unknown): CalcomRoleBookings {
         "startAt",
         "endAt",
         "status",
+        "provider",
       ]);
       return {
         candidacyId: readUuid(booking.candidacyId),
+        provider: readBookingProvider(booking.provider),
         startAt: readTimestampText(booking.startAt),
         endAt: readTimestampText(booking.endAt),
         status: readMember(booking.status, bookingStatuses),
@@ -72,7 +66,7 @@ function roleBookings(value: unknown): CalcomRoleBookings {
   };
 }
 
-function ambiguousBookings(value: unknown): CalcomAmbiguousBookings {
+function ambiguousBookings(value: unknown): AmbiguousMeetingBookings {
   if (outcomeOf(value) !== "loaded")
     return {
       outcome: readMember(readRecord(value, ["outcome"]).outcome, [
@@ -87,6 +81,7 @@ function ambiguousBookings(value: unknown): CalcomAmbiguousBookings {
     bookings: row.bookings.map((item) => {
       const booking = readRecord(item, [
         "id",
+        "provider",
         "startAt",
         "status",
         "attendeeEmail",
@@ -95,6 +90,7 @@ function ambiguousBookings(value: unknown): CalcomAmbiguousBookings {
       if (!Array.isArray(booking.options)) fail();
       return {
         id: readUuid(booking.id),
+        provider: readBookingProvider(booking.provider),
         startAt: readTimestampText(booking.startAt),
         status: readMember(booking.status, bookingStatuses),
         attendeeEmail: readNullableString(booking.attendeeEmail),
@@ -117,10 +113,10 @@ function ambiguousBookings(value: unknown): CalcomAmbiguousBookings {
   };
 }
 
-export function createCalcomBookingReviewRepository(
+export function createBookingReviewRepository(
   execute: TriageQueryExecutor,
   createError: () => Error,
-): CalcomBookingReviewPort {
+): BookingReviewPort {
   async function run<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
@@ -129,26 +125,26 @@ export function createCalcomBookingReviewRepository(
     }
   }
   return {
-    loadRoleCalcomBookings: (actor, roleId) =>
+    loadRoleMeetingBookings: (actor, roleId) =>
       run(async () =>
         roleBookings(
           document(
-            await execute`select private.load_role_calcom_bookings(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(roleId)}::uuid) as value`,
+            await execute`select private.load_role_meeting_bookings(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(roleId)}::uuid) as value`,
           ),
         ),
       ),
-    loadCalcomAmbiguousBookings: (actor, companyId) =>
+    loadAmbiguousMeetingBookings: (actor, companyId) =>
       run(async () =>
         ambiguousBookings(
           document(
-            await execute`select private.load_calcom_ambiguous_bookings(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(companyId)}::uuid) as value`,
+            await execute`select private.load_ambiguous_meeting_bookings(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(companyId)}::uuid) as value`,
           ),
         ),
       ),
-    resolveCalcomBooking: (actor, command) =>
-      run(async (): Promise<CalcomResolveBookingResult> => {
+    resolveMeetingBooking: (actor, command) =>
+      run(async (): Promise<ResolveMeetingBookingResult> => {
         const value = document(
-          await execute`select private.resolve_calcom_booking(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(command.bookingId)}::uuid, ${command.action}::text, ${command.candidacyId === null ? null : identifier(command.candidacyId)}::uuid, ${identifier(command.correlationId)}::uuid) as value`,
+          await execute`select private.resolve_meeting_booking(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(command.bookingId)}::uuid, ${command.action}::text, ${nullableIdentifier(command.candidacyId)}::uuid, ${identifier(command.correlationId)}::uuid) as value`,
         );
         return {
           outcome: readMember(readRecord(value, ["outcome"]).outcome, [
@@ -171,7 +167,7 @@ function sweepCount(value: unknown): number {
 
 function alertContent(
   value: unknown,
-): Awaited<ReturnType<CalcomBookingAlertStore["claimCalcomBookingAlert"]>> {
+): Awaited<ReturnType<MeetingBookingAlertStore["claimMeetingBookingAlert"]>> {
   if (value === null) return null;
   if (outcomeOf(value) === "refused") {
     const refusal = readRecord(value, ["outcome", "alertId", "errorCode"]);
@@ -209,11 +205,11 @@ function alertContent(
   };
 }
 
-export function createCalcomBookingAlertRepository(
+export function createMeetingBookingAlertRepository(
   execute: TriageQueryExecutor,
   createError: () => Error,
-): CalcomBookingAlertStore &
-  CalcomRetentionStore &
+): MeetingBookingAlertStore &
+  MeetingBookingRetentionStore &
   UnbookedCandidateSweepStore {
   async function run<T>(operation: () => Promise<T>): Promise<T> {
     try {
@@ -223,27 +219,27 @@ export function createCalcomBookingAlertRepository(
     }
   }
   return {
-    claimCalcomBookingAlert: (alertId, claimToken, channelId) =>
+    claimMeetingBookingAlert: (alertId, claimToken, channelId) =>
       run(async () =>
         alertContent(
           document(
-            await execute`select private.claim_calcom_booking_alert(${alertId === null ? null : identifier(alertId)}::uuid, ${identifier(claimToken)}::uuid, ${channelId}::text) as value`,
+            await execute`select private.claim_meeting_booking_alert(${nullableIdentifier(alertId)}::uuid, ${identifier(claimToken)}::uuid, ${channelId}::text) as value`,
           ),
         ),
       ),
-    settleCalcomBookingAlert: (alertId, claimToken, settlement) =>
+    settleMeetingBookingAlert: (alertId, claimToken, settlement) =>
       run(async () =>
         readMember(
           document(
-            await execute`select private.settle_calcom_booking_alert(${identifier(alertId)}::uuid, ${identifier(claimToken)}::uuid, ${JSON.stringify(settlement)}::jsonb) as value`,
+            await execute`select private.settle_meeting_booking_alert(${identifier(alertId)}::uuid, ${identifier(claimToken)}::uuid, ${JSON.stringify(settlement)}::jsonb) as value`,
           ),
           ["settled", "claim_lost"] as const,
         ),
       ),
-    redactDismissedCalcomBookings: () =>
+    redactDismissedMeetingBookings: () =>
       run(async () => {
         const value = document(
-          await execute`select private.redact_dismissed_calcom_bookings() as value`,
+          await execute`select private.redact_dismissed_meeting_bookings() as value`,
         );
         if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
           fail();

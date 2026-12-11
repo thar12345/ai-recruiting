@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  composeCalcomBookingAlert,
-  postCalcomBookingAlert,
-  type CalcomBookingAlertContent,
-  type CalcomBookingAlertStore,
-} from "../src/calcom-booking-alert.ts";
+  composeMeetingBookingAlert,
+  postMeetingBookingAlert,
+  type MeetingBookingAlertContent,
+  type MeetingBookingAlertStore,
+} from "../src/booking-sync/alert.ts";
 import { createFakeSlackPort, fakeSlackFailures } from "../src/slack-fakes.ts";
 
 const alertId = "10000000-0000-4000-8000-000000000001";
 const roleId = "10000000-0000-4000-8000-000000000002";
 const token = "10000000-0000-4000-8000-000000000003";
-const content: CalcomBookingAlertContent = {
+const content: MeetingBookingAlertContent = {
   alertId,
   kind: "booked",
   candidateName: "Ada Synthetic",
@@ -24,22 +24,22 @@ const content: CalcomBookingAlertContent = {
 
 function store(
   claim: Awaited<
-    ReturnType<CalcomBookingAlertStore["claimCalcomBookingAlert"]>
+    ReturnType<MeetingBookingAlertStore["claimMeetingBookingAlert"]>
   > = { ...content, outcome: "claimed" },
-): CalcomBookingAlertStore {
+): MeetingBookingAlertStore {
   return {
-    claimCalcomBookingAlert: vi.fn().mockResolvedValue(claim),
-    settleCalcomBookingAlert: vi.fn().mockResolvedValue("settled"),
+    claimMeetingBookingAlert: vi.fn().mockResolvedValue(claim),
+    settleMeetingBookingAlert: vi.fn().mockResolvedValue("settled"),
   };
 }
 
 describe("cal.com booking alert", () => {
   it("states the meeting in the Role's time zone and links the Role", () => {
-    expect(composeCalcomBookingAlert(content, "https://app.example.test")).toBe(
+    expect(composeMeetingBookingAlert(content, "https://app.example.test")).toBe(
       `Ada Synthetic booked a call for Engineer at Links Co: Tue, Dec 1, 10:00 AM EST. https://app.example.test/roles/${roleId}/candidates`,
     );
     expect(
-      composeCalcomBookingAlert(
+      composeMeetingBookingAlert(
         { ...content, kind: "cancelled" },
         "https://app.example.test",
       ),
@@ -49,7 +49,7 @@ describe("cal.com booking alert", () => {
   it("posts plain text to the booking channel and settles posted", async () => {
     const slack = createFakeSlackPort();
     const s = store();
-    const result = await postCalcomBookingAlert(
+    const result = await postMeetingBookingAlert(
       {
         store: s,
         slack,
@@ -64,7 +64,7 @@ describe("cal.com booking alert", () => {
       method: "postMessage",
       input: { channelId: "C0BOOKINGS", plainText: true },
     });
-    expect(s.settleCalcomBookingAlert).toHaveBeenCalledWith(alertId, token, {
+    expect(s.settleMeetingBookingAlert).toHaveBeenCalledWith(alertId, token, {
       outcome: "posted",
       messageTs: expect.any(String),
     });
@@ -78,7 +78,7 @@ describe("cal.com booking alert", () => {
       const refused = store({ outcome: "refused", alertId, errorCode });
       const slack = createFakeSlackPort();
       await expect(
-        postCalcomBookingAlert(
+        postMeetingBookingAlert(
           {
             store: refused,
             slack,
@@ -93,20 +93,20 @@ describe("cal.com booking alert", () => {
         alertId,
         reasonCode: errorCode,
       });
-      expect(refused.claimCalcomBookingAlert).toHaveBeenCalledWith(
+      expect(refused.claimMeetingBookingAlert).toHaveBeenCalledWith(
         alertId,
         token,
         "C0CLIENT",
       );
       expect(slack.calls).toHaveLength(0);
-      expect(refused.settleCalcomBookingAlert).not.toHaveBeenCalled();
+      expect(refused.settleMeetingBookingAlert).not.toHaveBeenCalled();
     }
   });
 
   it("skips without a channel and retries a Slack refusal", async () => {
     const skipped = store();
     await expect(
-      postCalcomBookingAlert(
+      postMeetingBookingAlert(
         {
           store: skipped,
           slack: createFakeSlackPort(),
@@ -122,7 +122,7 @@ describe("cal.com booking alert", () => {
     });
     const limited = store();
     await expect(
-      postCalcomBookingAlert(
+      postMeetingBookingAlert(
         {
           store: limited,
           slack: createFakeSlackPort({
@@ -135,7 +135,7 @@ describe("cal.com booking alert", () => {
         alertId,
       ),
     ).resolves.toMatchObject({ outcome: "retry", reasonCode: "ratelimited" });
-    expect(limited.settleCalcomBookingAlert).toHaveBeenCalledWith(
+    expect(limited.settleMeetingBookingAlert).toHaveBeenCalledWith(
       alertId,
       token,
       {
@@ -148,7 +148,7 @@ describe("cal.com booking alert", () => {
 
   it("is idle when nothing is due", async () => {
     await expect(
-      postCalcomBookingAlert(
+      postMeetingBookingAlert(
         {
           store: store(null),
           slack: createFakeSlackPort(),

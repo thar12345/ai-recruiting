@@ -1,6 +1,6 @@
 import {
-  postCalcomBookingAlert,
-  type CalcomBookingAlertPorts,
+  postMeetingBookingAlert,
+  type MeetingBookingAlertPorts,
 } from "@provena/application";
 import {
   calcomBookingAlertRequestedEnvelopeSchema,
@@ -14,18 +14,18 @@ export const calcomBookingAlertRequestedEvent = eventType(
 );
 
 /** The sweep that resumes an alert whose event was lost or that is due a retry. */
-export const notifyCalcomBookingSchedule = "*/5 * * * *";
+export const notifyMeetingBookingSchedule = "*/5 * * * *";
 /** Two retries cover a database error; Slack retries are scheduled in SQL. */
-export const notifyCalcomBookingRetries = 2;
+export const notifyMeetingBookingRetries = 2;
 const sweepLimit = 10;
 
-async function attempt(ports: CalcomBookingAlertPorts, alertId: string | null) {
+async function attempt(ports: MeetingBookingAlertPorts, alertId: string | null) {
   try {
-    const result = await postCalcomBookingAlert(ports, alertId);
+    const result = await postMeetingBookingAlert(ports, alertId);
     return { outcome: result.outcome, reasonCode: result.reasonCode };
   } catch {
     // Run history keeps the code only: a failure can carry query values.
-    throw new Error("calcom_booking_alert_failed");
+    throw new Error("booking_alert_failed");
   }
 }
 
@@ -36,19 +36,19 @@ async function attempt(ports: CalcomBookingAlertPorts, alertId: string | null) {
  * returns outcome codes only. A lost Slack answer may post twice, preferred to
  * a missed booking. Four runs at once, one per alert.
  */
-export function createNotifyCalcomBooking(
+export function createNotifyMeetingBooking(
   inngest: Inngest,
-  ports: CalcomBookingAlertPorts,
+  ports: MeetingBookingAlertPorts,
 ) {
   return inngest.createFunction(
     {
       id: "notify-calcom-booking-v1",
-      name: "Notify Slack of a cal.com booking",
-      retries: notifyCalcomBookingRetries,
+      name: "Notify Slack of a meeting booking",
+      retries: notifyMeetingBookingRetries,
       concurrency: [{ limit: 4 }, { key: "event.data.recordId", limit: 1 }],
       triggers: [
         calcomBookingAlertRequestedEvent,
-        cron(notifyCalcomBookingSchedule),
+        cron(notifyMeetingBookingSchedule),
       ],
     },
     async ({ event, step }) => {
@@ -57,7 +57,7 @@ export function createNotifyCalcomBooking(
           event.data,
         );
         if (!parsed.success)
-          throw new NonRetriableError("calcom_booking_alert_event_invalid");
+          throw new NonRetriableError("booking_alert_event_invalid");
         return step.run("post-calcom-booking-alert", () =>
           attempt(ports, parsed.data.recordId),
         );

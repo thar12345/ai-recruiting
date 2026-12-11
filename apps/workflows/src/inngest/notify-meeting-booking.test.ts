@@ -5,14 +5,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createFakeSlackPort,
-  type CalcomBookingAlertStore,
+  type MeetingBookingAlertStore,
 } from "@provena/application";
 
 import {
-  createNotifyCalcomBooking,
-  notifyCalcomBookingRetries,
-  notifyCalcomBookingSchedule,
-} from "./notify-calcom-booking";
+  createNotifyMeetingBooking,
+  notifyMeetingBookingRetries,
+  notifyMeetingBookingSchedule,
+} from "./notify-meeting-booking";
 
 const ids = {
   alert: "00000000-0000-4000-8000-000000000e01",
@@ -23,8 +23,8 @@ const ids = {
 } as const;
 
 function rig(channelId: string | null = "C0BOOKINGS") {
-  const store: CalcomBookingAlertStore = {
-    claimCalcomBookingAlert: vi
+  const store: MeetingBookingAlertStore = {
+    claimMeetingBookingAlert: vi
       .fn()
       .mockResolvedValueOnce(
         channelId === null
@@ -46,10 +46,10 @@ function rig(channelId: string | null = "C0BOOKINGS") {
             },
       )
       .mockResolvedValue(null),
-    settleCalcomBookingAlert: vi.fn().mockResolvedValue("settled"),
+    settleMeetingBookingAlert: vi.fn().mockResolvedValue("settled"),
   };
   const slack = createFakeSlackPort();
-  const fn = createNotifyCalcomBooking(new Inngest({ id: "t", isDev: true }), {
+  const fn = createNotifyMeetingBooking(new Inngest({ id: "t", isDev: true }), {
     store,
     slack,
     channelId,
@@ -79,7 +79,7 @@ describe("notify-calcom-booking-v1", () => {
     const options = (rig().fn as unknown as { opts: Record<string, unknown> })
       .opts;
     expect(options.id).toBe("notify-calcom-booking-v1");
-    expect(options.retries).toBe(notifyCalcomBookingRetries);
+    expect(options.retries).toBe(notifyMeetingBookingRetries);
     expect(options.concurrency).toEqual([
       { limit: 4 },
       { key: "event.data.recordId", limit: 1 },
@@ -88,7 +88,7 @@ describe("notify-calcom-booking-v1", () => {
       expect.objectContaining({
         event: "provena/calcom.booking.alert.requested.v1",
       }),
-      { cron: notifyCalcomBookingSchedule },
+      { cron: notifyMeetingBookingSchedule },
     ]);
   });
 
@@ -101,7 +101,7 @@ describe("notify-calcom-booking-v1", () => {
     expect(run.result).toEqual({ outcome: "posted", reasonCode: null });
     expect(JSON.stringify(run.result)).not.toContain("Ada");
     expect(r.slack.calls).toHaveLength(1);
-    expect(r.store.claimCalcomBookingAlert).toHaveBeenCalledWith(
+    expect(r.store.claimMeetingBookingAlert).toHaveBeenCalledWith(
       ids.alert,
       ids.correlation,
       "C0BOOKINGS",
@@ -119,7 +119,7 @@ describe("notify-calcom-booking-v1", () => {
       reasonCode: "channel_not_configured",
     });
     expect(skipped.slack.calls).toHaveLength(0);
-    expect(skipped.store.settleCalcomBookingAlert).not.toHaveBeenCalled();
+    expect(skipped.store.settleMeetingBookingAlert).not.toHaveBeenCalled();
     const bad = await new InngestTestEngine({ function: rig().fn }).execute({
       events: [event({ candidateName: "Ada" })],
       transformCtx: mockCtx,
@@ -133,7 +133,7 @@ describe("notify-calcom-booking-v1", () => {
       events: [
         {
           name: "inngest/scheduled.timer",
-          data: { cron: notifyCalcomBookingSchedule },
+          data: { cron: notifyMeetingBookingSchedule },
         },
       ],
       transformCtx: mockCtx,

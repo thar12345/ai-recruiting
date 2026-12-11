@@ -12,16 +12,16 @@ import {
 } from "@provena/contracts";
 import {
   createDatabase,
-  type CalcomWebhookIntakeStore,
+  type BookingWebhookIntakeStore,
 } from "@provena/database";
-import { createCalcomSecretCipher } from "@provena/integrations/calcom/execution";
+import { createBookingSecretCipher } from "@provena/integrations/booking-sync/execution";
 
 const responseHeaders = { "Cache-Control": "no-store" } as const;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const signaturePattern = /^(?:sha256=)?([0-9a-f]{64})$/iu;
 
-type IntakeStore = CalcomWebhookIntakeStore & {
+type IntakeStore = BookingWebhookIntakeStore & {
   readonly close: () => Promise<void>;
 };
 
@@ -126,9 +126,9 @@ export function createCalcomWebhookHandler(
       return response(503);
     }
     try {
-      const envelope = await store.loadCalcomWebhookSecret(publicId);
+      const envelope = await store.loadBookingWebhookSecret("calcom", publicId);
       if (envelope === null) return response(401);
-      const secret = createCalcomSecretCipher([
+      const secret = createBookingSecretCipher("calcom", [
         { version: 1, key: config.calcomTokenEncryptionKey },
       ]).decrypt("webhook_secret", envelope);
       if (
@@ -149,6 +149,8 @@ export function createCalcomWebhookHandler(
       } catch {
         return response(400);
       }
+      // The inbox keeps cal.com's own projection: builds on either side of a
+      // release read the same rows through the same SQL.
       const projected = projectCalcomWebhook(payload);
       // cal.com's ping and any trigger Provena did not subscribe to are
       // acknowledged so cal.com does not retry them, and nothing is stored.
@@ -158,7 +160,7 @@ export function createCalcomWebhookHandler(
           : response(400);
       const receivedAt = dependencies.now();
       const stored = JSON.stringify(projected.booking);
-      const accepted = await store.acceptCalcomWebhook({
+      const accepted = await store.acceptBookingWebhook("calcom", {
         connectionPublicId: publicId,
         eventType: projected.trigger,
         booking: projected.booking,

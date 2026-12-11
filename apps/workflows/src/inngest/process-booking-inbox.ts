@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import type { CalcomInboxStore } from "@provena/application";
+import type {
+  BookingInboxDelivery,
+  BookingInboxStore,
+} from "@provena/application";
 import { webhookProcessRequestedEnvelopeSchema } from "@provena/contracts";
 import { planWebhookFailure } from "@provena/domain";
 import { cron, NonRetriableError, type Inngest } from "inngest";
@@ -9,13 +12,15 @@ const processRequestedEventName = "provena/webhook.process.requested.v1";
 const workerId = "process-calcom-inbox-v1";
 const claimBatchSize = 10;
 const claimLeaseSeconds = 120;
+/** The providers whose deliveries reach the webhook inbox. */
+const bookingWebhookProviders = Object.freeze(["calcom"] as const);
 
 /** Eight retries cover a database outage around a batch; each delivery keeps
  * its own bounded failure budget in the inbox. */
-export const processCalcomInboxRetries = 8;
-export const processCalcomInboxSchedule = "*/1 * * * *";
+export const processBookingInboxRetries = 8;
+export const processBookingInboxSchedule = "*/1 * * * *";
 
-export type ProcessCalcomInboxSummary = Readonly<{
+export type ProcessBookingInboxSummary = Readonly<{
   kept: number;
   dropped: number;
   ignored: number;
@@ -24,29 +29,34 @@ export type ProcessCalcomInboxSummary = Readonly<{
   claimLost: number;
 }>;
 
-export type ProcessCalcomInboxDependencies = Readonly<{
+export type ProcessBookingInboxDependencies = Readonly<{
   claimToken: () => string;
   now: () => Date;
 }>;
 
-const productionDependencies: ProcessCalcomInboxDependencies = Object.freeze({
+const productionDependencies: ProcessBookingInboxDependencies = Object.freeze({
   claimToken: randomUUID,
   now: () => new Date(),
 });
 
-export async function processCalcomInboxBatch(
-  store: CalcomInboxStore,
-  dependencies: ProcessCalcomInboxDependencies,
-): Promise<ProcessCalcomInboxSummary> {
+export async function processBookingInboxBatch(
+  store: BookingInboxStore,
+  dependencies: ProcessBookingInboxDependencies,
+): Promise<ProcessBookingInboxSummary> {
   const now = dependencies.now();
   const claimToken = dependencies.claimToken();
-  const deliveries = await store.claimCalcomWebhooks({
-    batchSize: claimBatchSize,
-    claimToken,
-    leaseSeconds: claimLeaseSeconds,
-    now,
-    workerId,
-  });
+  const deliveries: BookingInboxDelivery[] = [];
+  for (const provider of bookingWebhookProviders)
+    deliveries.push(
+      ...(await store.claimBookingWebhooks({
+        provider,
+        batchSize: claimBatchSize,
+        claimToken,
+        leaseSeconds: claimLeaseSeconds,
+        now,
+        workerId,
+      })),
+    );
   const summary = {
     kept: 0,
     dropped: 0,
@@ -57,7 +67,7 @@ export async function processCalcomInboxBatch(
   };
   for (const delivery of deliveries) {
     try {
-      const result = await store.processCalcomWebhook(
+      const result = await store.processBookingWebhook(
         delivery.id,
         claimToken,
         now,
@@ -69,13 +79,13 @@ export async function processCalcomInboxBatch(
     } catch {
       const plan = planWebhookFailure(
         Math.max(0, delivery.attemptCount - 1),
-        { errorCode: "calcom_processor_failed", permanent: false },
+        { errorCode: "booking_processor_failed", permanent: false },
         now,
       );
-      const recorded = await store.recordCalcomWebhookFailure({
+      const recorded = await store.recordBookingWebhookFailure({
         id: delivery.id,
         claimToken,
-        errorCode: "calcom_processor_failed",
+        errorCode: "booking_processor_failed",
         deadLetter: plan.decision === "dead_letter",
         nextAttemptAt: plan.decision === "retry" ? plan.nextAttemptAt : null,
         now,
@@ -89,27 +99,28 @@ export async function processCalcomInboxBatch(
 }
 
 /**
- * Applies cal.com deliveries from the webhook inbox. It shares
- * `webhook.process.requested.v1` with the Instantly processor and claims only
- * `calcom` rows; the one-minute cron drains anything an event missed. Each
+ * Applies booking deliveries from the webhook inbox, claiming each booking
+ * provider's rows in turn. It shares `webhook.process.requested.v1` with the
+ * Instantly processor; the one-minute cron drains anything an event missed.
+ * The id keeps its cal.com name until the wrappers are dropped. Each
  * delivery is applied, finalized and, unless the booking is a Provena
  * candidate's, redacted in one database transaction. Four runs at most:
  * bookings arrive a few at a time.
  */
-export function createProcessCalcomInbox(
+export function createProcessBookingInbox(
   inngest: Inngest,
-  store: CalcomInboxStore,
-  dependencies: ProcessCalcomInboxDependencies = productionDependencies,
+  store: BookingInboxStore,
+  dependencies: ProcessBookingInboxDependencies = productionDependencies,
 ) {
   return inngest.createFunction(
     {
       id: workerId,
-      name: "Process cal.com webhook inbox",
-      retries: processCalcomInboxRetries,
+      name: "Process booking webhook inbox",
+      retries: processBookingInboxRetries,
       concurrency: { limit: 4 },
       triggers: [
         { event: processRequestedEventName },
-        cron(processCalcomInboxSchedule),
+        cron(processBookingInboxSchedule),
       ],
     },
     async ({ event, step }) => {
@@ -122,9 +133,9 @@ export function createProcessCalcomInbox(
       }
       return step.run("process-calcom-inbox-batch", async () => {
         try {
-          return await processCalcomInboxBatch(store, dependencies);
+          return await processBookingInboxBatch(store, dependencies);
         } catch {
-          throw new Error("calcom_inbox_batch_failed");
+          throw new Error("booking_inbox_batch_failed");
         }
       });
     },

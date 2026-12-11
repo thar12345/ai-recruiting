@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { createCalcomSecretCipher } from "@provena/integrations/calcom/execution";
+import { createBookingSecretCipher } from "@provena/integrations/booking-sync/execution";
 
 import { calcomSignatureMatches, createCalcomWebhookHandler } from "./handler";
 
 const publicId = "00000000-0000-4000-8000-000000000b01";
 const key = randomBytes(32).toString("base64");
-const cipher = createCalcomSecretCipher([{ version: 1, key }]);
+const cipher = createBookingSecretCipher("calcom", [{ version: 1, key }]);
 const secret = "w".repeat(43);
 
 function body(trigger = "BOOKING_CREATED") {
@@ -40,14 +40,14 @@ function rig(
   } = {},
 ) {
   const store = {
-    loadCalcomWebhookSecret: vi
+    loadBookingWebhookSecret: vi
       .fn()
       .mockResolvedValue(
         options.envelope === undefined
           ? cipher.encrypt("webhook_secret", secret)
           : options.envelope,
       ),
-    acceptCalcomWebhook: vi
+    acceptBookingWebhook: vi
       .fn()
       .mockResolvedValue(options.accepted ?? "accepted"),
     close: vi.fn().mockResolvedValue(undefined),
@@ -87,8 +87,12 @@ describe("cal.com webhook route", () => {
       publicId.toUpperCase(),
     );
     expect(response.status).toBe(202);
-    expect(r.store.loadCalcomWebhookSecret).toHaveBeenCalledWith(publicId);
-    const [input] = r.store.acceptCalcomWebhook.mock.calls[0] ?? [];
+    expect(r.store.loadBookingWebhookSecret).toHaveBeenCalledWith(
+      "calcom",
+      publicId,
+    );
+    const [provider, input] = r.store.acceptBookingWebhook.mock.calls[0] ?? [];
+    expect(provider).toBe("calcom");
     expect(input).toMatchObject({
       connectionPublicId: publicId,
       eventType: "BOOKING_CREATED",
@@ -112,7 +116,7 @@ describe("cal.com webhook route", () => {
         401,
       );
     }
-    expect(r.store.acceptCalcomWebhook).not.toHaveBeenCalled();
+    expect(r.store.acceptBookingWebhook).not.toHaveBeenCalled();
   });
 
   it("refuses an unknown or disconnected connection", async () => {
@@ -132,7 +136,7 @@ describe("cal.com webhook route", () => {
     expect((await r.handle(request(text, sign(text)), publicId)).status).toBe(
       202,
     );
-    expect(r.store.acceptCalcomWebhook).not.toHaveBeenCalled();
+    expect(r.store.acceptBookingWebhook).not.toHaveBeenCalled();
   });
 
   it("is unavailable without the encryption key and refuses oversized bodies", async () => {

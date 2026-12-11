@@ -3,52 +3,52 @@ import { InngestTestEngine, mockCtx } from "@inngest/test";
 import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
 
-import type { CalcomInboxStore } from "@provena/application";
+import type { BookingInboxStore } from "@provena/application";
 
 import {
-  createProcessCalcomInbox,
-  processCalcomInboxBatch,
-  processCalcomInboxRetries,
-  processCalcomInboxSchedule,
-} from "./process-calcom-inbox";
+  createProcessBookingInbox,
+  processBookingInboxBatch,
+  processBookingInboxRetries,
+  processBookingInboxSchedule,
+} from "./process-booking-inbox";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-00000000c${String(n).padStart(3, "0")}`;
 const now = new Date("2026-11-25T10:00:00.000Z");
 
-function store(results: unknown[]): CalcomInboxStore {
+function store(results: unknown[]): BookingInboxStore {
   return {
-    claimCalcomWebhooks: vi.fn().mockResolvedValue(
+    claimBookingWebhooks: vi.fn().mockResolvedValue(
       results.map((_, index) => ({
         id: id(index + 1),
         providerConnectionId: id(100),
         attemptCount: 1,
       })),
     ),
-    processCalcomWebhook: vi
+    processBookingWebhook: vi
       .fn()
       .mockImplementation(async (delivery: string) => {
         const result = results[Number(delivery.slice(-3)) - 1];
         if (result instanceof Error) throw result;
         return result;
       }),
-    recordCalcomWebhookFailure: vi.fn().mockResolvedValue("recorded"),
+    recordBookingWebhookFailure: vi.fn().mockResolvedValue("recorded"),
   };
 }
 
 describe("process-calcom-inbox-v1", () => {
   it("declares its id, retries, concurrency and triggers", () => {
-    const fn = createProcessCalcomInbox(
+    const fn = createProcessBookingInbox(
       new Inngest({ id: "t", isDev: true }),
       store([]),
     );
     const options = (fn as unknown as { opts: Record<string, unknown> }).opts;
     expect(options.id).toBe("process-calcom-inbox-v1");
-    expect(options.retries).toBe(processCalcomInboxRetries);
+    expect(options.retries).toBe(processBookingInboxRetries);
     expect(options.concurrency).toEqual({ limit: 4 });
     expect(options.triggers).toEqual([
       { event: "provena/webhook.process.requested.v1" },
-      { cron: processCalcomInboxSchedule },
+      { cron: processBookingInboxSchedule },
     ]);
   });
 
@@ -69,7 +69,7 @@ describe("process-calcom-inbox-v1", () => {
       { outcome: "claim_lost" },
       new Error("database"),
     ]);
-    const summary = await processCalcomInboxBatch(s, {
+    const summary = await processBookingInboxBatch(s, {
       claimToken: () => id(50),
       now: () => now,
     });
@@ -81,16 +81,17 @@ describe("process-calcom-inbox-v1", () => {
       deadLettered: 0,
       claimLost: 1,
     });
-    expect(s.claimCalcomWebhooks).toHaveBeenCalledWith(
+    expect(s.claimBookingWebhooks).toHaveBeenCalledWith(
       expect.objectContaining({
+        provider: "calcom",
         claimToken: id(50),
         workerId: "process-calcom-inbox-v1",
       }),
     );
-    expect(s.recordCalcomWebhookFailure).toHaveBeenCalledWith(
+    expect(s.recordBookingWebhookFailure).toHaveBeenCalledWith(
       expect.objectContaining({
         id: id(4),
-        errorCode: "calcom_processor_failed",
+        errorCode: "booking_processor_failed",
         deadLetter: false,
       }),
     );
@@ -105,7 +106,7 @@ describe("process-calcom-inbox-v1", () => {
         candidacyId: id(8),
       },
     ]);
-    const fn = createProcessCalcomInbox(
+    const fn = createProcessBookingInbox(
       new Inngest({ id: "t", isDev: true }),
       s,
       {
@@ -118,7 +119,7 @@ describe("process-calcom-inbox-v1", () => {
       events: [
         {
           name: "inngest/scheduled.timer",
-          data: { cron: processCalcomInboxSchedule },
+          data: { cron: processBookingInboxSchedule },
         },
       ],
       transformCtx: mockCtx,

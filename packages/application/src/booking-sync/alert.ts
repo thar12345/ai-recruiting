@@ -1,9 +1,9 @@
-import type { SlackPort } from "./slack-port.ts";
-import { slackProviderNotConfiguredError } from "./slack-port.ts";
-import { safeSlackCode } from "./slack-channel-provisioning.ts";
+import type { SlackPort } from "../slack-port.ts";
+import { slackProviderNotConfiguredError } from "../slack-port.ts";
+import { safeSlackCode } from "../slack-channel-provisioning.ts";
 
 /** What the alert shows, read inside the worker's claim and never stored. */
-export type CalcomBookingAlertContent = Readonly<{
+export type MeetingBookingAlertContent = Readonly<{
   alertId: string;
   kind: "booked" | "cancelled";
   candidateName: string;
@@ -14,7 +14,7 @@ export type CalcomBookingAlertContent = Readonly<{
   timeZone: string;
 }>;
 
-export type CalcomBookingAlertSettlement =
+export type MeetingBookingAlertSettlement =
   | Readonly<{ outcome: "posted"; messageTs: string }>
   | Readonly<{ outcome: "skipped"; errorCode: string }>
   | Readonly<{
@@ -24,31 +24,31 @@ export type CalcomBookingAlertSettlement =
     }>;
 
 /** A missing channel or a client's channel is refused before anything is read. */
-export type CalcomBookingAlertRefusal = Readonly<{
+export type MeetingBookingAlertRefusal = Readonly<{
   outcome: "refused";
   alertId: string;
   errorCode: "channel_not_configured" | "client_channel_refused";
 }>;
 
-export interface CalcomBookingAlertStore {
-  claimCalcomBookingAlert(
+export interface MeetingBookingAlertStore {
+  claimMeetingBookingAlert(
     alertId: string | null,
     claimToken: string,
     channelId: string | null,
   ): Promise<
-    | (CalcomBookingAlertContent & Readonly<{ outcome: "claimed" }>)
-    | CalcomBookingAlertRefusal
+    | (MeetingBookingAlertContent & Readonly<{ outcome: "claimed" }>)
+    | MeetingBookingAlertRefusal
     | null
   >;
-  settleCalcomBookingAlert(
+  settleMeetingBookingAlert(
     alertId: string,
     claimToken: string,
-    settlement: CalcomBookingAlertSettlement,
+    settlement: MeetingBookingAlertSettlement,
   ): Promise<"settled" | "claim_lost">;
 }
 
-export type CalcomBookingAlertPorts = Readonly<{
-  store: CalcomBookingAlertStore;
+export type MeetingBookingAlertPorts = Readonly<{
+  store: MeetingBookingAlertStore;
   slack: SlackPort;
   /** `SLACK_BOOKING_ALERT_CHANNEL_ID`; the alert never reads a client channel. */
   channelId: string | null;
@@ -56,7 +56,7 @@ export type CalcomBookingAlertPorts = Readonly<{
   claimToken: () => string;
 }>;
 
-export type CalcomBookingAlertResult = Readonly<{
+export type MeetingBookingAlertResult = Readonly<{
   outcome: "idle" | "posted" | "skipped" | "retry" | "claim_lost";
   alertId: string | null;
   reasonCode: string | null;
@@ -90,8 +90,8 @@ function meetingTime(startAt: string, timeZone: string): string {
 }
 
 /** Plain text only: names and titles are data, never Slack markup. */
-export function composeCalcomBookingAlert(
-  content: CalcomBookingAlertContent,
+export function composeMeetingBookingAlert(
+  content: MeetingBookingAlertContent,
   appOrigin: string,
 ): string {
   const when = meetingTime(content.startAt, content.timeZone);
@@ -109,12 +109,12 @@ export function composeCalcomBookingAlert(
  * through the claim. Slack has no idempotency key, so a lost answer may post
  * twice; that is preferred to a missed booking.
  */
-export async function postCalcomBookingAlert(
-  ports: CalcomBookingAlertPorts,
+export async function postMeetingBookingAlert(
+  ports: MeetingBookingAlertPorts,
   alertId: string | null,
-): Promise<CalcomBookingAlertResult> {
+): Promise<MeetingBookingAlertResult> {
   const claimToken = ports.claimToken();
-  const content = await ports.store.claimCalcomBookingAlert(
+  const content = await ports.store.claimMeetingBookingAlert(
     alertId,
     claimToken,
     ports.channelId,
@@ -128,9 +128,9 @@ export async function postCalcomBookingAlert(
       reasonCode: content.errorCode,
     };
   const settle = async (
-    settlement: CalcomBookingAlertSettlement,
-  ): Promise<CalcomBookingAlertResult> => {
-    const settled = await ports.store.settleCalcomBookingAlert(
+    settlement: MeetingBookingAlertSettlement,
+  ): Promise<MeetingBookingAlertResult> => {
+    const settled = await ports.store.settleMeetingBookingAlert(
       content.alertId,
       claimToken,
       settlement,
@@ -148,7 +148,7 @@ export async function postCalcomBookingAlert(
   try {
     posted = await ports.slack.postMessage({
       channelId,
-      text: composeCalcomBookingAlert(content, ports.appOrigin),
+      text: composeMeetingBookingAlert(content, ports.appOrigin),
       plainText: true,
     });
   } catch {

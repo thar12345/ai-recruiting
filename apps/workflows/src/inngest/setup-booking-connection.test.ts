@@ -6,17 +6,25 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import type {
-  CalcomConnectionSettlement,
-  CalcomConnectionWorkClaim,
-  CalcomConnectionWorkerPort,
+  BookingConnectionSettlement,
+  BookingConnectionWorkClaim,
+  BookingConnectionWorkerPort,
+  BookingSyncStore,
+  BookingTokenLeaseStore,
 } from "@provena/application";
-import { FakeCalcomApi, fakeCalcomSecretCipher } from "@provena/testkit";
-
-import { createCalcomRuntime, type CalcomRuntime } from "../lib/calcom";
 import {
-  createSetupCalcomConnection,
-  setupCalcomConnectionSchedule,
-} from "./setup-calcom-connection";
+  FakeBookingProviderAdapter,
+  createFakeBookingSecretCipher,
+} from "@provena/testkit";
+
+import {
+  createBookingSyncRuntime,
+  type BookingSyncRuntime,
+} from "../lib/booking-sync";
+import {
+  createSetupBookingConnection,
+  setupBookingConnectionSchedule,
+} from "./setup-booking-connection";
 
 const ids = {
   company: "00000000-0000-4000-8000-000000000a01",
@@ -28,74 +36,100 @@ const ids = {
 } as const;
 const apiKey = "cal_live_syntheticfixture0001";
 
-class MemoryStore implements CalcomConnectionWorkerPort {
-  claimCalcomReconcile = async () => [];
-  loadCalcomReconcileClaim = async () => null;
-  applyCalcomBooking = async () => ({
+const cipher = createFakeBookingSecretCipher("calcom");
+
+class MemoryStore
+  implements
+    BookingConnectionWorkerPort,
+    BookingSyncStore,
+    BookingTokenLeaseStore
+{
+  claimBookingSync = async () => [];
+  loadBookingSyncClaim = async () => null;
+  applyMeetingBooking = async () => ({
     outcome: "dropped" as const,
     bookingId: null,
     candidacyId: null,
   });
-  finishCalcomReconcile = async () => "settled" as const;
-  readonly settlements: CalcomConnectionSettlement[] = [];
-  constructor(private pending: CalcomConnectionWorkClaim[]) {}
-  async claimCalcomConnectionWork(connectionId: string | null) {
+  finishBookingSync = async () => "settled" as const;
+  takeBookingTokenLease = async () => ({ outcome: "unavailable" as const });
+  storeBookingTokens = async () => "lease_lost" as const;
+  releaseBookingTokenLease = async () => "not_held" as const;
+  readonly claimedProviders: string[] = [];
+  readonly settlements: BookingConnectionSettlement[] = [];
+  constructor(private pending: BookingConnectionWorkClaim[]) {}
+  async claimBookingConnectionWork(
+    provider: string,
+    connectionId: string | null,
+  ) {
+    this.claimedProviders.push(provider);
     const index = this.pending.findIndex(
-      (claim) => connectionId === null || claim.connectionId === connectionId,
+      (claim) =>
+        claim.provider === provider &&
+        (connectionId === null || claim.connectionId === connectionId),
     );
     if (index < 0) return null;
     return this.pending.splice(index, 1)[0] ?? null;
   }
-  async settleCalcomConnectionWork(
+  async settleBookingConnectionWork(
     _connectionId: string,
     _claimToken: string,
-    settlement: CalcomConnectionSettlement,
+    settlement: BookingConnectionSettlement,
   ) {
     this.settlements.push(settlement);
     return "settled" as const;
   }
 }
 
-function claim(): CalcomConnectionWorkClaim {
+function claim(): BookingConnectionWorkClaim {
   return {
     connectionId: ids.connection,
     publicId: ids.publicId,
+    provider: "calcom",
     operation: "setup",
     authKind: "api_key",
     attempt: 1,
-    credentialEnvelope: fakeCalcomSecretCipher.encrypt("api_key", apiKey),
+    credentialEnvelope: cipher.encrypt("api_key", apiKey),
     verifierEnvelope: null,
     accessTokenEnvelope: null,
     refreshTokenEnvelope: null,
     accessTokenExpiresAt: null,
-    webhookId: null,
+    subscriptionId: null,
+    subscriptionCreator: null,
+    subscriptionResourceId: null,
   };
 }
 
 function rig(
-  pending: CalcomConnectionWorkClaim[] = [claim()],
+  pending: BookingConnectionWorkClaim[] = [claim()],
   available = true,
 ) {
   const store = new MemoryStore(pending);
-  const api = new FakeCalcomApi();
-  api.addAccount(apiKey, { id: 7, email: "manager@example.test" });
-  const runtime: CalcomRuntime = available
+  const api = new FakeBookingProviderAdapter("calcom");
+  api.addAccount(apiKey, { id: "7", email: "manager@example.test" });
+  const runtime: BookingSyncRuntime = available
     ? {
         available: true,
-        dependencies: {
+        connectionWork: {
           store,
-          api,
-          cipher: fakeCalcomSecretCipher,
-          webhookUrl: (id) =>
-            `https://workflows.example.test/api/webhooks/calcom/${id}`,
+          providers: {
+            calcom: {
+              adapter: api,
+              cipher,
+              webhookUrl: (id) =>
+                `https://workflows.example.test/api/webhooks/calcom/${id}`,
+              needsCandidateEmails: false,
+            },
+          },
           newClaimToken: () => ids.claim,
+          newLeaseToken: () => ids.claim,
           newWebhookSecret: () => "synthetic-webhook-secret",
           now: () => new Date("2026-11-25T00:00:00Z"),
         },
-        reconcile: null,
+        sync: null,
       }
-    : { available: false, dependencies: null, reconcile: null };
-  const fn = createSetupCalcomConnection(
+    : { available: false, connectionWork: null, sync: null };
+  const fn = createSetupBookingConnection(
     new Inngest({ id: "setup-calcom-connection-test", isDev: true }),
     runtime,
   );
@@ -146,7 +180,7 @@ describe("setup-calcom-connection-v1", () => {
       expect.objectContaining({
         event: "provena/calcom.connection.setup.requested.v1",
       }),
-      { cron: setupCalcomConnectionSchedule },
+      { cron: setupBookingConnectionSchedule },
     ]);
   });
 
@@ -158,23 +192,25 @@ describe("setup-calcom-connection-v1", () => {
     expect(run.error).toBeUndefined();
     expect(run.result).toEqual({
       outcome: "connected",
+      provider: "calcom",
       connectionId: ids.connection,
       errorCode: null,
     });
+    expect(r.store.claimedProviders).toEqual(["calcom"]);
     const serialised = JSON.stringify(run.result);
     for (const secret of [apiKey, "synthetic-webhook-secret", "manager@"])
       expect(serialised).not.toContain(secret);
-    expect(r.api.webhooksFor(apiKey)).toEqual([
+    expect(r.api.subscriptionsFor(apiKey)).toEqual([
       {
         id: "1",
-        subscriberUrl: `https://workflows.example.test/api/webhooks/calcom/${ids.publicId}`,
+        callbackUrl: `https://workflows.example.test/api/webhooks/calcom/${ids.publicId}`,
         secret: "synthetic-webhook-secret",
       },
     ]);
     expect(r.store.settlements[0]).toMatchObject({
       outcome: "connected",
-      calcomUserId: 7,
-      webhookId: "1",
+      providerUserId: "7",
+      subscriptionId: "1",
     });
   });
 
@@ -186,6 +222,7 @@ describe("setup-calcom-connection-v1", () => {
       .execute({ events: [event()], transformCtx: mockCtx });
     expect(run.result).toEqual({
       outcome: "failed",
+      provider: "calcom",
       connectionId: ids.connection,
       errorCode: "calcom_credential_rejected_profile_401",
     });
@@ -208,7 +245,7 @@ describe("setup-calcom-connection-v1", () => {
       events: [
         {
           name: "inngest/scheduled.timer",
-          data: { cron: setupCalcomConnectionSchedule },
+          data: { cron: setupBookingConnectionSchedule },
         },
       ],
       transformCtx: mockCtx,
@@ -216,7 +253,7 @@ describe("setup-calcom-connection-v1", () => {
     expect(run.result).toEqual({ available: true, outcomes: { connected: 2 } });
   });
 
-  it("claims nothing when cal.com is unavailable in this runtime", async () => {
+  it("claims nothing when no provider is reachable in this runtime", async () => {
     const r = rig([claim()], false);
     const run = await r
       .engine()
@@ -226,13 +263,13 @@ describe("setup-calcom-connection-v1", () => {
   });
 });
 
-describe("cal.com runtime", () => {
+describe("booking sync runtime", () => {
   const store = new MemoryStore([]);
   const key = Buffer.alloc(32, 3).toString("base64");
   it("never builds the real adapter outside a hosted environment", () => {
     for (const appEnv of ["local", "test"] as const)
       expect(
-        createCalcomRuntime(
+        createBookingSyncRuntime(
           {
             appEnv,
             appOrigin: "http://127.0.0.1:3000",
@@ -250,15 +287,21 @@ describe("cal.com runtime", () => {
       appOrigin: "https://app.example.test",
       workflowsOrigin: "https://workflows.example.test",
     };
-    expect(createCalcomRuntime(base, store).available).toBe(false);
-    const runtime = createCalcomRuntime(
+    expect(createBookingSyncRuntime(base, store).available).toBe(false);
+    const runtime = createBookingSyncRuntime(
       { ...base, calcomTokenEncryptionKey: key },
       store,
       vi.fn(),
     );
     expect(runtime.available).toBe(true);
-    expect(runtime.dependencies?.webhookUrl(ids.publicId)).toBe(
+    const calcom = runtime.connectionWork?.providers.calcom;
+    expect(calcom?.webhookUrl(ids.publicId)).toBe(
       `https://workflows.example.test/api/webhooks/calcom/${ids.publicId}`,
     );
+    expect(calcom?.cipher.provider).toBe("calcom");
+    expect(Object.keys(runtime.connectionWork?.providers ?? {})).toEqual([
+      "calcom",
+    ]);
+    expect(runtime.sync?.providers).toBe(runtime.connectionWork?.providers);
   });
 });

@@ -1,0 +1,352 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  BookingProviderAdapter,
+  BookingProviderRuntime,
+  BookingSyncClaim,
+  BookingSyncContextStore,
+} from "../src/booking-sync/ports.ts";
+import { syncBookingConnection } from "../src/booking-sync/sync.ts";
+import {
+  adapter,
+  claimToken,
+  connectionId,
+  leaseStore,
+  leaseToken,
+  now,
+  runtime,
+} from "./booking-sync-fixtures.ts";
+
+const booking = (uid: string, updatedAt: string | null) => ({
+  uid,
+  previousUid: null,
+  status: "accepted" as const,
+  startAt: "2026-11-26T10:00:00Z",
+  endAt: "2026-11-26T10:30:00Z",
+  eventTypeRef: "42",
+  attendeeEmails: ["ada@example.test"],
+  declinedAttendeeEmails: [],
+  provenaRef: null,
+  providerUpdatedAt: updatedAt,
+});
+
+function claim(overrides: Partial<BookingSyncClaim> = {}): BookingSyncClaim {
+  return {
+    connectionId,
+    provider: "calcom",
+    authKind: "oauth",
+    accessTokenEnvelope: "enc:access_token:at",
+    refreshTokenEnvelope: "enc:refresh_token:rt",
+    accessTokenExpiresAt: "2026-11-25T01:00:00Z",
+    cursor: "2026-11-20T00:00:00.000Z",
+    syncToken: null,
+    ...overrides,
+  };
+}
+
+function run(
+  work: BookingSyncClaim,
+  port: BookingProviderAdapter = adapter(),
+  lease = leaseStore(),
+  options: Readonly<{
+    provider?: Partial<BookingProviderRuntime>;
+    context?: BookingSyncContextStore | null;
+  }> = {},
+) {
+  const store = {
+    ...lease,
+    claimBookingSync: vi.fn(),
+    loadBookingSyncClaim: vi.fn(),
+    applyMeetingBooking: vi
+      .fn()
+      .mockImplementation((_id: string, change: { uid: string }) =>
+        Promise.resolve({
+          outcome: change.uid === "stranger" ? "dropped" : "matched",
+          bookingId: null,
+          candidacyId: null,
+        }),
+      ),
+    finishBookingSync: vi.fn().mockResolvedValue("settled"),
+  };
+  const result = syncBookingConnection(
+    {
+      store,
+      providers: {
+        [work.provider]: { ...runtime(port), ...options.provider },
+      },
+      context: options.context ?? null,
+      newCorrelationId: () => "corr",
+      newLeaseToken: () => leaseToken,
+      now: () => now,
+    },
+    work,
+    claimToken,
+  );
+  return { result, store };
+}
+
+describe("booking sync", () => {
+  it("replays every page through the booking door and advances the cursor", async () => {
+    const tombstone = { uid: "gone", status: "cancelled" as const };
+    const port = adapter({
+      listChanges: vi
+        .fn()
+        .mockResolvedValueOnce({
+          outcome: "ok",
+          value: {
+            changes: [booking("a", "2026-11-22T00:00:00Z"), tombstone],
+            nextPageToken: "1",
+            nextCursor: null,
+          },
+        })
+        .mockResolvedValueOnce({
+          outcome: "ok",
+          value: {
+            changes: [booking("stranger", "2026-11-21T00:00:00Z")],
+            nextPageToken: null,
+            nextCursor: null,
+          },
+        }),
+    });
+    const { result, store } = run(claim(), port);
+    await expect(result).resolves.toEqual({
+      outcome: "reconciled",
+      connectionId,
+      kept: 2,
+      dropped: 1,
+      errorCode: null,
+    });
+    const query = {
+      cursor: null,
+      windowStart: "2026-11-20T00:00:00.000Z",
+      providerUserId: null,
+      candidateEmails: [],
+    };
+    expect(port.listChanges).toHaveBeenNthCalledWith(1, "at", {
+      ...query,
+      pageToken: null,
+    });
+    expect(port.listChanges).toHaveBeenNthCalledWith(2, "at", {
+      ...query,
+      pageToken: "1",
+    });
+    expect(store.applyMeetingBooking).toHaveBeenCalledWith(
+      connectionId,
+      tombstone,
+      "corr",
+    );
+    expect(store.finishBookingSync).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      { outcome: "reconciled", cursor: "2026-11-22T00:00:00Z", syncToken: null },
+    );
+    expect(store.takeBookingTokenLease).not.toHaveBeenCalled();
+  });
+
+  it("stops after the page limit", async () => {
+    const port = adapter({
+      listChanges: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: { changes: [], nextPageToken: "more", nextCursor: null },
+      }),
+    });
+    await run(claim(), port).result;
+    expect(port.listChanges).toHaveBeenCalledTimes(5);
+  });
+
+  it("refreshes an expiring token under the lease before reading", async () => {
+    const port = adapter();
+    const { result, store } = run(
+      claim({ accessTokenExpiresAt: "2026-11-24T23:00:00Z" }),
+      port,
+    );
+    await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
+    expect(store.storeBookingTokens).toHaveBeenCalled();
+    expect(store.releaseBookingTokenLease).toHaveBeenCalled();
+    expect(port.listChanges).toHaveBeenCalledWith("fresh", expect.anything());
+    // Tokens are never written through the sync settlement.
+    expect(store.finishBookingSync.mock.calls[0]?.[2]).not.toHaveProperty(
+      "accessTokenEnvelope",
+    );
+  });
+
+  it("leaves the claim to lapse while another run holds the lease", async () => {
+    const lease = leaseStore({
+      takeBookingTokenLease: vi.fn().mockResolvedValue({ outcome: "busy" }),
+    });
+    const port = adapter();
+    const { result, store } = run(
+      claim({ accessTokenExpiresAt: "2026-11-24T23:00:00Z" }),
+      port,
+      lease,
+    );
+    await expect(result).resolves.toMatchObject({ outcome: "busy" });
+    expect(port.refreshTokens).not.toHaveBeenCalled();
+    expect(store.finishBookingSync).not.toHaveBeenCalled();
+  });
+
+  it("revokes a connection whose credential is refused", async () => {
+    const refused = adapter({
+      listChanges: vi
+        .fn()
+        .mockResolvedValue({ outcome: "unauthorized", status: 401 }),
+    });
+    const { result, store } = run(claim(), refused);
+    await expect(result).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calcom_credential_rejected",
+    });
+    expect(store.finishBookingSync).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      { outcome: "failed", errorCode: "calcom_credential_rejected", revoked: true },
+    );
+  });
+
+  it("degrades on any other failure", async () => {
+    const failing = adapter({
+      refreshTokens: vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calcom_unavailable",
+        retryable: true,
+      }),
+    });
+    const { store } = run(
+      claim({ accessTokenExpiresAt: "2026-11-24T23:00:00Z" }),
+      failing,
+    );
+    await vi.waitFor(() =>
+      expect(store.finishBookingSync).toHaveBeenCalledWith(
+        connectionId,
+        claimToken,
+        { outcome: "failed", errorCode: "calcom_unavailable", revoked: false },
+      ),
+    );
+    await expect(
+      run(claim({ accessTokenEnvelope: "plain" })).result,
+    ).resolves.toMatchObject({ errorCode: "calcom_token_unreadable" });
+  });
+
+  it("stores the provider's cursor from the last page", async () => {
+    const port = adapter({
+      listChanges: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: { changes: [], nextPageToken: null, nextCursor: "sync-2" },
+      }),
+    });
+    const { result, store } = run(
+      claim({ provider: "google_calendar", syncToken: "sync-1" }),
+      port,
+    );
+    await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
+    expect(port.listChanges).toHaveBeenCalledWith(
+      "at",
+      expect.objectContaining({ cursor: "sync-1", pageToken: null }),
+    );
+    expect(store.finishBookingSync).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      {
+        outcome: "reconciled",
+        cursor: "2026-11-20T00:00:00.000Z",
+        syncToken: "sync-2",
+      },
+    );
+  });
+
+  it("reads again from the window start when the cursor is refused", async () => {
+    const port = adapter({
+      listChanges: vi
+        .fn()
+        .mockResolvedValueOnce({ outcome: "cursor_invalid" })
+        .mockResolvedValueOnce({
+          outcome: "ok",
+          value: { changes: [], nextPageToken: null, nextCursor: "fresh" },
+        }),
+    });
+    const { result, store } = run(
+      claim({ provider: "google_calendar", syncToken: "stale" }),
+      port,
+    );
+    await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
+    expect(port.listChanges).toHaveBeenLastCalledWith(
+      "at",
+      expect.objectContaining({ cursor: null, pageToken: null }),
+    );
+    expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
+      syncToken: "fresh",
+    });
+
+    const again = adapter({
+      listChanges: vi.fn().mockResolvedValue({ outcome: "cursor_invalid" }),
+    });
+    await expect(
+      run(claim({ provider: "google_calendar", syncToken: null }), again)
+        .result,
+    ).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "google_calendar_cursor_invalid",
+    });
+  });
+
+  it("loads candidate context only for a provider that needs it", async () => {
+    const context = {
+      loadBookingSyncContext: vi.fn().mockResolvedValue({
+        providerUserId: "https://api.calendly.com/users/U1",
+        candidateEmails: ["ada@example.test"],
+      }),
+    };
+    const port = adapter();
+    await run(claim(), port, leaseStore(), { context }).result;
+    expect(context.loadBookingSyncContext).not.toHaveBeenCalled();
+
+    await run(claim({ provider: "calendly" }), port, leaseStore(), {
+      context,
+      provider: { needsCandidateEmails: true },
+    }).result;
+    expect(context.loadBookingSyncContext).toHaveBeenCalledWith(connectionId);
+    expect(port.listChanges).toHaveBeenLastCalledWith(
+      "at",
+      expect.objectContaining({
+        providerUserId: "https://api.calendly.com/users/U1",
+        candidateEmails: ["ada@example.test"],
+      }),
+    );
+
+    await expect(
+      run(claim({ provider: "calendly" }), port, leaseStore(), {
+        provider: { needsCandidateEmails: true },
+      }).result,
+    ).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calendly_sync_context_unavailable",
+    });
+  });
+
+  it("fails a claim of a provider this worker cannot reach", async () => {
+    const store = leaseStore();
+    const syncStore = {
+      ...store,
+      claimBookingSync: vi.fn(),
+      loadBookingSyncClaim: vi.fn(),
+      applyMeetingBooking: vi.fn(),
+      finishBookingSync: vi.fn().mockResolvedValue("settled"),
+    };
+    const result = syncBookingConnection(
+      {
+        store: syncStore,
+        providers: { calcom: runtime(adapter()) },
+        context: null,
+        newCorrelationId: () => "corr",
+        newLeaseToken: () => leaseToken,
+        now: () => now,
+      },
+      claim({ provider: "calendly" }),
+      claimToken,
+    );
+    await expect(result).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calendly_not_configured",
+    });
+  });
+});
