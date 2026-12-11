@@ -96,19 +96,19 @@ the live connection's subscription before creating the new one. The adapter
 says so with `setupRemovesSubscription`. A reconnect that then fails at the
 subscription step, or an OAuth setup retried after an interruption (its code
 is spent and the earlier attempt may have got that far), settles with
-`subscriptionAtRisk`. That leaves a connected connection degraded rather than
-connected, which raises the `booking_connection_unhealthy` task. The hourly
-catch-up then checks the stored subscription after reading bookings: one
-Calendly reports gone or disabled ends the run failed with
-`calendly_subscription_missing`, so the connection stays degraded rather than
-being reported healthy. A refused or failed check is no evidence either way.
+`subscriptionAtRisk`. That leaves a connected connection, or a degraded one
+being reconnected, degraded, which raises the `booking_connection_unhealthy`
+task, and drops any catch-up claim taken before the subscription was removed.
+The catch-up reads bookings, not the subscription, so the next hourly run
+reports the connection healthy again; the hourly subscription check and repair
+(PRO-829) is what notices the subscription is gone and re-creates it.
 
 Teardown deletes the stored subscription, then calls the adapter's
 `revokeTokens`, which revokes the refresh token and then the access token at the
 auth host's `/oauth/revoke`. A token Calendly already refuses counts as revoked.
 A refusal a retry cannot change (a 403 or another 4xx) still revokes the other
-token and finishes the disconnect, and the run's summary keeps the code; a 429,
-5xx or timeout retries the teardown.
+token, then settles as a failure that is not retried: the disconnect finishes
+and records `teardown_incomplete`. A 429, 5xx or timeout retries the teardown.
 When a refresh rotated the refresh token during teardown, the rotated one is
 revoked (`packages/application/src/booking-sync/connection-work.ts`).
 

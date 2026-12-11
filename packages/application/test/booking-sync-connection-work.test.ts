@@ -469,7 +469,7 @@ describe("booking connection work", () => {
       });
     });
 
-    it("finishes the disconnect on a revoke a retry cannot change, keeping the code", async () => {
+    it("settles a revoke a retry cannot change as a failure it does not retry", async () => {
       const refused = revoking(
         vi.fn().mockResolvedValue({
           outcome: "failed",
@@ -479,12 +479,18 @@ describe("booking connection work", () => {
       );
       const { result, settle } = run(teardown(), refused);
       await expect(result).resolves.toEqual({
-        outcome: "torn_down",
+        outcome: "failed",
         provider: "calcom",
         connectionId,
         errorCode: "calendly_revoke_refused",
       });
-      expect(settledWith(settle)).toEqual({ outcome: "torn_down" });
+      expect(settledWith(settle)).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_revoke_refused",
+        retryable: false,
+        revoked: false,
+        credentialConsumed: false,
+      });
     });
 
     it("does not revoke when the subscription delete fails", async () => {

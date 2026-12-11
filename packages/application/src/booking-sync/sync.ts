@@ -3,7 +3,6 @@ import { isMeetingBookingTombstone } from "@provena/contracts";
 import type {
   BookingProviderRuntimes,
   BookingSyncClaim,
-  BookingSyncContext,
   BookingSyncContextStore,
   BookingSyncResult,
   BookingSyncStore,
@@ -14,8 +13,7 @@ import { usableBookingAccessToken } from "./token-lease.ts";
 export type BookingSyncDependencies = Readonly<{
   store: BookingSyncStore & BookingTokenLeaseStore;
   providers: BookingProviderRuntimes;
-  /** Needed only by a provider whose runtime sets `needsCandidateEmails` or
-   * whose adapter sets `setupRemovesSubscription`. */
+  /** Needed only by a provider whose runtime sets `needsCandidateEmails`. */
   context: BookingSyncContextStore | null;
   newCorrelationId: () => string;
   newLeaseToken: () => string;
@@ -100,23 +98,19 @@ export async function syncBookingConnection(
       return failed(`${provider}_token_unavailable`);
     return failed(`${provider}_token_unreadable`);
   }
-  const checksSubscription = runtime.adapter.setupRemovesSubscription === true;
-  let loaded: BookingSyncContext | null = null;
-  if (runtime.needsCandidateEmails || checksSubscription) {
-    loaded =
+  let context: Readonly<{
+    providerUserId: string | null;
+    candidateEmails: readonly string[];
+  }> = { providerUserId: null, candidateEmails: [] };
+  if (runtime.needsCandidateEmails) {
+    const loaded =
       (await deps.context?.loadBookingSyncContext(claim.connectionId)) ?? null;
     if (loaded === null) return failed(`${provider}_sync_context_unavailable`);
+    context = {
+      providerUserId: loaded.providerUserId,
+      candidateEmails: loaded.candidateEmails,
+    };
   }
-  const context = {
-    providerUserId:
-      runtime.needsCandidateEmails && loaded !== null
-        ? loaded.providerUserId
-        : null,
-    candidateEmails:
-      runtime.needsCandidateEmails && loaded !== null
-        ? loaded.candidateEmails
-        : [],
-  };
   let cursor = claim.cursor;
   let providerCursor = claim.syncToken;
   let nextCursor: string | null = null;
@@ -159,25 +153,6 @@ export async function syncBookingConnection(
       nextCursor = listed.value.nextCursor;
       break;
     }
-  }
-  // A reconnect can remove the subscription and then fail, leaving it
-  // degraded; a run that read bookings must not report it healthy while no
-  // webhook arrives. Only a subscription the provider reports missing counts:
-  // a refused or failed check is no evidence either way.
-  if (checksSubscription && loaded !== null) {
-    const checked = await runtime.adapter.checkSubscription(access.token, {
-      authKind: claim.authKind,
-      callbackUrl: runtime.webhookUrl(loaded.connectionPublicId),
-      id: loaded.subscriptionId,
-      creator: loaded.subscriptionCreator,
-      resourceId: null,
-    });
-    if (checked.outcome === "ok" && checked.value === "missing")
-      return finish({
-        outcome: "failed",
-        errorCode: `${provider}_subscription_missing`,
-        revoked: false,
-      });
   }
   return finish({ outcome: "reconciled", cursor, syncToken: nextCursor });
 }

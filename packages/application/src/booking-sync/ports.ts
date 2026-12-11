@@ -408,8 +408,8 @@ export interface BookingProviderAdapter {
   ): Promise<BookingProviderResult<null>>;
   /** Revokes the connection's tokens once its subscription is removed, for a
    * provider that offers revocation. A token already refused counts as
-   * revoked. A failure that is not retryable still finishes the disconnect,
-   * because a retry cannot change the answer. */
+   * revoked. A refusal a retry cannot change is not retryable: the disconnect
+   * then finishes, recorded as incomplete. */
   revokeTokens?(
     tokens: Readonly<{ accessToken: string; refreshToken: string | null }>,
   ): Promise<BookingProviderResult<null>>;

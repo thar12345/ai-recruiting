@@ -81,8 +81,6 @@ function fromProvider(
 type WorkProgress = {
   /** Setup called createSubscription, which may remove the old subscription. */
   reachedSubscription: boolean;
-  /** A code the run records although the work finished. */
-  notice: string | null;
 };
 
 async function setup(
@@ -165,7 +163,6 @@ async function teardown(
   deps: BookingConnectionWorkDependencies,
   runtime: BookingProviderRuntime,
   claim: BookingConnectionWorkClaim,
-  progress: WorkProgress,
 ): Promise<BookingConnectionSettlement> {
   const { provider } = claim;
   if (claim.accessTokenEnvelope === null)
@@ -225,13 +222,9 @@ async function teardown(
     accessToken: access.token,
     refreshToken,
   });
-  if (revoked.outcome === "failed") {
-    if (revoked.retryable) return fromProvider(provider, revoked, false);
-    // The subscription is already gone and a retry would get the same
-    // refusal, so the disconnect finishes and the run keeps the code.
-    progress.notice = revoked.errorCode;
-  }
-  return { outcome: "torn_down" };
+  return revoked.outcome === "failed"
+    ? fromProvider(provider, revoked, false)
+    : { outcome: "torn_down" };
 }
 
 /**
@@ -296,13 +289,13 @@ export async function processBookingConnectionWork(
       errorCode: null,
     };
   const { claim, runtime } = due;
-  const progress: WorkProgress = { reachedSubscription: false, notice: null };
+  const progress: WorkProgress = { reachedSubscription: false };
   let settlement: BookingConnectionSettlement;
   try {
     settlement =
       claim.operation === "setup"
         ? await setup(deps, runtime, claim, progress)
-        : await teardown(deps, runtime, claim, progress);
+        : await teardown(deps, runtime, claim);
   } catch {
     settlement = failure(
       `${claim.provider}_call_failed`,
@@ -333,5 +326,5 @@ export async function processBookingConnectionWork(
           : "failed",
       errorCode: settlement.errorCode,
     };
-  return { ...base, outcome: settlement.outcome, errorCode: progress.notice };
+  return { ...base, outcome: settlement.outcome, errorCode: null };
 }

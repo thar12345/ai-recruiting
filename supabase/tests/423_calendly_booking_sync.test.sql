@@ -4,7 +4,7 @@
 -- and a sync context with the candidate emails a booking could match. A
 -- reconnect that may have removed the live subscription leaves it degraded.
 begin;
-select plan(117);
+select plan(121);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42300000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -557,6 +557,9 @@ select is((select status::text from app.provider_connections where id = pg_temp.
   'a reconnect refused before the subscription leaves the live connection connected');
 select ok(not pg_temp.unhealthy_open(pg_temp.u(41)), 'and raises no unhealthy task');
 select pg_temp.claim_setup(pg_temp.u(41), pg_temp.u(82));
+-- A catch-up claimed before the reconnect removed the old subscription.
+update app.booking_accounts set reconcile_claim_token = pg_temp.u(84), reconcile_claimed_at = now()
+where provider_connection_id = pg_temp.u(41);
 set local role provena_worker;
 select is(private.settle_booking_connection_work(pg_temp.u(41), pg_temp.u(82),
   '{"outcome":"failed","errorCode":"calendly_unavailable","retryable":true,"credentialConsumed":true,"subscriptionAtRisk":true}'),
@@ -569,6 +572,23 @@ select is((select pg_catalog.jsonb_build_object('status', c.status, 'error', c.l
   '{"status":"degraded","error":"calendly_unavailable","subscription":"https://api.calendly.com/webhook_subscriptions/SUBA","work":"idle","retired":false}'::jsonb,
   'it leaves the connection degraded, still naming its subscription and still live');
 select ok(pg_temp.unhealthy_open(pg_temp.u(41)), 'and raises an unhealthy task');
+set local role provena_worker;
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(84),
+  '{"outcome":"reconciled","cursor":"2026-12-01T00:00:00Z","syncToken":null}'), 'claim_lost',
+  'a catch-up that read the old subscription can no longer report it healthy');
+set local role provena_migrator;
+select is((select status::text from app.provider_connections where id = pg_temp.u(41)), 'degraded',
+  'so the connection stays degraded');
+-- Reconnecting a degraded connection reads pending while it keeps its token.
+update app.provider_connections set status = 'pending' where id = pg_temp.u(41);
+select pg_temp.claim_setup(pg_temp.u(41), pg_temp.u(85));
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(41), pg_temp.u(85),
+  '{"outcome":"failed","errorCode":"calendly_unavailable","retryable":true,"credentialConsumed":true,"subscriptionAtRisk":true}'),
+  'settled', 'a reconnect of a degraded connection that failed at the subscription settles');
+set local role provena_migrator;
+select is((select status::text from app.provider_connections where id = pg_temp.u(41)), 'degraded',
+  'it leaves the connection degraded, not pending');
 
 select pg_temp.claim_setup(pg_temp.u(45), pg_temp.u(83));
 set local role provena_worker;

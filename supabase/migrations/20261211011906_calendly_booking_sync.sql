@@ -483,6 +483,12 @@ begin
       work_operation = null, work_status = 'idle', claim_token = null, claimed_at = null,
       next_attempt_at = null, last_error_code = coalesce(error_code, 'setup_failed'),
       pending_credential_envelope = null, pending_verifier_envelope = null,
+      -- A catch-up that read the old subscription before it was removed loses
+      -- its claim, so it cannot report the connection healthy afterwards.
+      reconcile_claim_token = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then null else reconcile_claim_token end,
+      reconcile_claimed_at = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then null else reconcile_claimed_at end,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     update app.provider_connections set
@@ -490,9 +496,11 @@ begin
       -- was: its own token and subscription are untouched. A reconnect that
       -- may have removed that subscription leaves it degraded instead, so the
       -- hiring manager is asked to reconnect rather than shown a connection
-      -- that receives nothing.
+      -- that receives nothing. That includes a reconnect of a degraded
+      -- connection, which reads pending while it still holds its token.
       status = case when coalesce((p_result->>'revoked')::boolean, false) then 'revoked'::app.connection_status
-        when coalesce((p_result->>'subscriptionAtRisk')::boolean, false) and status = 'connected'
+        when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+          and (status = 'connected' or (status = 'pending' and account.access_token_envelope is not null))
           then 'degraded'::app.connection_status
         else status end,
       revoked_at = case when coalesce((p_result->>'revoked')::boolean, false) then now_value else revoked_at end,
