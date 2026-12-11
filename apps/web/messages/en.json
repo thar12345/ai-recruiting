@@ -7566,7 +7566,8 @@
         "privacyWebhook": "Provena adds one webhook subscription in your Calendly so it hears about new and cancelled bookings. You do not need to change your event types.",
         "revokeHelp": "You can revoke Provena's access at any time: disconnect below, or remove Provena under Integrations & apps in Calendly.",
         "scopeMissing": "Calendly did not grant every permission Provena needs. Connect again and leave every permission selected.",
-        "accessRefused": "Calendly did not let Provena add a booking notification to your account. Check with your Calendly administrator that your account can use webhooks, then connect again."
+        "accessRefused": "Calendly did not let Provena add a booking notification to your account. Check with your Calendly administrator that your account can use webhooks, then connect again.",
+        "failedDescription": "Calendly did not accept the connection. Try again in a moment."
       }
     },
     "Compensation": {

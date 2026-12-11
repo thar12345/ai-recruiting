@@ -446,9 +446,11 @@ export function PublicBookingConnection({
                             ? t("calendly.scopeMissing")
                             : view.errorCode === "calendly_access_refused"
                               ? t("calendly.accessRefused")
-                              : t("failedDescription", {
-                                  provider: providerName,
-                                })}
+                              : shownProvider === "calendly"
+                                ? t("calendly.failedDescription")
+                                : t("failedDescription", {
+                                    provider: providerName,
+                                  })}
                         </AlertDescription>
                       </Alert>
                     ) : null}

@@ -438,7 +438,11 @@ describe("public booking connection page", () => {
         token={token}
       />,
     );
+    // Calendly takes no key, so its generic failure never asks for one.
     expect(screen.getByRole("alert")).toHaveTextContent(
+      copy.calendly.failedDescription,
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
       fill(copy.failedDescription, named),
     );
     expect(screen.queryByText(copy.calendly.scopeMissing)).toBeNull();
