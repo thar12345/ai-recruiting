@@ -180,8 +180,10 @@ memory:
 
 - A cancelled or deleted event becomes a tombstone.
 - A recurring event, an instance of one, or an all-day event is dropped.
-- Any other event whose attendees Google omitted is dropped: a missing
-  candidate proves nothing, so it neither books nor cancels.
+- Any other event whose attendees Google omitted never books: a missing
+  candidate proves nothing. It becomes a tombstone only when the hiring
+  manager's own entry, which Google still returns, is declined; otherwise it
+  is dropped.
 - Only attendees in the candidate email set are kept. The hiring manager's own
   entry and resources are skipped. An organizer who is a candidate counts.
 - `confirmed` is `accepted` and `tentative` is `pending`. The booking is

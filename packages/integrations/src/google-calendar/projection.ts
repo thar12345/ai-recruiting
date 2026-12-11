@@ -83,8 +83,15 @@ export function projectGoogleCalendarEvent(
   }
 
   // Past `maxAttendees` Google returns only the calendar's own attendee, so a
-  // missing candidate proves nothing: the event neither books nor cancels.
-  if (event.attendeesOmitted === true) return null;
+  // missing candidate proves nothing and the event never books. The hiring
+  // manager's own decline is still visible and cancels a stored booking.
+  if (event.attendeesOmitted === true) {
+    const declined = (event.attendees ?? []).some(
+      (attendee) =>
+        attendee.self === true && attendee.responseStatus === "declined",
+    );
+    return declined ? tombstone() : null;
+  }
 
   let status: "accepted" | "pending";
   if (event.status === "confirmed") {

@@ -191,7 +191,7 @@ describe("projectGoogleCalendarEvent", () => {
     ).toEqual(tombstone);
   });
 
-  it("neither books nor cancels an event whose attendees Google omitted", () => {
+  it("never books an event whose attendees Google omitted, and cancels it only on the hiring manager's decline", () => {
     const truncated = {
       attendees: [{ email: manager, self: true, responseStatus: "accepted" }],
       attendeesOmitted: true,
@@ -211,6 +211,16 @@ describe("projectGoogleCalendarEvent", () => {
         status: "cancelled",
         attendeesOmitted: true,
       }),
+    ).toEqual(tombstone);
+    expect(
+      project(
+        event({
+          attendees: [
+            { email: manager, self: true, responseStatus: "declined" },
+          ],
+          attendeesOmitted: true,
+        }),
+      ),
     ).toEqual(tombstone);
   });
 
