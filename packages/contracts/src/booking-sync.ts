@@ -52,8 +52,20 @@ export const meetingBookingSchema = z
     declinedAttendeeEmails: emailListSchema,
     provenaRef: provenaBookingRefSchema.nullable(),
     providerUpdatedAt: timestampSchema.nullable(),
+    /** Calendly only: on a cancellation reported as a reschedule, the invitee
+     * that replaces this one. The stored booking follows it at once as
+     * `rescheduled`, whichever delivery arrives first. */
+    successorUid: bookingUidSchema.nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (booking) =>
+      booking.successorUid == null || booking.status === "rescheduled",
+    {
+      message: "successorUid is only for a rescheduled booking",
+      path: ["successorUid"],
+    },
+  );
 export type MeetingBooking = z.infer<typeof meetingBookingSchema>;
 
 /** A deletion: it cancels a stored booking with this uid and is otherwise

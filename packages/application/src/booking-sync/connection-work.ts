@@ -77,10 +77,20 @@ function fromProvider(
     : failure(result.errorCode, result.retryable, false, credentialConsumed);
 }
 
+/** What a run learned besides its settlement. */
+type WorkProgress = {
+  /** createSubscription was called and has not answered, so whether it
+   * removed the old subscription is unknown. */
+  subscriptionUnanswered: boolean;
+  /** createSubscription failed after sending a delete of the old one. */
+  subscriptionRemoved: boolean;
+};
+
 async function setup(
   deps: BookingConnectionWorkDependencies,
   runtime: BookingProviderRuntime,
   claim: BookingConnectionWorkClaim,
+  progress: WorkProgress,
 ): Promise<BookingConnectionSettlement> {
   const { provider } = claim;
   const { adapter, cipher } = runtime;
@@ -124,14 +134,18 @@ async function setup(
         )
       : failure(profile.errorCode, profile.retryable, false, consumed);
   const secret = deps.newWebhookSecret();
+  progress.subscriptionUnanswered = true;
   const subscription = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
     callbackUrl: runtime.webhookUrl(claim.publicId),
     secret,
     profile: profile.value,
   });
-  if (subscription.outcome !== "ok")
+  progress.subscriptionUnanswered = false;
+  if (subscription.outcome !== "ok") {
+    progress.subscriptionRemoved = subscription.subscriptionRemoved === true;
     return fromProvider(provider, subscription, consumed);
+  }
   return {
     outcome: "connected",
     accessTokenEnvelope: cipher.encrypt("access_token", accessToken),
@@ -185,6 +199,18 @@ async function teardown(
       return failure(`${provider}_token_refresh_conflict`, true);
     return failure(`${provider}_token_unreadable`, false);
   }
+  // A refresh just now rotated the refresh token the claim carried. Read
+  // before deleting, so an unreadable envelope changes nothing.
+  const refreshEnvelope =
+    access.refreshTokenEnvelope === undefined
+      ? claim.refreshTokenEnvelope
+      : access.refreshTokenEnvelope;
+  const refreshToken =
+    refreshEnvelope === null
+      ? null
+      : runtime.cipher.decrypt("refresh_token", refreshEnvelope);
+  if (refreshEnvelope !== null && refreshToken === null)
+    return failure(`${provider}_token_unreadable`, false);
   const deleted = await runtime.adapter.deleteSubscription(access.token, {
     authKind: claim.authKind,
     callbackUrl: runtime.webhookUrl(claim.publicId),
@@ -192,9 +218,41 @@ async function teardown(
     creator: claim.subscriptionCreator,
     resourceId: claim.subscriptionResourceId,
   });
-  return deleted.outcome === "failed"
-    ? fromProvider(provider, deleted, false)
+  if (deleted.outcome === "failed")
+    return fromProvider(provider, deleted, false);
+  if (runtime.adapter.revokeTokens === undefined)
+    return { outcome: "torn_down" };
+  // A retry deletes the already-missing subscription again, which counts as
+  // removed, and then revokes again.
+  const revoked = await runtime.adapter.revokeTokens({
+    accessToken: access.token,
+    refreshToken,
+  });
+  return revoked.outcome === "failed"
+    ? fromProvider(provider, revoked, false)
     : { outcome: "torn_down" };
+}
+
+/**
+ * A provider that removes the old subscription before creating one can leave
+ * a live connection naming a subscription that is gone: when its setup fails
+ * after sending that delete, when the create call never answers, or when an
+ * OAuth setup is retried after an interruption, since its code is spent and
+ * the earlier attempt may have got that far. A failure before any delete
+ * leaves the old subscription as it was.
+ */
+function subscriptionAtRisk(
+  runtime: BookingProviderRuntime,
+  claim: BookingConnectionWorkClaim,
+  progress: WorkProgress,
+): boolean {
+  return (
+    claim.operation === "setup" &&
+    runtime.adapter.setupRemovesSubscription === true &&
+    (progress.subscriptionRemoved ||
+      progress.subscriptionUnanswered ||
+      (claim.authKind === "oauth" && claim.attempt > 1))
+  );
 }
 
 async function claimDue(
@@ -240,11 +298,15 @@ export async function processBookingConnectionWork(
       errorCode: null,
     };
   const { claim, runtime } = due;
+  const progress: WorkProgress = {
+    subscriptionUnanswered: false,
+    subscriptionRemoved: false,
+  };
   let settlement: BookingConnectionSettlement;
   try {
     settlement =
       claim.operation === "setup"
-        ? await setup(deps, runtime, claim)
+        ? await setup(deps, runtime, claim, progress)
         : await teardown(deps, runtime, claim);
   } catch {
     settlement = failure(
@@ -254,6 +316,11 @@ export async function processBookingConnectionWork(
       claim.operation === "setup" && claim.authKind === "oauth",
     );
   }
+  if (
+    settlement.outcome === "failed" &&
+    subscriptionAtRisk(runtime, claim, progress)
+  )
+    settlement = { ...settlement, subscriptionAtRisk: true };
   const settled = await deps.store.settleBookingConnectionWork(
     claim.connectionId,
     claimToken,

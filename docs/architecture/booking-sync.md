@@ -5,10 +5,12 @@ manager by reading that hiring manager's bookings. The database core is
 provider-neutral and admits `calcom`, `calendly` and `google_calendar`. So are
 the use cases, the web feature and the workers, which reach a provider only
 through its adapter (see [Provider port](#provider-port)) and call the neutral
-doors under [Doors](#doors). Only cal.com has an adapter, a webhook route and an
-OAuth callback. This page covers how a hiring manager connects, how their
-secrets are kept, the worker that sets up and removes Provena's subscription,
-and how bookings are received and kept. The generic outbox is in
+doors under [Doors](#doors). cal.com and Calendly have an adapter, a webhook
+route and an OAuth callback; Google Calendar has none. This page covers how a
+hiring manager connects, how their secrets are kept, the worker that sets up and
+removes Provena's subscription, and how bookings are received and kept, with
+cal.com as the worked provider. What is specific to Calendly is in
+[booking-sync-calendly.md](booking-sync-calendly.md). The generic outbox is in
 [background-jobs.md](background-jobs.md).
 
 ## Connections
@@ -23,7 +25,8 @@ and how bookings are received and kept. The generic outbox is in
   subscription Provena created (`subscription_id`: a cal.com webhook id, a
   Calendly subscription URI or a Google channel id; `subscription_creator` for
   Calendly; `subscription_resource_id`, `subscription_expires_at` and
-  `sync_token` for Google), every secret as an encrypted envelope, a token
+  `sync_token` for Google; `subscription_lost_at` while a failed reconnect may
+  have removed it), every secret as an encrypted envelope, a token
   refresh lease, and the durable setup or teardown intent (`work_operation`,
   `work_status`, a claim token and attempt count).
 - Composite foreign keys on `(provider_connection_id, provider)` hold the
@@ -50,12 +53,15 @@ and how bookings are received and kept. The generic outbox is in
 
 `BookingProviderAdapter` (`packages/application/src/booking-sync/ports.ts`) is
 the only place provider calls happen. It obtains and refreshes tokens, reads
-the profile, creates, checks and deletes Provena's subscription, lists changed
-bookings a page at a time, and projects a provider payload into the common
-booking shape. Calls take plaintext tokens the worker decrypted, never touch
-the database and return codes, never bodies. A catch-up query carries the
-provider's own cursor, a window start and a page token; a provider that
-refuses the cursor answers `cursor_invalid`.
+the profile, creates, checks and deletes Provena's subscription, optionally
+revokes the tokens (`revokeTokens`), lists changed bookings a page at a time,
+and projects a provider payload into the common booking shape. Calls take
+plaintext tokens the worker decrypted, never touch the database and return
+codes, never bodies. A catch-up query carries the provider's own cursor, a
+window start and a page token; a provider that refuses the cursor answers
+`cursor_invalid`. A provider whose runtime sets `needsCandidateEmails` also
+receives its user id and the Company's candidate emails, which the sync step
+reads through `private.load_booking_sync_context` and never returns.
 
 - A worker holds one runtime per provider it can reach: the adapter, that
   provider's cipher and its webhook URL. Setup and teardown
@@ -65,7 +71,11 @@ refuses the cursor answers `cursor_invalid`.
 - `apps/workflows/src/lib/booking-sync.ts` builds the runtimes. The cal.com
   adapter is `createCalcomBookingAdapter` (`packages/integrations/src/calcom/`,
   subpath `./calcom/execution`). It is built only in a hosted environment with
-  `CALCOM_TOKEN_ENCRYPTION_KEY` and the workflows origin. Local and test runs
+  `CALCOM_TOKEN_ENCRYPTION_KEY` and the workflows origin. The Calendly adapter
+  is `createCalendlyBookingAdapter` (`packages/integrations/src/calendly/`,
+  subpath `./calendly/execution`), built in a hosted environment with the
+  workflows origin, `CALENDLY_TOKEN_ENCRYPTION_KEY` and the Calendly OAuth
+  pair. Local and test runs
   claim nothing; browser tests settle work through the same worker doors, and
   unit tests use `FakeBookingProviderAdapter` from `packages/testkit`.
 
@@ -78,8 +88,9 @@ refuses the cursor answers `cursor_invalid`.
    that hiring manager's earlier unused links. The link names no provider. The
    Member copies the link and sends it; Provena never posts it.
 2. The hiring manager opens `/connect/calendar/<token>`. The proxy lets that
-   exact leaf, `/connect/calcom/<token>` and `/connect/calcom/callback` through
-   without a Member session and sets `no-store`, `no-referrer` and `noindex`.
+   exact leaf, `/connect/calcom/<token>`, `/connect/calcom/callback` and
+   `/connect/calendly/callback` through without a Member session and sets
+   `no-store`, `no-referrer` and `noindex`.
    The link a Member copies still reads `/connect/calcom/<token>`, which answers
    a 307 to the same token on `/connect/calendar`
    (`apps/web/src/features/booking-sync/legacy-calcom-link.ts`); an earlier web
@@ -100,12 +111,15 @@ refuses the cursor answers `cursor_invalid`.
    provider it was minted for, stores the encrypted one-time code, and returns
    to `/connect/calendar/<token>`. Without the OAuth pair, cal.com is offered
    only as a pasted API key (`private.submit_calcom_api_key`, the one door that
-   keeps a cal.com name).
-   While another provider's connection is live for the hiring manager, the
-   page says so up front and offers no form for the other providers. A
-   refusal from beginning or completing OAuth, or from the API-key door, shows
-   the same `already_connected_other_provider` message, naming the live
-   provider when the link reports one.
+   keeps a cal.com name). Calendly is OAuth only and is offered only with its
+   key and OAuth pair; its callback is `/connect/calendly/callback` (see
+   [booking-sync-calendly.md](booking-sync-calendly.md#connect)).
+   While a connection is live for the hiring manager, the page offers only that
+   provider, to reconnect it, with an informational note naming it. A refusal
+   from beginning or completing OAuth, or from the API-key door, is the
+   backstop for a provider that went live after the page loaded: it shows the
+   `already_connected_other_provider` message, naming the live provider when
+   the link reports one.
 4. Both paths end in `private.request_booking_connection_setup`, which creates or
    reuses the connection, stores the encrypted credential, marks the link
    `connecting` and writes `calcom.connection.setup.requested.v1` in the same
@@ -117,8 +131,9 @@ the worker.
 
 ## Secrets
 
-- Each provider has its own key. cal.com's is `CALCOM_TOKEN_ENCRYPTION_KEY`
-  (32 bytes, base64), read by web and workflows.
+- Each provider has its own key, 32 bytes in base64, read by web and
+  workflows: `CALCOM_TOKEN_ENCRYPTION_KEY` for cal.com and
+  `CALENDLY_TOKEN_ENCRYPTION_KEY` for Calendly.
   `packages/integrations/src/booking-sync/secret-cipher.ts` encrypts with
   AES-256-GCM and a random nonce, binding
   `provena.<provider>.<purpose>.v1.<key version>` as additional data, so one
@@ -169,9 +184,11 @@ fenced on the claim token.
 - A Member disconnect (Company page) or the hiring manager's disconnect (their
   link, while valid) marks the connection `disconnected` and retires it at once,
   through `private.request_booking_teardown`, and queues a teardown that deletes
-  the webhook and then clears every secret, the subscription detail and the
-  lease. A setup the worker holds at that moment becomes a teardown under the
-  same claim. An API-key teardown deletes every webhook at Provena's URL; an
+  the webhook, revokes the tokens when the adapter offers `revokeTokens`, and
+  then clears every secret, the subscription detail and the lease. The
+  revocation uses the connection's current refresh token, so one a refresh
+  rotated during the teardown is the one revoked. A setup the worker holds at
+  that moment becomes a teardown under the same claim. An API-key teardown deletes every webhook at Provena's URL; an
   OAuth teardown deletes the stored webhook id. After five failed attempts, or at
   once when no access token is held, the secrets are cleared anyway. A catch-up
   that finishes before the teardown completes saves its rotated tokens for the
@@ -195,12 +212,13 @@ fenced on the claim token.
    time, and answers 202. It admits the three cal.com triggers and Calendly's
    `invitee.created` and `invitee.canceled`.
 4. `process-calcom-inbox-v1` (`apps/workflows/src/inngest/process-booking-inbox.ts`)
-   claims the rows of each provider whose deliveries reach the inbox, which is
-   `calcom` alone, and calls `private.process_booking_webhook`. That door
+   claims the rows of each provider whose deliveries reach the inbox, `calcom`
+   and `calendly`, and calls `private.process_booking_webhook`. That door
    applies, finalizes and, unless the booking was kept, redacts the stored
    booking in one transaction. Rows stored by earlier builds hold cal.com's
-   own projection instead; the door reads both.
-   `private.claim_webhook_deliveries` also admits `calendly`.
+   own projection instead; the door reads both. Calendly's route, which checks
+   a timestamped signature and the subscription's creator, is under
+   [booking-sync-calendly.md](booking-sync-calendly.md#receiving-bookings).
 5. `reconcile-calcom-bookings-v1` (`apps/workflows/src/inngest/sync-booking-connections.ts`)
    runs hourly, one run at a time. It claims at most ten live connections across
    the providers the worker can reach through `private.claim_booking_sync`,
@@ -210,7 +228,9 @@ fenced on the claim token.
    pages) from the stored cursor, and replays them through
    `private.apply_meeting_booking`, the door webhooks reach. cal.com has no
    change cursor, so its adapter reads `/v2/bookings` by update time from the
-   window start. A refused provider cursor is dropped and the window read
+   window start. Calendly's adapter queries one candidate email at a time (see
+   [booking-sync-calendly.md](booking-sync-calendly.md#catch-up)). A refused
+   provider cursor is dropped and the window read
    again. A rejected credential turns the connection `revoked`; any other
    failure `degraded`. `private.finish_booking_sync` advances the cursor.
 
@@ -236,9 +256,10 @@ fenced on the claim token.
 
 `private.apply_meeting_booking` takes one booking in the common shape (`uid`,
 `previousUid`, `status`, `startAt`, `endAt`, `eventTypeRef`, `attendeeEmails`,
-`provenaRef`, `providerUpdatedAt`) or a tombstone (`uid` and `status` `cancelled`
-only, which cancels a stored uid and is otherwise dropped). `declinedAttendeeEmails`
-rides along and is not read yet. A cal.com inbox row from an earlier build names
+`provenaRef`, `providerUpdatedAt`, and `successorUid` on a `rescheduled` booking
+only) or a tombstone (`uid` and `status` `cancelled` only, which cancels a stored
+uid and is otherwise dropped). `declinedAttendeeEmails` rides along and is not
+read yet. A cal.com inbox row from an earlier build names
 its event type `eventTypeId`, which `private.process_booking_webhook` passes on as
 `eventTypeRef`. The door decides
 before any write:
@@ -247,6 +268,10 @@ before any write:
   row follows the new uid and records the previous one, takes the new time and
   status, and ignores updates older than the one it holds. The original of a
   rescheduled booking, reported as cancelled, is stale.
+- A `rescheduled` booking that names its `successorUid` moves the stored row
+  onto the successor uid at once, keeping its time
+  (`private.apply_meeting_booking_successor`, see
+  [booking-sync-calendly.md](booking-sync-calendly.md#reschedules)).
 - A valid reference resolves to its candidacy, from `client_approved` on, only
   on a Role of the connection's own Company. A reference from another Company
   matches nothing, and the attendee email is tried instead.
@@ -382,7 +407,9 @@ invitation creation carry nothing provider-specific and delegate unfiltered. The
 OAuth wrappers and `private.submit_calcom_api_key` answer `unavailable` where
 the neutral setup answers `already_connected_other_provider`. Web executes the Member and bearer doors;
 the worker executes the rest. The token lease doors under [Secrets](#secrets)
-have no wrapper.
+have no wrapper, and neither have the worker doors
+`private.load_booking_webhook_target` and `private.load_booking_sync_context`
+(`supabase/migrations/20261211011906_calendly_booking_sync.sql`).
 
 | Neutral door                                          | cal.com wrapper                                      |
 | ----------------------------------------------------- | ---------------------------------------------------- |

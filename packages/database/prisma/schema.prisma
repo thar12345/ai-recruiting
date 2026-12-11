@@ -9179,6 +9179,7 @@ model booking_accounts {
   sync_token                                                                                  String?
   token_lease_token                                                                           String?              @db.Uuid
   token_lease_expires_at                                                                      DateTime?            @db.Timestamptz(6)
+  subscription_lost_at                                                                        DateTime?            @db.Timestamptz(6)
   companies                                                                                   companies            @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "booking_accounts_company_fkey")
   provider_connections_booking_accounts_provider_connection_idToprovider_connections          provider_connections @relation("booking_accounts_provider_connection_idToprovider_connections", fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "booking_accounts_connection_fkey")
   provider_connections_booking_accounts_provider_connection_id_providerToprovider_connections provider_connections @relation("booking_accounts_provider_connection_id_providerToprovider_connections", fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "booking_accounts_connection_provider_fkey")

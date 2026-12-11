@@ -360,6 +360,11 @@ export {
   type FakeBookingOperation,
   type FakeBookingSubscription,
 } from "./booking-sync-fakes.ts";
+export {
+  FakeCalendlyApi,
+  type FakeCalendlyEndpoint,
+  type FakeCalendlyRequest,
+} from "./calendly-fakes.ts";
 export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
 export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";
 export { FakeLinkedInInboundReducer } from "./linkedin-inbound-reducer-fake.ts";

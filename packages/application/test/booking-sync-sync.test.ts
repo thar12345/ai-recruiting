@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  listCalendlyChanges,
+  type CalendlyCallResult,
+  type CalendlyCatchUpClient,
+  type CalendlyPage,
+} from "../src/booking-sync/calendly-catch-up.ts";
 import type {
   BookingProviderAdapter,
   BookingProviderRuntime,
@@ -42,6 +48,65 @@ function claim(overrides: Partial<BookingSyncClaim> = {}): BookingSyncClaim {
     syncToken: null,
     ...overrides,
   };
+}
+
+const calendlyResetAt = "2026-11-25T00:00:30.000Z";
+
+/**
+ * A Calendly-like adapter running the real catch-up over an account where
+ * every candidate has one event, and the minute's allowance is `remaining`
+ * requests: past it Calendly answers 429. With `reportsAllowance` off, the
+ * answers omit the allowance, so only the 429 can stop the catch-up.
+ */
+function calendlyAdapter(remaining: number, reportsAllowance: boolean) {
+  const allowance = { remaining, requests: 0 };
+  const answer = <T>(
+    items: readonly T[],
+  ): CalendlyCallResult<CalendlyPage<T>> => {
+    allowance.requests += 1;
+    if (allowance.remaining === 0)
+      return {
+        outcome: "rate_limited",
+        rateLimit: { remaining: 0, resetAt: calendlyResetAt },
+      };
+    allowance.remaining -= 1;
+    return {
+      outcome: "ok",
+      value: { items, nextPageToken: null },
+      rateLimit: reportsAllowance
+        ? { remaining: allowance.remaining, resetAt: calendlyResetAt }
+        : null,
+    };
+  };
+  const client: CalendlyCatchUpClient<
+    Readonly<{ uri: string }>,
+    Readonly<{ email: string }>
+  > = {
+    listScheduledEvents: async ({ inviteeEmail }) =>
+      answer([
+        { uri: `https://api.calendly.com/scheduled_events/${inviteeEmail}` },
+      ]),
+    listEventInvitees: async ({ inviteeEmail }) =>
+      answer([{ email: inviteeEmail }]),
+    project: (event, invitee) => ({
+      ...booking(`${event.uri}/invitees/1`, "2026-11-22T00:00:00Z"),
+      attendeeEmails: [invitee.email],
+    }),
+  };
+  const port = adapter({
+    provider: "calendly",
+    listChanges: vi.fn((_token, query) => listCalendlyChanges(client, query)),
+  });
+  const context = {
+    loadBookingSyncContext: vi.fn().mockResolvedValue({
+      providerUserId: "https://api.calendly.com/users/U1",
+      candidateEmails: Array.from(
+        { length: 30 },
+        (_, index) => `candidate${index}@example.test`,
+      ),
+    }),
+  };
+  return { port, context, allowance };
 }
 
 function run(
@@ -157,6 +222,44 @@ describe("booking sync", () => {
     await run(claim(), port).result;
     expect(port.listChanges).toHaveBeenCalledTimes(5);
   });
+
+  it.each([
+    ["reaches the reserve", 11, true, 3, 6, 5],
+    ["runs out with a 429", 4, false, 2, 5, 0],
+  ] as const)(
+    "stops paging and reconciles what it read when Calendly's allowance %s",
+    async (_case, allowance, reportsAllowance, kept, requests, left) => {
+      const calendly = calendlyAdapter(allowance, reportsAllowance);
+      const { result, store } = run(
+        claim({ provider: "calendly" }),
+        calendly.port,
+        leaseStore(),
+        {
+          context: calendly.context,
+          provider: { needsCandidateEmails: true },
+        },
+      );
+
+      await expect(result).resolves.toEqual({
+        outcome: "reconciled",
+        connectionId,
+        kept,
+        dropped: 0,
+        errorCode: null,
+      });
+      expect(calendly.port.listChanges).toHaveBeenCalledTimes(1);
+      expect(calendly.allowance).toEqual({ remaining: left, requests });
+      expect(store.finishBookingSync).toHaveBeenCalledWith(
+        connectionId,
+        claimToken,
+        {
+          outcome: "reconciled",
+          cursor: "2026-11-22T00:00:00Z",
+          syncToken: null,
+        },
+      );
+    },
+  );
 
   it("refreshes an expiring token under the lease before reading", async () => {
     const port = adapter();

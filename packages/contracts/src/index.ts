@@ -969,6 +969,20 @@ export {
   type MeetingBookingTombstone,
 } from "./booking-sync.ts";
 export {
+  calendlyBookingProjectionSchema,
+  calendlyInviteeUriSchema,
+  calendlyWebhookEnvelopeSchema,
+  calendlyWebhookEventSchema,
+  calendlyWebhookEvents,
+  isCalendlyWebhookEvent,
+  maximumCalendlyWebhookBodyBytes,
+  parseCalendlyWebhookEnvelope,
+  projectCalendlyInvitee,
+  type CalendlyBookingProjection,
+  type CalendlyWebhookEnvelope,
+  type CalendlyWebhookEvent,
+} from "./calendly-webhooks.ts";
+export {
   autonomousSourcingPersonaAgentJsonSchema,
   autonomousSourcingPersonaAgentOutputSchema,
   autonomousSourcingPersonaProtectedAttributeFindings,

@@ -198,6 +198,20 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows the Calendly key and OAuth pair on both hosted boundaries", () => {
+    const names = [
+      "CALENDLY_TOKEN_ENCRYPTION_KEY",
+      "CALENDLY_OAUTH_CLIENT_ID",
+      "CALENDLY_OAUTH_CLIENT_SECRET",
+    ];
+    for (const appEnv of ["production", "staging"] as const) {
+      expect(() => assertWebDeploymentBoundary(appEnv, names)).not.toThrow();
+      expect(() =>
+        assertWorkflowsDeploymentBoundary(appEnv, names),
+      ).not.toThrow();
+    }
+  });
+
   it("allows the shared Slack signing secret on both hosted runtimes", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["SLACK_SIGNING_SECRET"]),

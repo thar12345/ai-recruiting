@@ -580,6 +580,7 @@ describe("connection capability URL redaction", () => {
     "connect/email",
     "connect/email/admin",
     "connect/calcom",
+    "connect/calendly",
     "connect/calendar",
     "connect/linkedin",
     "connect/mcp",
@@ -618,7 +619,7 @@ describe("connection capability URL redaction", () => {
     }
   });
 
-  it("templates the calendar link token and keeps the cal.com callback readable", () => {
+  it("templates the calendar link token and keeps the provider callbacks readable", () => {
     const token = `${"ab-".repeat(14)}a`;
     expect(scrubUrl(`https://provena.example/connect/calendar/${token}`)).toBe(
       "https://provena.example/connect/calendar/[id]",
@@ -631,6 +632,19 @@ describe("connection capability URL redaction", () => {
     );
     expect(scrubUrl("/connect/calcom/callback?code=secret&state=x")).toBe(
       "/connect/calcom/callback",
+    );
+    const state = `${"St-".repeat(14)}S`;
+    for (const url of [
+      `/connect/calendly/callback?code=secret-code&state=${state}`,
+      `https://provena.example/connect/calendly/callback?error=access_denied&state=${state}#x`,
+    ]) {
+      const scrubbed = scrubUrl(url);
+      expect(scrubbed).toMatch(/\/connect\/calendly\/callback$/u);
+      expect(scrubbed).not.toContain("secret-code");
+      expect(scrubbed).not.toContain(state);
+    }
+    expect(scrubUrl("/connect/calendly/callbacks")).toBe(
+      "/connect/calendly/[id]",
     );
   });
 

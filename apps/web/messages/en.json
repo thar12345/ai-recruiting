@@ -7526,6 +7526,7 @@
       "privacyKeep": "Bookings with people Provena did not introduce are ignored and never stored.",
       "noLogin": "You do not need a Provena account.",
       "connectOAuth": "Connect with {provider}",
+      "reconnect": "Reconnect {provider}",
       "submitting": "Connecting…",
       "pendingTitle": "Connecting your {provider}",
       "pendingDescription": "This takes a few seconds. This page updates on its own.",
@@ -7537,6 +7538,10 @@
       "disconnectedDescription": "Provena no longer receives your bookings. Ask your Provena contact for a new link to connect again.",
       "failedTitle": "Your {provider} is not connected yet",
       "failedDescription": "{provider} did not accept the connection. Check the key or try again.",
+      "liveProvider": {
+        "title": "You are connected with {provider}",
+        "description": "To use a different booking tool, disconnect {provider} first, with the link you connected it through or by asking your Provena contact."
+      },
       "otherProvider": {
         "title": "{provider} is already connected",
         "description": "Provena already receives your bookings from {provider}. Disconnect {provider} first, with the link you connected it through or by asking your Provena contact, then connect here.",
@@ -7554,7 +7559,16 @@
         "apiKeyLabel": "cal.com API key",
         "apiKeyHelp": "In cal.com, open Settings, then Developer, then API keys. Create a key and paste it here. Provena stores it encrypted.",
         "apiKeyInvalid": "That does not look like a cal.com API key. It starts with cal_.",
-        "submitApiKey": "Connect cal.com"
+        "submitApiKey": "Connect cal.com",
+        "reconnectApiKey": "Reconnect with this key"
+      },
+      "calendly": {
+        "privacyRead": "Provena reads your scheduled Calendly events, not your Google or Outlook calendar.",
+        "privacyWebhook": "Provena adds one webhook subscription in your Calendly so it hears about new and cancelled bookings. You do not need to change your event types.",
+        "revokeHelp": "You can revoke Provena's access at any time: disconnect below, or remove Provena under Integrations & apps in Calendly.",
+        "scopeMissing": "Calendly did not grant every permission Provena needs. Connect again and leave every permission selected.",
+        "accessRefused": "Calendly did not let Provena add a booking notification to your account. Check with your Calendly administrator that your account can use webhooks, then connect again.",
+        "failedDescription": "Calendly did not accept the connection. Try again in a moment."
       }
     },
     "Privacy": {

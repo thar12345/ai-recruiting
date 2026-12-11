@@ -19,9 +19,11 @@ import type {
   StoredBookingSubscription,
 } from "@provena/application";
 
+/** Like cal.com, the fake offers no token revocation and adds a subscription
+ * beside any earlier one. */
 export type FakeBookingOperation = Exclude<
   keyof BookingProviderAdapter,
-  "provider" | "projectPayload"
+  "provider" | "projectPayload" | "revokeTokens" | "setupRemovesSubscription"
 >;
 
 type OperationResult<K extends FakeBookingOperation> = Awaited<

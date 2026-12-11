@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +18,7 @@ vi.mock("@/lib/auth/require-member", () => ({
 
 import { createBookingSecretCipher } from "@provena/integrations/booking-sync/ingress";
 
+import { bookingOAuthReturns } from "./booking-oauth-return";
 import { loadPublicBookingInvitationData } from "./booking-sync-data";
 import {
   loadBookingWebRuntimes,
@@ -105,6 +106,77 @@ describe("booking provider runtimes", () => {
     ).toBeNull();
   });
 
+  it("offers Calendly only with its key and OAuth pair, never by API key", () => {
+    mocks.config.mockReturnValue({ ...base, calendlyTokenEncryptionKey: key });
+    expect(loadBookingWebRuntimes()).toEqual({});
+    mocks.config.mockReturnValue({
+      ...base,
+      calendlyOAuth: { clientId: "client", clientSecret: "secret" },
+    });
+    expect(loadBookingWebRuntimes()).toEqual({});
+    mocks.config.mockReturnValue({
+      ...base,
+      calendlyTokenEncryptionKey: "short",
+      calendlyOAuth: { clientId: "client", clientSecret: "secret" },
+    });
+    expect(loadBookingWebRuntimes()).toEqual({});
+    mocks.config.mockReturnValue({
+      ...base,
+      calendlyTokenEncryptionKey: key,
+      calendlyOAuth: { clientId: "calendly-client", clientSecret: "secret" },
+    });
+    const runtimes = loadBookingWebRuntimes();
+    expect(Object.keys(runtimes)).toEqual(["calendly"]);
+    expect(runtimes.calendly).toMatchObject({
+      provider: "calendly",
+      apiKey: false,
+    });
+    expect(runtimes.calendly?.oauth?.redirectUri).toBe(
+      "https://app.example.test/connect/calendly/callback",
+    );
+  });
+
+  it("sends Calendly an S256 challenge of the verifier and the four scopes", () => {
+    mocks.config.mockReturnValue({
+      ...base,
+      calendlyTokenEncryptionKey: key,
+      calendlyOAuth: { clientId: "calendly-client", clientSecret: "secret" },
+    });
+    const state = "s".repeat(43);
+    const verifier = randomBytes(32).toString("base64url");
+    const consent = new URL(
+      loadBookingWebRuntimes().calendly?.oauth?.authorizationUrl(
+        state,
+        verifier,
+      ) ?? "",
+    );
+    expect(consent.origin).toBe("https://auth.calendly.com");
+    expect(consent.pathname).toBe("/oauth/authorize");
+    expect(Object.fromEntries(consent.searchParams)).toEqual({
+      client_id: "calendly-client",
+      response_type: "code",
+      redirect_uri: "https://app.example.test/connect/calendly/callback",
+      code_challenge_method: "S256",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      state,
+      scope: "scheduled_events:read webhooks:read webhooks:write users:read",
+    });
+    // The verifier and the client secret never leave the server.
+    expect(consent.href).not.toContain(verifier);
+    expect(consent.href).not.toContain("secret");
+  });
+
+  it("returns Calendly's sign-in to its own callback with a cookie scoped to it", () => {
+    expect(bookingOAuthReturns.calendly).toEqual({
+      callbackPath: "/connect/calendly/callback",
+      cookie: "provena_calendly_connect",
+      legacyCookiePaths: [],
+    });
+    expect(bookingOAuthReturns.calendly?.cookie).not.toBe(
+      bookingOAuthReturns.calcom?.cookie,
+    );
+  });
+
   it("lists offered providers in a stable order", () => {
     mocks.config.mockReturnValue({ ...base, calcomTokenEncryptionKey: key });
     expect(
@@ -112,6 +184,23 @@ describe("booking provider runtimes", () => {
         (runtime) => runtime.provider,
       ),
     ).toEqual(["calcom"]);
+    mocks.config.mockReturnValue({
+      ...base,
+      calendlyTokenEncryptionKey: key,
+      calendlyOAuth: { clientId: "client", clientSecret: "secret" },
+      calcomTokenEncryptionKey: randomBytes(32).toString("base64"),
+    });
+    const both = loadBookingWebRuntimes();
+    expect(
+      offeredBookingProviders(both).map((runtime) => runtime.provider),
+    ).toEqual(["calcom", "calendly"]);
+    // Each provider encrypts under its own key.
+    const envelope =
+      both.calendly?.cipher.encrypt("pkce_verifier", "v".repeat(43)) ?? "";
+    expect(both.calcom?.cipher.decrypt("pkce_verifier", envelope)).toBeNull();
+    expect(both.calendly?.cipher.decrypt("pkce_verifier", envelope)).toBe(
+      "v".repeat(43),
+    );
   });
 });
 

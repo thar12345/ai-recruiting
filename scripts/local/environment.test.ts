@@ -92,6 +92,17 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.workflows.SLACK_BOT_TOKEN, "");
   assert.equal(bundle.workflows.SLACK_SIGNING_SECRET, "");
   assert.equal(bundle.workflows.SLACK_INTERESTED_REPLY_CHANNEL_ID, "");
+  // Calendly connects by OAuth alone and has no fake adapter, so local setup
+  // writes its key and OAuth pair blank and Calendly is not offered.
+  for (const name of [
+    "CALENDLY_TOKEN_ENCRYPTION_KEY",
+    "CALENDLY_OAUTH_CLIENT_ID",
+    "CALENDLY_OAUTH_CLIENT_SECRET",
+  ] as const) {
+    assert.equal(bundle.web[name], "");
+    assert.equal(bundle.workflows[name], "");
+    assert.equal(bundle.root[name], "");
+  }
   assert.equal(bundle.root.SLACK_SIGNING_SECRET, "");
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);

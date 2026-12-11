@@ -18,13 +18,17 @@ const now = new Date("2026-11-25T10:00:00.000Z");
 
 function store(results: unknown[]): BookingInboxStore {
   return {
-    claimBookingWebhooks: vi.fn().mockResolvedValue(
-      results.map((_, index) => ({
-        id: id(index + 1),
-        providerConnectionId: id(100),
-        attemptCount: 1,
-      })),
-    ),
+    // The first provider claimed holds every delivery; the rest hold none.
+    claimBookingWebhooks: vi
+      .fn()
+      .mockResolvedValueOnce(
+        results.map((_, index) => ({
+          id: id(index + 1),
+          providerConnectionId: id(100),
+          attemptCount: 1,
+        })),
+      )
+      .mockResolvedValue([]),
     processBookingWebhook: vi
       .fn()
       .mockImplementation(async (delivery: string) => {
@@ -95,6 +99,36 @@ describe("process-calcom-inbox-v1", () => {
         deadLetter: false,
       }),
     );
+  });
+
+  it("claims cal.com and Calendly deliveries under one claim token", async () => {
+    const s = store([]);
+    vi.mocked(s.claimBookingWebhooks)
+      .mockReset()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: id(1), providerConnectionId: id(101), attemptCount: 1 },
+      ]);
+    vi.mocked(s.processBookingWebhook).mockResolvedValue({
+      outcome: "matched",
+      inboxOutcome: "applied",
+      bookingId: id(9),
+      candidacyId: id(8),
+    });
+    const summary = await processBookingInboxBatch(s, {
+      claimToken: () => id(50),
+      now: () => now,
+    });
+    expect(
+      vi
+        .mocked(s.claimBookingWebhooks)
+        .mock.calls.map(([input]) => [input.provider, input.claimToken]),
+    ).toEqual([
+      ["calcom", id(50)],
+      ["calendly", id(50)],
+    ]);
+    expect(s.processBookingWebhook).toHaveBeenCalledWith(id(1), id(50), now);
+    expect(summary).toMatchObject({ kept: 1 });
   });
 
   it("returns only counts and refuses a malformed event", async () => {

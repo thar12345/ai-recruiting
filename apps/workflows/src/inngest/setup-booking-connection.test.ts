@@ -9,6 +9,7 @@ import type {
   BookingConnectionSettlement,
   BookingConnectionWorkClaim,
   BookingConnectionWorkerPort,
+  BookingSyncContextStore,
   BookingSyncStore,
   BookingTokenLeaseStore,
 } from "@provena/application";
@@ -42,8 +43,10 @@ class MemoryStore
   implements
     BookingConnectionWorkerPort,
     BookingSyncStore,
+    BookingSyncContextStore,
     BookingTokenLeaseStore
 {
+  loadBookingSyncContext = async () => null;
   claimBookingSync = async () => [];
   loadBookingSyncClaim = async () => null;
   applyMeetingBooking = async () => ({
@@ -303,5 +306,54 @@ describe("booking sync runtime", () => {
       "calcom",
     ]);
     expect(runtime.sync?.providers).toBe(runtime.connectionWork?.providers);
+  });
+
+  it("reaches Calendly only with its key and OAuth client pair", () => {
+    const base = {
+      appEnv: "production" as const,
+      appOrigin: "https://app.example.test",
+      workflowsOrigin: "https://workflows.example.test/inngest",
+    };
+    const calendlyOAuth = {
+      clientId: "synthetic-client-id",
+      clientSecret: "synthetic-client-secret",
+    };
+    expect(
+      createBookingSyncRuntime(
+        { ...base, calendlyTokenEncryptionKey: key },
+        store,
+        vi.fn(),
+      ).available,
+    ).toBe(false);
+    expect(
+      createBookingSyncRuntime({ ...base, calendlyOAuth }, store, vi.fn())
+        .available,
+    ).toBe(false);
+    const runtime = createBookingSyncRuntime(
+      {
+        ...base,
+        calcomTokenEncryptionKey: key,
+        calendlyTokenEncryptionKey: Buffer.alloc(32, 4).toString("base64"),
+        calendlyOAuth,
+      },
+      store,
+      vi.fn(),
+    );
+    expect(Object.keys(runtime.connectionWork?.providers ?? {})).toEqual([
+      "calcom",
+      "calendly",
+    ]);
+    const calendly = runtime.connectionWork?.providers.calendly;
+    expect(calendly?.adapter.provider).toBe("calendly");
+    expect(calendly?.cipher.provider).toBe("calendly");
+    expect(calendly?.needsCandidateEmails).toBe(true);
+    expect(runtime.connectionWork?.providers.calcom?.needsCandidateEmails).toBe(
+      false,
+    );
+    expect(calendly?.webhookUrl(ids.publicId)).toBe(
+      `https://workflows.example.test/api/webhooks/calendly/${ids.publicId}`,
+    );
+    expect(runtime.sync?.providers).toBe(runtime.connectionWork?.providers);
+    expect(runtime.sync?.context).toBe(store);
   });
 });

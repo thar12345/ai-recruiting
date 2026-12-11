@@ -211,6 +211,9 @@ export type BookingConnectionSettlement =
       retryable: boolean;
       revoked: boolean;
       credentialConsumed: boolean;
+      /** A reconnect may have removed the subscription the live connection
+       * still names, so the connection is no longer known to be receiving. */
+      subscriptionAtRisk?: true;
     }>;
 
 export interface BookingConnectionWorkerPort {
@@ -265,13 +268,35 @@ export interface BookingTokenLeaseStore {
   ): Promise<"released" | "not_held">;
 }
 
+/** The provider's last reported request allowance: requests left in the
+ * current window and when it resets, each null when the provider did not say. */
+export type BookingRateLimit = Readonly<{
+  remaining: number | null;
+  resetAt: string | null;
+}>;
+
 /** A provider call either answers, refuses the credential, or fails. A
  * refusal names the step when the provider can accept a credential on one
- * endpoint and refuse it on another. */
+ * endpoint and refuse it on another. A failure carries `rateLimit` when the
+ * provider refused for rate, so the caller can wait for the reset. */
 export type BookingProviderResult<T> =
   | Readonly<{ outcome: "ok"; value: T }>
-  | Readonly<{ outcome: "unauthorized"; status: 401 | 403; step?: string }>
-  | Readonly<{ outcome: "failed"; errorCode: string; retryable: boolean }>;
+  | Readonly<{
+      outcome: "unauthorized";
+      status: 401 | 403;
+      step?: string;
+      /** createSubscription only: it sent a delete of Provena's earlier
+       * subscription before failing, so that subscription may be gone. */
+      subscriptionRemoved?: true;
+    }>
+  | Readonly<{
+      outcome: "failed";
+      errorCode: string;
+      retryable: boolean;
+      rateLimit?: BookingRateLimit | null;
+      /** As on `unauthorized`. */
+      subscriptionRemoved?: true;
+    }>;
 
 export type BookingTokens = Readonly<{
   accessToken: string;
@@ -334,6 +359,8 @@ export type BookingChangePage = Readonly<{
   nextPageToken: string | null;
   /** The sync position to store after the last page, or null to keep none. */
   nextCursor: string | null;
+  /** The allowance after this page, for a provider that paces on one. */
+  rateLimit?: BookingRateLimit | null;
 }>;
 
 /** The provider no longer accepts the stored cursor (Google's 410): the
@@ -366,6 +393,12 @@ export interface BookingProviderAdapter {
   readProfile(
     accessToken: string,
   ): Promise<BookingProviderResult<BookingProviderProfile>>;
+  /** True when createSubscription removes Provena's earlier subscription
+   * before it creates the new one, so a setup that fails there after sending
+   * a delete (it says so with `subscriptionRemoved`), or is interrupted after
+   * its one-time code was spent, can leave a live connection naming a
+   * subscription that is gone. */
+  readonly setupRemovesSubscription?: true;
   /** Creates Provena's subscription, replacing any earlier one of Provena's
    * that the credential can see, never doubling it. */
   createSubscription(
@@ -383,6 +416,13 @@ export interface BookingProviderAdapter {
     accessToken: string,
     subscription: StoredBookingSubscription,
   ): Promise<BookingProviderResult<null>>;
+  /** Revokes the connection's tokens once its subscription is removed, for a
+   * provider that offers revocation. A token already refused counts as
+   * revoked. A refusal a retry cannot change is not retryable: the disconnect
+   * then finishes, recorded as incomplete. */
+  revokeTokens?(
+    tokens: Readonly<{ accessToken: string; refreshToken: string | null }>,
+  ): Promise<BookingProviderResult<null>>;
   /** Bookings changed since the cursor or window start, one page at a time. */
   listChanges(
     accessToken: string,
@@ -399,8 +439,7 @@ export type BookingProviderRuntime = Readonly<{
   cipher: BookingSecretCipher;
   webhookUrl: (publicId: string) => string;
   /** The catch-up queries per candidate (Calendly), so it needs the
-   * connected user and the Company's candidate emails. cal.com leaves it off;
-   * Calendly (PRO-829) is the first provider to set it. */
+   * connected user and the Company's candidate emails. */
   needsCandidateEmails: boolean;
 }>;
 
@@ -464,8 +503,7 @@ export interface BookingSyncStore {
 
 /** The connected user and the email addresses of the Company's candidacies
  * introduced or later, for a provider whose catch-up queries per candidate.
- * Read inside the sync step and never returned from it. Its database door
- * arrives with Calendly's catch-up (PRO-829). */
+ * Read inside the sync step and never returned from it. */
 export interface BookingSyncContextStore {
   loadBookingSyncContext(connectionId: string): Promise<Readonly<{
     providerUserId: string;
