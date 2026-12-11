@@ -479,7 +479,9 @@ function manager(
 ): BookingHiringManager {
   return {
     email: "manager@example.test",
-    roles: [{ roleId: id, title: "Engineer", linkTool: null }],
+    roles: [
+      { roleId: id, title: "Engineer", linkTool: null, schedulingUrl: null },
+    ],
     connection: null,
     invitation: null,
     ...overrides,
@@ -494,6 +496,7 @@ const connection = {
   lastErrorCode: null,
   connectedAt: null,
   emailMismatch: false,
+  schedulingUrl: null,
 };
 
 describe("Company booking sync card", () => {
@@ -588,7 +591,14 @@ describe("Company booking sync card", () => {
             companyId: id,
             hiringManagers: [
               manager({
-                roles: [{ roleId: id, title: "Engineer", linkTool: tool }],
+                roles: [
+                  {
+                    roleId: id,
+                    title: "Engineer",
+                    linkTool: tool,
+                    schedulingUrl: null,
+                  },
+                ],
                 connection: { ...connection, provider },
               }),
             ],
@@ -624,12 +634,26 @@ describe("Company booking sync card", () => {
           companyId: id,
           hiringManagers: [
             manager({
-              roles: [{ roleId: id, title: "Engineer", linkTool: "calendly" }],
+              roles: [
+                {
+                  roleId: id,
+                  title: "Engineer",
+                  linkTool: "calendly",
+                  schedulingUrl: null,
+                },
+              ],
               connection: { ...connection, status: "disconnected" },
             }),
             manager({
               email: "new@example.test",
-              roles: [{ roleId: id, title: "Designer", linkTool: "calendly" }],
+              roles: [
+                {
+                  roleId: id,
+                  title: "Designer",
+                  linkTool: "calendly",
+                  schedulingUrl: null,
+                },
+              ],
             }),
           ],
         }}
@@ -660,7 +684,12 @@ describe("Company booking sync card", () => {
             hiringManagers: [
               manager({
                 roles: [
-                  { roleId: id, title: "Engineer", linkTool: "calendly" },
+                  {
+                    roleId: id,
+                    title: "Engineer",
+                    linkTool: "calendly",
+                    schedulingUrl: null,
+                  },
                 ],
                 connection: { ...connection, status, workOperation },
               }),
@@ -676,6 +705,179 @@ describe("Company booking sync card", () => {
       expect(
         container.querySelectorAll("[data-booking-link-mismatch]"),
       ).toHaveLength(live ? 1 : 0);
+    },
+  );
+
+  const own = "https://calendly.com/lee";
+  const team = "https://calendly.com/acme-team/round-robin";
+  const notOwned = (title: string) =>
+    fill(card.calendlyLinkNotOwned, { title });
+
+  it.each<
+    [string, BookingProvider, string | null, BookingLinkTool, string, boolean]
+  >([
+    ["a team link", "calendly", own, "calendly", team, true],
+    [
+      "another user's link",
+      "calendly",
+      own,
+      "calendly",
+      "https://calendly.com/leah/intro",
+      true,
+    ],
+    [
+      "a one-off link",
+      "calendly",
+      own,
+      "calendly",
+      "https://calendly.com/d/abc-123/intro",
+      true,
+    ],
+    [
+      "the user's own event",
+      "calendly",
+      own,
+      "calendly",
+      "https://calendly.com/lee/intro",
+      false,
+    ],
+    [
+      "the user's own page in another case",
+      "calendly",
+      own,
+      "calendly",
+      "https://www.Calendly.com/LEE",
+      false,
+    ],
+    ["no recorded page", "calendly", null, "calendly", team, false],
+    [
+      "a link on another tool",
+      "calendly",
+      own,
+      "other",
+      "https://example.test/lee",
+      false,
+    ],
+    ["a cal.com connection", "calcom", own, "calendly", team, false],
+    [
+      "a Google Calendar connection",
+      "google_calendar",
+      own,
+      "calendly",
+      team,
+      false,
+    ],
+  ])(
+    "with %s beside a %s connection, warns that the link is not theirs: %s",
+    (_case, provider, page, linkTool, link, warns) => {
+      const { container } = renderWithIntl(
+        <CompanyBookingSyncCard
+          view={{
+            outcome: "loaded",
+            companyId: id,
+            hiringManagers: [
+              manager({
+                roles: [
+                  {
+                    roleId: id,
+                    title: "Engineer",
+                    linkTool,
+                    schedulingUrl: link,
+                  },
+                ],
+                connection: { ...connection, provider, schedulingUrl: page },
+              }),
+            ],
+          }}
+        />,
+      );
+      const roles = screen.getByRole("list", { name: card.rolesLabel });
+      expect(within(roles).queryByText(notOwned("Engineer")) !== null).toBe(
+        warns,
+      );
+      expect(
+        container.querySelectorAll("[data-booking-link-not-owned]"),
+      ).toHaveLength(warns ? 1 : 0);
+    },
+  );
+
+  it("warns only on the Role whose Calendly link is not the hiring manager's own", () => {
+    const { container } = renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{
+          outcome: "loaded",
+          companyId: id,
+          hiringManagers: [
+            manager({
+              roles: [
+                {
+                  roleId: id,
+                  title: "Engineer",
+                  linkTool: "calendly",
+                  schedulingUrl: `${own}/intro`,
+                },
+                {
+                  roleId: "00000000-0000-4000-8000-000000000002",
+                  title: "Designer",
+                  linkTool: "calendly",
+                  schedulingUrl: team,
+                },
+              ],
+              connection: {
+                ...connection,
+                provider: "calendly",
+                schedulingUrl: own,
+              },
+            }),
+          ],
+        }}
+      />,
+    );
+    const designer = container.querySelector(
+      '[data-booking-role="00000000-0000-4000-8000-000000000002"]',
+    );
+    expect(designer).not.toBeNull();
+    expect(
+      within(designer as HTMLElement).getByText(notOwned("Designer")),
+    ).toBeVisible();
+    expect(screen.queryByText(notOwned("Engineer"))).toBeNull();
+    expect(
+      container.querySelectorAll("[data-booking-link-mismatch]"),
+    ).toHaveLength(0);
+  });
+
+  it.each(["disconnected", "revoked"] as const)(
+    "says nothing about link ownership once the Calendly connection is %s",
+    (status) => {
+      const { container } = renderWithIntl(
+        <CompanyBookingSyncCard
+          view={{
+            outcome: "loaded",
+            companyId: id,
+            hiringManagers: [
+              manager({
+                roles: [
+                  {
+                    roleId: id,
+                    title: "Engineer",
+                    linkTool: "calendly",
+                    schedulingUrl: team,
+                  },
+                ],
+                connection: {
+                  ...connection,
+                  provider: "calendly",
+                  status,
+                  schedulingUrl: own,
+                },
+              }),
+            ],
+          }}
+        />,
+      );
+      expect(
+        container.querySelectorAll("[data-booking-link-not-owned]"),
+      ).toHaveLength(0);
     },
   );
 
