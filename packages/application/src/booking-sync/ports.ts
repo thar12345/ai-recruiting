@@ -288,12 +288,21 @@ export type BookingRateLimit = Readonly<{
  * provider refused for rate, so the caller can wait for the reset. */
 export type BookingProviderResult<T> =
   | Readonly<{ outcome: "ok"; value: T }>
-  | Readonly<{ outcome: "unauthorized"; status: 401 | 403; step?: string }>
+  | Readonly<{
+      outcome: "unauthorized";
+      status: 401 | 403;
+      step?: string;
+      /** createSubscription only: it sent a delete of Provena's earlier
+       * subscription before failing, so that subscription may be gone. */
+      subscriptionRemoved?: true;
+    }>
   | Readonly<{
       outcome: "failed";
       errorCode: string;
       retryable: boolean;
       rateLimit?: BookingRateLimit | null;
+      /** As on `unauthorized`. */
+      subscriptionRemoved?: true;
     }>;
 
 export type BookingTokens = Readonly<{
@@ -406,9 +415,10 @@ export interface BookingProviderAdapter {
     accessToken: string,
   ): Promise<BookingProviderResult<BookingProviderProfile>>;
   /** True when createSubscription removes Provena's earlier subscription
-   * before it creates the new one, so a setup that fails there, or is
-   * interrupted after its one-time code was spent, can leave a live
-   * connection naming a subscription that is gone. */
+   * before it creates the new one, so a setup that fails there after sending
+   * a delete (it says so with `subscriptionRemoved`), or is interrupted after
+   * its one-time code was spent, can leave a live connection naming a
+   * subscription that is gone. */
   readonly setupRemovesSubscription?: true;
   /** Creates Provena's subscription, replacing any earlier one of Provena's
    * that the credential can see, never doubling it. */

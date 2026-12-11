@@ -568,9 +568,32 @@ describe("booking connection work", () => {
         retryable: true,
       }),
     };
+    const createFailsAfterDelete = {
+      createSubscription: vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+        subscriptionRemoved: true,
+      }),
+    };
 
-    it("marks a setup that failed at the subscription as at risk", async () => {
-      const { result, settle } = run(oauthClaim(), removing(createFails));
+    it("leaves a setup that failed at the subscription before any delete alone", async () => {
+      const { settle } = run(oauthClaim(), removing(createFails));
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+        revoked: false,
+        credentialConsumed: true,
+      });
+    });
+
+    it("marks a setup that failed after deleting the old subscription as at risk", async () => {
+      const { result, settle } = run(
+        oauthClaim(),
+        removing(createFailsAfterDelete),
+      );
       await expect(result).resolves.toMatchObject({
         outcome: "failed",
         errorCode: "calendly_unavailable",
@@ -591,6 +614,7 @@ describe("booking connection work", () => {
           outcome: "failed",
           errorCode: "calendly_subscription_creator_missing",
           retryable: false,
+          subscriptionRemoved: true,
         }),
       });
       const { settle } = run(oauthClaim(), port);
@@ -642,7 +666,10 @@ describe("booking connection work", () => {
     });
 
     it("leaves a provider that adds beside the old subscription alone", async () => {
-      const { settle } = run(oauthClaim({ attempt: 2 }), adapter(createFails));
+      const { settle } = run(
+        oauthClaim({ attempt: 2 }),
+        adapter(createFailsAfterDelete),
+      );
       await vi.waitFor(() => expect(settle).toHaveBeenCalled());
       expect(settledWith(settle)).not.toHaveProperty("subscriptionAtRisk");
     });

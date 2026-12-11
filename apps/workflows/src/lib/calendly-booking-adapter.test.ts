@@ -316,6 +316,57 @@ describe("Calendly booking adapter", () => {
       });
     });
 
+    it("says when it failed after deleting the earlier subscription, and only then", async () => {
+      const { fake, adapter, tokens } = setup();
+      const profile = await profileOf(adapter, tokens.accessToken);
+      const request = {
+        authKind: "oauth" as const,
+        callbackUrl,
+        secret,
+        profile,
+      };
+      fake.failNext("webhook_subscription_create", 503);
+      await expect(
+        adapter.createSubscription(tokens.accessToken, request),
+      ).resolves.not.toHaveProperty("subscriptionRemoved");
+      ok(await adapter.createSubscription(tokens.accessToken, request));
+
+      fake.failNext("webhook_subscriptions_list", 503);
+      await expect(
+        adapter.createSubscription(tokens.accessToken, request),
+      ).resolves.not.toHaveProperty("subscriptionRemoved");
+      expect(fake.subscriptions()).toHaveLength(1);
+
+      fake.failNext("webhook_subscription_delete", 503);
+      await expect(
+        adapter.createSubscription(tokens.accessToken, request),
+      ).resolves.toMatchObject({
+        outcome: "failed",
+        subscriptionRemoved: true,
+      });
+
+      fake.failNext("webhook_subscription_create", 503);
+      await expect(
+        adapter.createSubscription(tokens.accessToken, request),
+      ).resolves.toMatchObject({
+        outcome: "failed",
+        retryable: true,
+        subscriptionRemoved: true,
+      });
+      expect(fake.subscriptions()).toHaveLength(0);
+
+      ok(await adapter.createSubscription(tokens.accessToken, request));
+      fake.omitCreatorNext();
+      await expect(
+        adapter.createSubscription(tokens.accessToken, request),
+      ).resolves.toEqual({
+        outcome: "failed",
+        errorCode: "calendly_subscription_creator_missing",
+        retryable: false,
+        subscriptionRemoved: true,
+      });
+    });
+
     it("replaces its own earlier subscription and leaves another URL's alone", async () => {
       const { fake, adapter, tokens } = setup();
       const profile = await profileOf(adapter, tokens.accessToken);
@@ -421,6 +472,11 @@ describe("Calendly booking adapter", () => {
           outcome: "failed",
           errorCode: "calendly_scope_missing",
           retryable: false,
+          // A refused delete removed nothing; a refused create follows one
+          // that did.
+          ...(endpoint === "webhook_subscription_create"
+            ? { subscriptionRemoved: true }
+            : {}),
         });
       },
     );
