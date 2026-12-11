@@ -73,8 +73,14 @@ begin
       sync_token = coalesce(p_result->>'syncToken', sync_token),
       updated_at = now_value
     where provider_connection_id = p_connection_id;
-    update app.provider_connections set status = 'connected', last_health_check_at = now_value,
-      last_error_code = null, updated_at = now_value
+    -- Reading bookings says nothing of the subscription: one marked lost keeps
+    -- the connection degraded with its error until a setup or repair replaces it.
+    update app.provider_connections set
+      status = case when account.subscription_lost_at is null then 'connected'::app.connection_status
+        else status end,
+      last_health_check_at = now_value,
+      last_error_code = case when account.subscription_lost_at is null then null else last_error_code end,
+      updated_at = now_value
     where id = p_connection_id and status in ('connected', 'degraded');
     return 'settled';
   end if;
@@ -105,7 +111,7 @@ begin
 end
 $function$;
 comment on function private.finish_booking_sync(uuid, uuid, jsonb) is
-  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy, or marks it degraded or revoked, keeping any position the failed run still reached; a deferred run, refused for rate before any read succeeded, stores its position and leaves the connection''s status and error code as they were. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
+  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy unless its subscription is marked lost, or marks it degraded or revoked, keeping any position the failed run still reached; a deferred run, refused for rate before any read succeeded, stores its position and leaves the connection''s status and error code as they were. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
 
 -- Calendly disables a subscription after a day of failed deliveries, and a
 -- reconnect whose create failed leaves none. The catch-up re-creates it with a
@@ -151,6 +157,7 @@ begin
   update app.booking_accounts set subscription_id = p_result->>'subscriptionId',
     webhook_secret_envelope = p_result->>'webhookSecretEnvelope',
     subscription_creator = p_result->>'subscriptionCreator',
+    subscription_lost_at = null,
     updated_at = now_value
   where provider_connection_id = p_connection_id;
   return 'replaced';
@@ -158,7 +165,7 @@ end
 $function$;
 
 comment on function private.replace_booking_subscription(uuid, uuid, jsonb) is
-  'Worker door. Fenced on a catch-up claim no older than ten minutes: stores a re-created cal.com or Calendly subscription id, its creator and the envelope of its new signing secret for a live connection with no setup or teardown pending. Returns replaced, or claim_lost for a lost claim or a connection that is no longer live. A malformed replacement raises. Worker only.';
+  'Worker door. Fenced on a catch-up claim no older than ten minutes: stores a re-created cal.com or Calendly subscription id, its creator and the envelope of its new signing secret, and clears any lost-subscription mark, for a live connection with no setup or teardown pending. Returns replaced, or claim_lost for a lost claim or a connection that is no longer live. A malformed replacement raises. Worker only.';
 
 revoke all on function private.replace_booking_subscription(uuid, uuid, jsonb)
   from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker,

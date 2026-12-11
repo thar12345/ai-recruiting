@@ -100,7 +100,7 @@ begin
       subscription_creator = p_result->>'subscriptionCreator',
       subscription_resource_id = p_result->>'subscriptionResourceId',
       subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
-      sync_token = p_result->>'syncToken',
+      sync_token = p_result->>'syncToken', subscription_lost_at = null,
       -- A catch-up still running holds the replaced credential, so it loses its
       -- claim rather than writing that credential over this one.
       reconcile_claim_token = null, reconcile_claimed_at = null,
@@ -129,6 +129,7 @@ begin
       subscription_creator = p_result->>'subscriptionCreator',
       subscription_resource_id = p_result->>'subscriptionResourceId',
       subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
+      subscription_lost_at = null,
       reconcile_claim_token = null, reconcile_claimed_at = null,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
@@ -156,7 +157,7 @@ begin
       subscription_id = null, webhook_secret_envelope = null, subscription_creator = null,
       subscription_resource_id = null, subscription_expires_at = null, sync_token = null,
       provider_scheduling_url = null,
-      token_lease_token = null, token_lease_expires_at = null,
+      subscription_lost_at = null, token_lease_token = null, token_lease_expires_at = null,
       -- A catch-up still running loses its claim, so it cannot write a token
       -- back once the secrets are gone.
       reconcile_claim_token = null, reconcile_claimed_at = null, updated_at = now_value
@@ -185,6 +186,8 @@ begin
         then null else reconcile_claim_token end,
       reconcile_claimed_at = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
         then null else reconcile_claimed_at end,
+      subscription_lost_at = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then coalesce(subscription_lost_at, now_value) else subscription_lost_at end,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     update app.provider_connections set
@@ -225,7 +228,7 @@ end
 $function$;
 
 comment on function private.settle_booking_connection_work(uuid, uuid, jsonb) is
-  'Worker door. Fenced on the claim token: records a finished setup (tokens, provider user, email and Calendly scheduling page, subscription and its provider-specific detail), a teardown, or a failure. Returns settled or claim_lost. Worker only.';
+  'Worker door. Fenced on the claim token: records a finished setup (tokens, provider user, email and Calendly scheduling page, subscription and its provider-specific detail), a teardown, or a failure; a failed reconnect that may have removed the live subscription leaves the connection degraded and marks the subscription lost, and a successful setup or a teardown clears that mark. Returns settled or claim_lost. Worker only.';
 
 create function private.load_booking_connections_v2(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_company_id uuid)
 returns jsonb

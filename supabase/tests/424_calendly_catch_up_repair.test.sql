@@ -3,7 +3,7 @@
 -- public id, and the worker stores a re-created subscription under its
 -- catch-up claim.
 begin;
-select plan(82);
+select plan(83);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -292,6 +292,10 @@ select throws_ok($$select private.replace_booking_subscription(pg_temp.u(41), pg
   'booking subscription replacement is malformed', 'an extra key is refused');
 select throws_ok($$select private.replace_booking_subscription(pg_temp.u(41), pg_temp.u(71), '[]'::jsonb)$$,
   'P0001', 'booking subscription replacement is malformed', 'a replacement that is not an object is refused');
+-- A failed reconnect marked the subscription lost.
+set local role provena_migrator;
+update app.booking_accounts set subscription_lost_at = now() where provider_connection_id = pg_temp.u(41);
+set local role provena_worker;
 select is(private.replace_booking_subscription(pg_temp.u(41), pg_temp.u(71),
   pg_temp.replacement('https://api.calendly.com/webhook_subscriptions/SUBB', 'https://api.calendly.com/users/USERA',
     pg_temp.envelope('newsecret'))), 'replaced', 'a degraded connection''s subscription is replaced');
@@ -312,6 +316,8 @@ select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(71),
 set local role provena_migrator;
 select is((select status::text from app.provider_connections where id = pg_temp.u(41)), 'connected',
   'and the connection is healthy again');
+select ok((select subscription_lost_at is null from app.booking_accounts where provider_connection_id = pg_temp.u(41)),
+  'because the repair cleared the lost-subscription mark');
 select pg_temp.claim(pg_temp.u(42), pg_temp.u(72));
 select pg_temp.claim(pg_temp.u(43), pg_temp.u(73));
 set local role provena_worker;
