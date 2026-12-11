@@ -3,7 +3,7 @@
 -- public id, and the worker stores a re-created subscription under its
 -- catch-up claim.
 begin;
-select plan(81);
+select plan(82);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -278,6 +278,10 @@ select throws_ok($$select private.replace_booking_subscription(pg_temp.u(41), pg
   pg_temp.replacement('https://api.calendly.com/webhook_subscriptions/SUBB', 'https://evil.example.test/users/USERA',
     pg_temp.envelope('newsecret')))$$, 'P0001', 'booking subscription replacement is malformed',
   'a malformed creator is refused');
+select throws_ok($$select private.replace_booking_subscription(pg_temp.u(41), pg_temp.u(71),
+  pg_temp.replacement('https://api.calendly.com/webhook_subscriptions/SUBB', null,
+    pg_temp.envelope('newsecret')))$$, 'P0001', 'booking subscription replacement is malformed',
+  'a Calendly subscription without its creator is refused');
 select throws_ok($$select private.replace_booking_subscription(pg_temp.u(41), pg_temp.u(71),
   pg_temp.replacement('https://api.calendly.com/webhook_subscriptions/SUBB', 'https://api.calendly.com/users/USERA',
     'plain-signing-key'))$$, 'P0001', 'booking subscription replacement is malformed',

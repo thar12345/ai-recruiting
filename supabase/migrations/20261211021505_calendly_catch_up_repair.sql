@@ -144,6 +144,7 @@ begin
     or not private.booking_identifier_is_valid(account.provider, 'subscription', p_result->>'subscriptionId')
     or (p_result->>'subscriptionCreator' is not null and (account.provider <> 'calendly'
       or p_result->>'subscriptionCreator' !~ '^https://api[.]calendly[.]com/(users|organizations)/[A-Za-z0-9_-]{1,64}$'))
+    or (account.provider = 'calendly' and p_result->>'subscriptionCreator' is null)
     or not private.calcom_envelope_is_valid(p_result->>'webhookSecretEnvelope') then
     raise exception 'booking subscription replacement is malformed';
   end if;

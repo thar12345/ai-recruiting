@@ -64,6 +64,9 @@ begin
       or not private.booking_identifier_is_valid(account.provider, 'subscription', p_result->>'subscriptionId')
       or (p_result->>'subscriptionCreator' is not null and (account.provider <> 'calendly'
         or p_result->>'subscriptionCreator' !~ '^https://api[.]calendly[.]com/(users|organizations)/[A-Za-z0-9_-]{1,64}$'))
+      -- A Calendly delivery is checked against its creator, so one without
+      -- a creator would refuse every delivery.
+      or (account.provider = 'calendly' and p_result->>'subscriptionCreator' is null)
       or (p_result->>'subscriptionResourceId' is not null and (account.provider <> 'google_calendar'
         or not (p_result->>'subscriptionResourceId' ~ '^[[:graph:]]+$' and pg_catalog.length(p_result->>'subscriptionResourceId') <= 512)))
       or (p_result->>'subscriptionExpiresAt' is not null and account.provider <> 'google_calendar')
@@ -176,12 +179,25 @@ begin
       work_operation = null, work_status = 'idle', claim_token = null, claimed_at = null,
       next_attempt_at = null, last_error_code = coalesce(error_code, 'setup_failed'),
       pending_credential_envelope = null, pending_verifier_envelope = null,
+      -- A catch-up that read the old subscription before it was removed loses
+      -- its claim, so it cannot report the connection healthy afterwards.
+      reconcile_claim_token = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then null else reconcile_claim_token end,
+      reconcile_claimed_at = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then null else reconcile_claimed_at end,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     update app.provider_connections set
       -- A rejected new credential leaves an earlier working connection as it
-      -- was: its own token and subscription are untouched.
+      -- was: its own token and subscription are untouched. A reconnect that
+      -- may have removed that subscription leaves it degraded instead, so the
+      -- hiring manager is asked to reconnect rather than shown a connection
+      -- that receives nothing. Only a connected connection is degraded. A
+      -- reconnect of any other connection reads pending, and that cannot tell
+      -- a degraded connection from one whose disconnect was still queued.
       status = case when coalesce((p_result->>'revoked')::boolean, false) then 'revoked'::app.connection_status
+        when coalesce((p_result->>'subscriptionAtRisk')::boolean, false) and status = 'connected'
+          then 'degraded'::app.connection_status
         else status end,
       revoked_at = case when coalesce((p_result->>'revoked')::boolean, false) then now_value else revoked_at end,
       last_health_check_at = now_value, last_error_code = coalesce(error_code, 'setup_failed'),
