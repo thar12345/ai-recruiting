@@ -62,7 +62,7 @@ const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const functionsPageLimit = 100;
 const maximumFunctionPages = 5;
-export const workflowRuntimeFunctionCount = 131;
+export const workflowRuntimeFunctionCount = 132;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -195,6 +195,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["refresh-person-profile-v1", 2],
     ["refresh-talent-pool-v1", 1],
     ["release-sends-v1", 1],
+    ["renew-google-calendar-channels-v1", 1],
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-fit-judgement-v1", 1],
     ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],

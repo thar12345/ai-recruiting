@@ -12,6 +12,7 @@ import { timingSafeEqual } from "node:crypto";
 import {
   createGoogleCalendarPingHandler,
   googleCalendarChannelTokenMatches,
+  type GoogleCalendarPingDependencies,
   type GoogleCalendarPingOutcome,
   type GoogleCalendarSyncRequestOutcome,
 } from "./handler";
@@ -31,11 +32,15 @@ function rig(
   } = {},
 ) {
   const dependencies = {
-    loadChannelToken: vi.fn(async () => {
-      if (options.loadFails === true) throw new Error("database_unavailable");
-      return options.envelope === undefined ? envelope : options.envelope;
-    }),
-    decryptToken: vi.fn((value: string) => (value === envelope ? token : null)),
+    loadChannelToken: vi.fn<GoogleCalendarPingDependencies["loadChannelToken"]>(
+      async () => {
+        if (options.loadFails === true) throw new Error("database_unavailable");
+        return options.envelope === undefined ? envelope : options.envelope;
+      },
+    ),
+    decryptToken: vi.fn((value: string): string | null =>
+      value === envelope ? token : null,
+    ),
     requestBookingSync: vi.fn(async () => {
       if (options.requestFails === true)
         throw new Error("database_unavailable");
@@ -84,7 +89,10 @@ describe("Google Calendar ping route", () => {
   it("requests one sync for an authenticated change ping", async () => {
     const r = rig();
     await expectEmpty(await r.handle(ping(), publicId.toUpperCase()), 200);
-    expect(r.dependencies.loadChannelToken).toHaveBeenCalledWith(publicId);
+    expect(r.dependencies.loadChannelToken).toHaveBeenCalledWith(
+      publicId,
+      channelId,
+    );
     expect(r.dependencies.decryptToken).toHaveBeenCalledWith(envelope);
     expect(r.dependencies.requestBookingSync).toHaveBeenCalledWith(
       publicId,
@@ -137,12 +145,55 @@ describe("Google Calendar ping route", () => {
     expect(r.logged).toEqual([["token_mismatch", 200]]);
   });
 
-  it("answers 200 for an unknown or disconnected connection", async () => {
+  it("answers 200 for an unknown or disconnected connection, or a channel it does not hold", async () => {
     const r = rig({ envelope: null });
     await expectEmpty(await r.handle(ping(), publicId), 200);
     expect(r.dependencies.decryptToken).not.toHaveBeenCalled();
     expect(r.dependencies.requestBookingSync).not.toHaveBeenCalled();
-    expect(r.logged).toEqual([["unknown_connection", 200]]);
+    expect(r.logged).toEqual([["unknown_channel", 200]]);
+  });
+
+  it("authenticates a ping on the live or the staged channel against that channel's own token", async () => {
+    const live = "00000000-0000-4000-8000-000000000c03";
+    const staged = "00000000-0000-4000-8000-000000000c04";
+    const tokens: Record<string, string> = {
+      [live]: "l".repeat(43),
+      [staged]: "s".repeat(43),
+    };
+    for (const [channel, sent, outcome] of [
+      [live, tokens[live]!, "requested"],
+      [staged, tokens[staged]!, "requested"],
+      [live, tokens[staged]!, "token_mismatch"],
+      [staged, tokens[live]!, "token_mismatch"],
+    ] as const) {
+      const r = rig();
+      r.dependencies.loadChannelToken.mockImplementation(
+        async (_id, requested) => `envelope:${requested}`,
+      );
+      r.dependencies.decryptToken.mockImplementation((value: string) =>
+        value.startsWith("envelope:")
+          ? (tokens[value.slice("envelope:".length)] ?? null)
+          : null,
+      );
+      await expectEmpty(
+        await r.handle(
+          ping({ "x-goog-channel-id": channel, "x-goog-channel-token": sent }),
+          publicId,
+        ),
+        200,
+      );
+      expect(r.dependencies.loadChannelToken).toHaveBeenCalledWith(
+        publicId,
+        channel,
+      );
+      expect(r.logged).toEqual([[outcome, 200]]);
+      if (outcome === "requested")
+        expect(r.dependencies.requestBookingSync).toHaveBeenCalledWith(
+          publicId,
+          channel,
+        );
+      else expect(r.dependencies.requestBookingSync).not.toHaveBeenCalled();
+    }
   });
 
   it("answers 200 for a stale channel and for a sync already pending", async () => {

@@ -199,6 +199,7 @@ import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbook
 import { createSyncBookingConnections } from "../../../inngest/sync-booking-connections";
 import { createSweepGoogleCalendarSyncs } from "../../../inngest/sweep-google-calendar-syncs";
 import { createSyncGoogleCalendar } from "../../../inngest/sync-google-calendar";
+import { createRenewGoogleCalendarChannels } from "../../../inngest/renew-google-calendar-channels";
 import { createNotifyLandingSearchRequest } from "../../../inngest/notify-landing-search-request";
 import { createNotifyMeetingBooking } from "../../../inngest/notify-meeting-booking";
 import { createBookingSyncRuntime } from "../../../lib/booking-sync";
@@ -952,6 +953,7 @@ function createHandlers(config: WorkflowsConfig) {
         createSyncBookingConnections(client, bookingSync, database),
         createSyncGoogleCalendar(client, googleCalendar),
         createSweepGoogleCalendarSyncs(client, googleCalendar),
+        createRenewGoogleCalendarChannels(client, googleCalendar),
         createNotifyMeetingBooking(client, {
           store: database,
           slack,

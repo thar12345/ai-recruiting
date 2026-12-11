@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import type {
   BookingTokenLeaseStore,
+  GoogleCalendarRenewalStore,
   GoogleCalendarSyncStore,
 } from "@provena/application";
 
@@ -25,7 +26,9 @@ const hosted = {
     clientSecret: "synthetic-secret",
   },
 };
-const store = {} as GoogleCalendarSyncStore & BookingTokenLeaseStore;
+const store = {} as GoogleCalendarSyncStore &
+  GoogleCalendarRenewalStore &
+  BookingTokenLeaseStore;
 
 describe("Google Calendar runtime", () => {
   it("never builds the real adapter outside a hosted environment", () => {
@@ -94,5 +97,8 @@ describe("Google Calendar runtime", () => {
     const runtime = createGoogleCalendarRuntime(hosted, store, vi.fn());
     expect(runtime.available).toBe(true);
     expect(runtime.sync?.cipher.provider).toBe("google_calendar");
+    expect(runtime.renewal?.webhookUrl(publicId)).toBe(
+      `https://workflows.example.test/api/webhooks/google-calendar/${publicId}`,
+    );
   });
 });
