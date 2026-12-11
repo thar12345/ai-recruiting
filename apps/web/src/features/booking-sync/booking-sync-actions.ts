@@ -11,7 +11,7 @@ import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
-import { bookingConnectionPath } from "./booking-oauth-return";
+import { sharedBookingLinkPath } from "./booking-oauth-return";
 import {
   loadBookingWebRuntimes,
   offeredBookingProviders,
@@ -91,7 +91,7 @@ export async function inviteBookingAction(
         refreshCompany();
         return {
           status: "success",
-          connectionPath: bookingConnectionPath(link.token),
+          connectionPath: sharedBookingLinkPath(link.token),
           email: parsed.data.email,
         };
       case "actor_forbidden":

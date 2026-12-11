@@ -28,3 +28,13 @@ export const bookingOAuthReturns: Readonly<
 export function bookingConnectionPath(token: string): string {
   return `/connect/calendar/${token}`;
 }
+
+/**
+ * The address a Member sends. It stays on the cal.com path, which this build
+ * redirects to the page above and an earlier build serves directly, so a link
+ * sent now still opens if web is rolled back. Links move to
+ * `bookingConnectionPath` once no rollback target lacks that page.
+ */
+export function sharedBookingLinkPath(token: string): string {
+  return `/connect/calcom/${token}`;
+}

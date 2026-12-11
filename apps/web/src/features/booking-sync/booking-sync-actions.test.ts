@@ -135,7 +135,7 @@ describe("booking sync Member commands", () => {
     if (result.status !== "success") throw new Error("expected success");
     const linkToken = result.connectionPath.split("/").at(-1) ?? "";
     expect(result.connectionPath).toMatch(
-      /^\/connect\/calendar\/[A-Za-z0-9_-]{43}$/u,
+      /^\/connect\/calcom\/[A-Za-z0-9_-]{43}$/u,
     );
     const [actor, command] = mocks.invite.mock.calls[0] ?? [];
     expect(actor).toEqual({ actorMemberId: id, actorAuthUserId: authId });

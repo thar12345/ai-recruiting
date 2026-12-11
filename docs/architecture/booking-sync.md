@@ -80,8 +80,10 @@ refuses the cursor answers `cursor_invalid`.
 2. The hiring manager opens `/connect/calendar/<token>`. The proxy lets that
    exact leaf, `/connect/calcom/<token>` and `/connect/calcom/callback` through
    without a Member session and sets `no-store`, `no-referrer` and `noindex`.
-   An older `/connect/calcom/<token>` link answers a 307 to the same token on
-   `/connect/calendar` (`apps/web/src/features/booking-sync/legacy-calcom-link.ts`).
+   The link a Member copies still reads `/connect/calcom/<token>`, which answers
+   a 307 to the same token on `/connect/calendar`
+   (`apps/web/src/features/booking-sync/legacy-calcom-link.ts`); an earlier web
+   build serves that path itself, so a link sent now survives a rollback.
    Sentry URL scrubbing templates the token segment of both
    (`packages/observability/src/url-scrub.ts`).
 3. The page offers each provider web is configured for; a provider whose key
