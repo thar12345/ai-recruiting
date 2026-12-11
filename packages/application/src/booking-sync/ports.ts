@@ -491,6 +491,9 @@ export type BookingSyncResult =
       outcome: "reconciled";
       cursor: string;
       syncToken: string | null;
+      /** The run read the stored subscription active, which clears a mark
+       * that a failed reconnect may have removed it. */
+      subscriptionConfirmed?: boolean;
     }>
   /** The provider refused for rate before any read succeeded: the position is
    * kept, and the connection's health is left as it was. */

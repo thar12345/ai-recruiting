@@ -328,12 +328,17 @@ export function createCalendlyBookingAdapterFromClient(
       if (read.outcome !== "ok") return refusal(read, "read_subscription");
       // Calendly disables a subscription after a day of failed deliveries; it
       // then delivers nothing, as if it were gone.
+      if (read.value === null || read.value.state === "disabled")
+        return { outcome: "ok", value: "missing" };
+      // Deliveries are checked against the stored creator: one that differs
+      // would refuse them all, and one Calendly does not name cannot be
+      // confirmed.
+      if (subscription.creator === null || read.value.creator === null)
+        return { outcome: "ok", value: "unknown" };
       return {
         outcome: "ok",
         value:
-          read.value === null || read.value.state === "disabled"
-            ? "missing"
-            : "active",
+          read.value.creator === subscription.creator ? "active" : "missing",
       };
     },
 

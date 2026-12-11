@@ -57,8 +57,11 @@ type ProviderFailure = Exclude<
 
 /** `skipped`: refused for rate before the subscription was known missing;
  * `deferred`: known missing, but the re-create was refused for rate. */
+/** `confirmed`: the stored subscription read active. */
 type SubscriptionRepair =
-  | Readonly<{ outcome: "healthy" | "repaired" | "skipped" | "deferred" }>
+  | Readonly<{
+      outcome: "confirmed" | "healthy" | "repaired" | "skipped" | "deferred";
+    }>
   | Readonly<{ outcome: "claim_lost"; cleanupFailed: boolean }>
   | Readonly<{ outcome: "failed"; failure: ProviderFailure }>;
 
@@ -112,6 +115,7 @@ async function repairSubscription(
 
   const checked = await adapter.checkSubscription(accessToken, stored);
   if (checked.outcome !== "ok") return failure(checked, false);
+  if (checked.value === "active") return { outcome: "confirmed" };
   if (checked.value !== "missing") return { outcome: "healthy" };
   const profile = await adapter.readProfile(accessToken);
   if (profile.outcome !== "ok") return failure(profile, true);
@@ -249,6 +253,7 @@ export async function syncBookingConnection(
   // The subscription check was refused for rate, so it said nothing about
   // the connection's health.
   let checkUnanswered = false;
+  let subscriptionConfirmed = false;
   if (runtime.repairsSubscription && context !== null) {
     const repair = await repairSubscription(
       deps,
@@ -265,6 +270,7 @@ export async function syncBookingConnection(
     if (repair.outcome === "failed") repairFailure = repair.failure;
     subscriptionMissing = repair.outcome === "deferred";
     subscriptionRepaired = repair.outcome === "repaired";
+    subscriptionConfirmed = repair.outcome === "confirmed";
     checkUnanswered = repair.outcome === "skipped";
   }
   let cursor = claim.cursor;
@@ -344,5 +350,10 @@ export async function syncBookingConnection(
   // subscription. A provider without the check keeps today's settlement.
   if (runtime.repairsSubscription && checkUnanswered && !catchUpAnswered)
     return finish({ outcome: "deferred", cursor, syncToken: nextCursor });
-  return finish({ outcome: "reconciled", cursor, syncToken: nextCursor });
+  return finish({
+    outcome: "reconciled",
+    cursor,
+    syncToken: nextCursor,
+    ...(subscriptionConfirmed ? { subscriptionConfirmed } : {}),
+  });
 }

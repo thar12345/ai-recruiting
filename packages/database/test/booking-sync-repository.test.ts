@@ -453,6 +453,21 @@ describe("booking sync database boundary", () => {
       outcome: "reconciled",
       cursor: "2026-12-01T15:00:00.000Z",
       syncToken: null,
+      subscriptionConfirmed: false,
+    });
+    const confirmed = value("settled");
+    await createBookingSyncRepository(confirmed, error).finishBookingSync(
+      id,
+      id,
+      {
+        outcome: "reconciled",
+        cursor: "2026-12-01T15:00:00.000Z",
+        syncToken: null,
+        subscriptionConfirmed: true,
+      },
+    );
+    expect(JSON.parse(String(call(confirmed).values[2]))).toMatchObject({
+      subscriptionConfirmed: true,
     });
     const failed = value("claim_lost");
     await expect(

@@ -3,7 +3,7 @@
 -- public id, and the worker stores a re-created subscription under its
 -- catch-up claim.
 begin;
-select plan(83);
+select plan(90);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -387,6 +387,47 @@ reset role;
 set local role authenticated;
 select throws_ok($$select private.replace_booking_subscription(pg_temp.u(41), pg_temp.u(71), '{}'::jsonb)$$,
   '42501', null, 'the browser role is refused');
+
+-- 6. A catch-up whose check read the stored subscription active clears a mark
+-- a failed reconnect left; one that did not keeps it.
+reset role;
+set local role provena_migrator;
+update app.booking_accounts set subscription_lost_at = now() where provider_connection_id = pg_temp.u(41);
+update app.provider_connections set status = 'degraded', last_error_code = 'calendly_unavailable'
+where id = pg_temp.u(41);
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(91));
+set local role provena_worker;
+select throws_ok($$select private.finish_booking_sync(pg_temp.u(41), pg_temp.u(91),
+  '{"outcome":"deferred","cursor":"2026-12-01T00:00:00Z","syncToken":null,"subscriptionConfirmed":true}')$$,
+  'P0001', 'booking sync result is malformed', 'only a reconciled run may confirm the subscription');
+select throws_ok($$select private.finish_booking_sync(pg_temp.u(41), pg_temp.u(91),
+  '{"outcome":"reconciled","cursor":"2026-12-01T00:00:00Z","syncToken":null,"subscriptionConfirmed":"yes"}')$$,
+  'P0001', 'booking sync result is malformed', 'and only with a boolean');
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(91),
+  '{"outcome":"reconciled","cursor":"2026-12-01T00:00:00Z","syncToken":null,"subscriptionConfirmed":false}'),
+  'settled', 'a run that could not confirm the subscription settles');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('status', c.status, 'error', c.last_error_code,
+    'lost', a.subscription_lost_at is not null)
+  from app.provider_connections c join app.booking_accounts a on a.provider_connection_id = c.id
+  where c.id = pg_temp.u(41)),
+  '{"status":"degraded","error":"calendly_unavailable","lost":true}'::jsonb,
+  'and keeps the connection degraded with its mark');
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(92));
+set local role provena_worker;
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(92),
+  '{"outcome":"reconciled","cursor":"2026-12-01T00:00:00Z","syncToken":null,"subscriptionConfirmed":true}'),
+  'settled', 'a run that read the stored subscription active settles');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('status', c.status, 'error', c.last_error_code,
+    'lost', a.subscription_lost_at is not null)
+  from app.provider_connections c join app.booking_accounts a on a.provider_connection_id = c.id
+  where c.id = pg_temp.u(41)),
+  '{"status":"connected","error":null,"lost":false}'::jsonb,
+  'and clears the mark and the degraded state');
+select ok(not exists(select 1 from app.operator_tasks
+    where dedupe_key = 'booking_connection_unhealthy:' || pg_temp.u(41)::text and status = 'open'),
+  'which closes the unhealthy task');
 
 select * from finish();
 rollback;

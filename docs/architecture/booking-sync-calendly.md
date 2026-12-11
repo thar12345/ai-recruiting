@@ -109,8 +109,12 @@ task, and drops any catch-up claim still held. While the mark is set,
 `private.finish_booking_sync` advances the cursor of a catch-up that read
 bookings but leaves the connection degraded with its error, so the task stays
 open until a successful setup, a teardown, or the next hourly run's
-[subscription repair](#subscription-repair) clears it; the repair re-creates
-the subscription of such a degraded connection. A reconnect of a degraded
+[subscription repair](#subscription-repair) clears it. The repair re-creates
+the subscription when Calendly reports it missing; when it reads the stored
+subscription active with the stored creator, the run tells
+`finish_booking_sync` so (`subscriptionConfirmed`), which clears the mark. A
+check refused for rate, or one that cannot match the creator (`unknown`),
+leaves it. A reconnect of a degraded
 connection reads pending while it runs, as one after a disconnect does, so its
 failure leaves it pending, and a pending connection is not repaired: it waits
 for the hiring manager to reconnect. cal.com never sets the mark.

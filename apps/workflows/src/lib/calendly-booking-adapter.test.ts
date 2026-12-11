@@ -479,11 +479,27 @@ describe("Calendly booking adapter", () => {
       return { ...context, id: created.id };
     }
 
-    it("reads an active subscription as active", async () => {
+    it("reads an active subscription with the stored creator as active", async () => {
+      const { adapter, tokens, id, user } = await subscribed();
+      await expect(
+        adapter.checkSubscription(tokens.accessToken, {
+          ...stored(id),
+          creator: user,
+        }),
+      ).resolves.toEqual({ outcome: "ok", value: "active" });
+    });
+
+    it("reads one with another creator as missing, and one it cannot match as unknown", async () => {
       const { adapter, tokens, id } = await subscribed();
       await expect(
+        adapter.checkSubscription(tokens.accessToken, {
+          ...stored(id),
+          creator: "https://api.calendly.com/users/SOMEONEELSE",
+        }),
+      ).resolves.toEqual({ outcome: "ok", value: "missing" });
+      await expect(
         adapter.checkSubscription(tokens.accessToken, stored(id)),
-      ).resolves.toEqual({ outcome: "ok", value: "active" });
+      ).resolves.toEqual({ outcome: "ok", value: "unknown" });
     });
 
     it("reads a disabled subscription as missing", async () => {

@@ -50,6 +50,7 @@ declare
   account app.booking_accounts%rowtype;
   now_value timestamptz := pg_catalog.transaction_timestamp();
   error_code text := p_result->>'errorCode';
+  subscription_lost boolean;
 begin
   select * into account from app.booking_accounts where provider_connection_id = p_connection_id for update;
   if account.provider_connection_id is null or account.reconcile_claim_token is distinct from p_claim_token then
@@ -57,6 +58,10 @@ begin
   end if;
   if error_code is not null and error_code !~ '^[a-z][a-z0-9_]{0,63}$' then
     raise exception 'booking sync error code is invalid';
+  end if;
+  if p_result ? 'subscriptionConfirmed' and (p_result->>'outcome' is distinct from 'reconciled'
+    or pg_catalog.jsonb_typeof(p_result->'subscriptionConfirmed') <> 'boolean') then
+    raise exception 'booking sync result is malformed';
   end if;
   -- A failed run carries a position too when its catch-up finished before a
   -- later step (the subscription repair) failed, so the next run moves on.
@@ -67,19 +72,22 @@ begin
     raise exception 'booking sync token is malformed';
   end if;
   if p_result->>'outcome' = 'reconciled' then
+    -- Reading bookings says nothing of the subscription: one marked lost keeps
+    -- the connection degraded with its error until a setup or repair replaces
+    -- it, or this run's check read the stored subscription active.
+    subscription_lost := account.subscription_lost_at is not null
+      and not coalesce((p_result->>'subscriptionConfirmed')::boolean, false);
     update app.booking_accounts set reconcile_claim_token = null, reconcile_claimed_at = null,
       reconciled_at = now_value,
       booking_cursor = greatest(booking_cursor, (p_result->>'cursor')::timestamptz),
       sync_token = coalesce(p_result->>'syncToken', sync_token),
+      subscription_lost_at = case when subscription_lost then subscription_lost_at else null end,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
-    -- Reading bookings says nothing of the subscription: one marked lost keeps
-    -- the connection degraded with its error until a setup or repair replaces it.
     update app.provider_connections set
-      status = case when account.subscription_lost_at is null then 'connected'::app.connection_status
-        else status end,
+      status = case when subscription_lost then status else 'connected'::app.connection_status end,
       last_health_check_at = now_value,
-      last_error_code = case when account.subscription_lost_at is null then null else last_error_code end,
+      last_error_code = case when subscription_lost then last_error_code else null end,
       updated_at = now_value
     where id = p_connection_id and status in ('connected', 'degraded');
     return 'settled';
@@ -111,7 +119,7 @@ begin
 end
 $function$;
 comment on function private.finish_booking_sync(uuid, uuid, jsonb) is
-  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy unless its subscription is marked lost, or marks it degraded or revoked, keeping any position the failed run still reached; a deferred run, refused for rate before any read succeeded, stores its position and leaves the connection''s status and error code as they were. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
+  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy unless its subscription is marked lost and the run did not read it active (which clears the mark), or marks it degraded or revoked, keeping any position the failed run still reached; a deferred run, refused for rate before any read succeeded, stores its position and leaves the connection''s status and error code as they were. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
 
 -- Calendly disables a subscription after a day of failed deliveries, and a
 -- reconnect whose create failed leaves none. The catch-up re-creates it with a

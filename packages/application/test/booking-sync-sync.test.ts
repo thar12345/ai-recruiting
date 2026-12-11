@@ -600,6 +600,18 @@ describe("booking sync subscription repair", () => {
       });
       expect(port.createSubscription).not.toHaveBeenCalled();
       expect(store.replaceBookingSubscription).not.toHaveBeenCalled();
+      // Only a subscription read active confirms it, clearing a mark that a
+      // failed reconnect may have removed it.
+      expect(store.finishBookingSync).toHaveBeenCalledWith(
+        connectionId,
+        claimToken,
+        {
+          outcome: "reconciled",
+          cursor: "2026-11-20T00:00:00.000Z",
+          syncToken: "calendly.v1.2.0",
+          ...(state === "active" ? { subscriptionConfirmed: true } : {}),
+        },
+      );
     },
   );
 
