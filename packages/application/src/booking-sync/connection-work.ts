@@ -185,6 +185,18 @@ async function teardown(
       return failure(`${provider}_token_refresh_conflict`, true);
     return failure(`${provider}_token_unreadable`, false);
   }
+  // A refresh just now rotated the refresh token the claim carried. Read
+  // before deleting, so an unreadable envelope changes nothing.
+  const refreshEnvelope =
+    access.refreshTokenEnvelope === undefined
+      ? claim.refreshTokenEnvelope
+      : access.refreshTokenEnvelope;
+  const refreshToken =
+    refreshEnvelope === null
+      ? null
+      : runtime.cipher.decrypt("refresh_token", refreshEnvelope);
+  if (refreshEnvelope !== null && refreshToken === null)
+    return failure(`${provider}_token_unreadable`, false);
   const deleted = await runtime.adapter.deleteSubscription(access.token, {
     authKind: claim.authKind,
     callbackUrl: runtime.webhookUrl(claim.publicId),
@@ -192,8 +204,18 @@ async function teardown(
     creator: claim.subscriptionCreator,
     resourceId: claim.subscriptionResourceId,
   });
-  return deleted.outcome === "failed"
-    ? fromProvider(provider, deleted, false)
+  if (deleted.outcome === "failed")
+    return fromProvider(provider, deleted, false);
+  if (runtime.adapter.revokeTokens === undefined)
+    return { outcome: "torn_down" };
+  // A retry deletes the already-missing subscription again, which counts as
+  // removed, and then revokes again.
+  const revoked = await runtime.adapter.revokeTokens({
+    accessToken: access.token,
+    refreshToken,
+  });
+  return revoked.outcome === "failed"
+    ? fromProvider(provider, revoked, false)
     : { outcome: "torn_down" };
 }
 

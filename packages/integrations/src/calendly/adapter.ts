@@ -1,0 +1,365 @@
+import "server-only";
+
+import {
+  listCalendlyChanges,
+  type BookingProviderAdapter,
+  type BookingProviderResult,
+  type BookingRateLimit,
+  type BookingSubscription,
+  type CalendlyCallResult,
+} from "@provena/application";
+import { projectCalendlyInvitee } from "@provena/contracts";
+
+import {
+  createCalendlyClient,
+  type CalendlyClient,
+  type CalendlyClientOptions,
+  type CalendlyInvitee,
+  type CalendlyRateLimit,
+  type CalendlyResult,
+  type CalendlyScheduledEvent,
+} from "./client.ts";
+import { calendlyMaxPageSize } from "./contract.ts";
+
+const calendlyFilterableEmail = /^[^\s@]{1,64}@[^\s@]{1,189}$/u;
+
+type NotOk = Exclude<CalendlyResult<unknown>, { outcome: "ok" }>;
+
+function failed<T>(
+  errorCode: string,
+  retryable: boolean,
+): BookingProviderResult<T> {
+  return Object.freeze({ outcome: "failed", errorCode, retryable });
+}
+
+function rateLimitOf(
+  rateLimit: CalendlyRateLimit | null,
+): BookingRateLimit | null {
+  return rateLimit === null
+    ? null
+    : {
+        remaining: rateLimit.remaining,
+        resetAt: rateLimit.resetAt?.toISOString() ?? null,
+      };
+}
+
+/** A 403 is a scope the hiring manager unticked; a 429 is retried later. */
+function refusal<T>(result: NotOk, step: string): BookingProviderResult<T> {
+  switch (result.outcome) {
+    case "unauthorized":
+      return { outcome: "unauthorized", status: 401, step };
+    case "forbidden":
+      return { outcome: "unauthorized", status: 403, step };
+    case "rate_limited":
+      return {
+        outcome: "failed",
+        errorCode: result.errorCode,
+        retryable: true,
+        rateLimit: rateLimitOf(result.rateLimit),
+      };
+    case "failed":
+      return failed(result.errorCode, result.retryable);
+  }
+}
+
+/** During setup a refused scope fails setup with a code the page explains. */
+function setupRefusal<T>(
+  result: NotOk,
+  step: string,
+): BookingProviderResult<T> {
+  return result.outcome === "forbidden"
+    ? failed("calendly_scope_missing", false)
+    : refusal(result, step);
+}
+
+function callResult<T>(result: CalendlyResult<T>): CalendlyCallResult<T> {
+  switch (result.outcome) {
+    case "ok":
+      return {
+        outcome: "ok",
+        value: result.value,
+        rateLimit: rateLimitOf(result.rateLimit),
+      };
+    case "rate_limited":
+      return {
+        outcome: "rate_limited",
+        rateLimit: rateLimitOf(result.rateLimit),
+      };
+    case "unauthorized":
+    case "forbidden":
+      return { outcome: "unauthorized", status: result.status };
+    case "failed":
+      return {
+        outcome: "failed",
+        errorCode: result.errorCode,
+        retryable: result.retryable,
+      };
+  }
+}
+
+/** The invitee as a webhook delivers it, so the catch-up and the webhook share
+ * one projection. */
+function inviteePayload(
+  event: CalendlyScheduledEvent,
+  invitee: CalendlyInvitee,
+): unknown {
+  return {
+    uri: invitee.uri,
+    email: invitee.email,
+    status: invitee.status,
+    rescheduled: invitee.rescheduled,
+    old_invitee: invitee.oldInvitee,
+    new_invitee: invitee.newInvitee,
+    tracking: { utm_content: invitee.utmContent },
+    created_at: invitee.createdAt,
+    updated_at: invitee.updatedAt,
+    scheduled_event: {
+      uri: event.uri,
+      start_time: event.startTime,
+      end_time: event.endTime,
+      event_type: event.eventType,
+    },
+  };
+}
+
+/** Deletes every subscription of this user at Provena's URL. */
+async function deleteOurSubscriptions(
+  client: CalendlyClient,
+  accessToken: string,
+  query: Readonly<{ organization: string; user: string; callbackUrl: string }>,
+): Promise<BookingProviderResult<null>> {
+  let pageToken: string | null = null;
+  const ours: string[] = [];
+  for (let page = 0; page < 10; page += 1) {
+    const listed = await client.listWebhookSubscriptions(accessToken, {
+      organization: query.organization,
+      user: query.user,
+      scope: "user",
+      count: calendlyMaxPageSize,
+      pageToken,
+    });
+    if (listed.outcome !== "ok")
+      return setupRefusal(listed, "list_subscriptions");
+    for (const subscription of listed.value.items)
+      if (subscription.callbackUrl === query.callbackUrl)
+        ours.push(subscription.uri);
+    pageToken = listed.value.nextPageToken;
+    if (pageToken === null) break;
+  }
+  for (const uri of ours) {
+    const deleted = await client.deleteWebhookSubscription(accessToken, uri);
+    if (deleted.outcome !== "ok")
+      return setupRefusal(deleted, "delete_subscription");
+  }
+  return { outcome: "ok", value: null };
+}
+
+/** How far back every catch-up reads, so a booking whose webhook was lost is
+ * still found however recently the cursor last advanced. */
+const calendlyCatchUpLookbackMs = 7 * 24 * 60 * 60 * 1000;
+
+/** The earlier of the sync window and seven days before now. */
+function catchUpWindowStart(windowStart: string, now: Date): string {
+  const lookback = new Date(now.getTime() - calendlyCatchUpLookbackMs);
+  return Date.parse(windowStart) <= lookback.getTime()
+    ? windowStart
+    : lookback.toISOString();
+}
+
+export function createCalendlyBookingAdapterFromClient(
+  client: CalendlyClient,
+  now: () => Date = () => new Date(),
+): BookingProviderAdapter {
+  const adapter: BookingProviderAdapter = {
+    provider: "calendly",
+
+    async obtainTokens(credential) {
+      // Calendly takes OAuth only, and always with PKCE.
+      if (
+        credential.kind !== "authorization_code" ||
+        credential.verifier === null
+      )
+        return failed("calendly_credential_unsupported", false);
+      const tokens = await client.exchangeCode(
+        credential.code,
+        credential.verifier,
+      );
+      return tokens.outcome === "ok"
+        ? { outcome: "ok", value: tokens.value }
+        : refusal(tokens, "token");
+    },
+
+    async refreshTokens(refreshToken) {
+      const tokens = await client.refreshTokens(refreshToken);
+      return tokens.outcome === "ok"
+        ? { outcome: "ok", value: tokens.value }
+        : refusal(tokens, "refresh");
+    },
+
+    // The token's `scope` field is not reliable and a user can untick scopes,
+    // so setup probes one endpoint of each scope it needs.
+    async readProfile(accessToken) {
+      const user = await client.getCurrentUser(accessToken);
+      if (user.outcome !== "ok") return setupRefusal(user, "profile");
+      const events = await client.listScheduledEvents(accessToken, {
+        user: user.value.uri,
+        count: 1,
+      });
+      if (events.outcome !== "ok")
+        return setupRefusal(events, "scheduled_events");
+      const subscriptions = await client.listWebhookSubscriptions(accessToken, {
+        organization: user.value.currentOrganization,
+        user: user.value.uri,
+        scope: "user",
+        count: 1,
+      });
+      if (subscriptions.outcome !== "ok")
+        return setupRefusal(subscriptions, "list_subscriptions");
+      return {
+        outcome: "ok",
+        value: {
+          id: user.value.uri,
+          email: user.value.email,
+          organizationId: user.value.currentOrganization,
+        },
+      };
+    },
+
+    async createSubscription(accessToken, request) {
+      const organization = request.profile.organizationId ?? null;
+      if (organization === null)
+        return failed("calendly_organization_missing", false);
+      const target = {
+        organization,
+        user: request.profile.id,
+        callbackUrl: request.callbackUrl,
+      };
+      // A second subscription for the same user and URL is refused with 409,
+      // so any earlier one of Provena's is removed first.
+      const cleared = await deleteOurSubscriptions(client, accessToken, target);
+      if (cleared.outcome !== "ok") return cleared;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const created = await client.createWebhookSubscription(accessToken, {
+          url: request.callbackUrl,
+          organization,
+          user: request.profile.id,
+          scope: "user",
+          signingKey: request.secret,
+        });
+        if (created.outcome === "ok") {
+          const subscription: BookingSubscription = {
+            id: created.value.uri,
+            creator: created.value.creator,
+            resourceId: null,
+            expiresAt: null,
+          };
+          return { outcome: "ok", value: subscription };
+        }
+        if (created.outcome !== "already_exists")
+          return setupRefusal(created, "create_subscription");
+        const retried = await deleteOurSubscriptions(
+          client,
+          accessToken,
+          target,
+        );
+        if (retried.outcome !== "ok") return retried;
+      }
+      return failed("calendly_subscription_conflict", true);
+    },
+
+    async checkSubscription(accessToken, subscription) {
+      if (subscription.id === null) return { outcome: "ok", value: "missing" };
+      const read = await client.getWebhookSubscription(
+        accessToken,
+        subscription.id,
+      );
+      if (read.outcome === "forbidden")
+        return { outcome: "ok", value: "unknown" };
+      if (read.outcome !== "ok") return refusal(read, "read_subscription");
+      // Calendly disables a subscription after a day of failed deliveries; it
+      // then delivers nothing, as if it were gone.
+      return {
+        outcome: "ok",
+        value:
+          read.value === null || read.value.state === "disabled"
+            ? "missing"
+            : "active",
+      };
+    },
+
+    async deleteSubscription(accessToken, subscription) {
+      if (subscription.id === null) return { outcome: "ok", value: null };
+      const deleted = await client.deleteWebhookSubscription(
+        accessToken,
+        subscription.id,
+      );
+      return deleted.outcome === "ok"
+        ? { outcome: "ok", value: null }
+        : refusal(deleted, "delete_subscription");
+    },
+
+    async revokeTokens(tokens) {
+      for (const token of [tokens.refreshToken, tokens.accessToken]) {
+        if (token === null) continue;
+        const revoked = await client.revokeToken(token);
+        // A token Calendly already refuses is as good as revoked.
+        if (revoked.outcome === "unauthorized") continue;
+        if (revoked.outcome !== "ok")
+          return revoked.outcome === "forbidden"
+            ? failed("calendly_revoke_refused", true)
+            : refusal(revoked, "revoke");
+      }
+      return { outcome: "ok", value: null };
+    },
+
+    listChanges(accessToken, query) {
+      return listCalendlyChanges<CalendlyScheduledEvent, CalendlyInvitee>(
+        {
+          listScheduledEvents: async (request) =>
+            callResult(
+              await client.listScheduledEvents(accessToken, {
+                user: request.userUri,
+                inviteeEmail: request.inviteeEmail,
+                minStartTime: request.minStartTime,
+                count: calendlyMaxPageSize,
+                pageToken: request.pageToken,
+              }),
+            ),
+          listEventInvitees: async (request) =>
+            callResult(
+              await client.listEventInvitees(accessToken, request.eventUri, {
+                email: request.inviteeEmail,
+                count: calendlyMaxPageSize,
+                pageToken: request.pageToken,
+              }),
+            ),
+          project: (event, invitee) =>
+            projectCalendlyInvitee(inviteePayload(event, invitee)),
+        },
+        {
+          ...query,
+          windowStart: catchUpWindowStart(query.windowStart, now()),
+          // An address Calendly cannot filter on is skipped rather than
+          // failing the whole catch-up.
+          candidateEmails: query.candidateEmails.filter((email) =>
+            calendlyFilterableEmail.test(email),
+          ),
+        },
+      );
+    },
+
+    projectPayload(payload) {
+      return projectCalendlyInvitee(payload);
+    },
+  };
+  return Object.freeze(adapter);
+}
+
+export function createCalendlyBookingAdapter(
+  options: CalendlyClientOptions,
+): BookingProviderAdapter {
+  return createCalendlyBookingAdapterFromClient(
+    createCalendlyClient(options),
+    options.now,
+  );
+}

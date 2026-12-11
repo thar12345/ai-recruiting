@@ -54,6 +54,7 @@ describe("booking token lease", () => {
     await expect(use(store, port)).resolves.toEqual({
       ok: true,
       token: "fresh",
+      refreshTokenEnvelope: "enc:refresh_token:rt2",
     });
     expect(store.takeBookingTokenLease).toHaveBeenCalledWith(
       connectionId,
@@ -85,9 +86,11 @@ describe("booking token lease", () => {
         value: { accessToken: "fresh", refreshToken: null, expiresAt: null },
       }),
     });
+    // Teardown revokes this envelope, so it must be the kept one.
     await expect(use(store, port)).resolves.toEqual({
       ok: true,
       token: "fresh",
+      refreshTokenEnvelope: "enc:refresh_token:rt",
     });
     expect(store.storeBookingTokens).toHaveBeenCalledWith(
       connectionId,
@@ -116,6 +119,7 @@ describe("booking token lease", () => {
     await expect(use(store, port)).resolves.toEqual({
       ok: true,
       token: "theirs",
+      refreshTokenEnvelope: "enc:refresh_token:rt2",
     });
     expect(port.refreshTokens).not.toHaveBeenCalled();
     expect(store.releaseBookingTokenLease).toHaveBeenCalled();

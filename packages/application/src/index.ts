@@ -4503,3 +4503,21 @@ export {
   type NarrowClientConnectionSourcesPortCommand,
   type NarrowClientConnectionSourcesResult,
 } from "./client-connection.ts";
+export type { BookingRateLimit } from "./booking-sync/ports.ts";
+export {
+  calendlyCatchUpEmails,
+  calendlyCatchUpLimits,
+  calendlyRateLimitPause,
+  calendlyRateLimitPauseOptions,
+  decodeCalendlyCatchUpToken,
+  encodeCalendlyCatchUpToken,
+  hasCalendlyRequestRoom,
+  listCalendlyChanges,
+  type CalendlyCallResult,
+  type CalendlyCatchUpClient,
+  type CalendlyCatchUpLimits,
+  type CalendlyCatchUpPosition,
+  type CalendlyPage,
+  type CalendlyRateLimitPause,
+  type CalendlyRateLimitPauseOptions,
+} from "./booking-sync/calendly-catch-up.ts";
