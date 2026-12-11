@@ -93,19 +93,22 @@ takes the client pair as Basic authorization; the API takes the bearer token.
 
 Calendly refuses a second subscription at the same URL, so a reconnect removes
 the live connection's subscription before creating the new one. The adapter
-says so with `setupRemovesSubscription`. A reconnect that then fails at the
-subscription step, or an OAuth setup retried after an interruption (its code
-is spent and the earlier attempt may have got that far), settles with
-`subscriptionAtRisk`. That sets `booking_accounts.subscription_lost_at`, leaves
-a connected connection degraded, which raises the `booking_connection_unhealthy`
+says so with `setupRemovesSubscription`. A reconnect that fails after a delete
+of the old subscription succeeded or may have (a timeout, an unreachable host
+or a 5xx; the adapter reports it as `subscriptionRemoved`), whose create call
+never answered, or an OAuth setup retried after an interruption (its code is
+spent and the earlier attempt may have got that far), settles with
+`subscriptionAtRisk`. A failure before any delete, or on a delete Calendly
+refused, leaves the old subscription in place, so the setup failure settles as
+any other: it records its error, and a 401 still marks the connection revoked.
+An at-risk failure sets `booking_accounts.subscription_lost_at`, leaves a
+connected connection degraded, which raises the `booking_connection_unhealthy`
 task, and drops any catch-up claim still held. While the mark is set,
 `private.finish_booking_sync` advances the cursor of a catch-up that read
 bookings but leaves the connection degraded with its error, so the task stays
-open until a successful setup (or a teardown) clears the mark; the hourly
-subscription repair (PRO-829) clears it too when it re-creates the
-subscription. A reconnect of a degraded connection reads pending while it runs,
-as one after a disconnect does, so its failure leaves it pending. cal.com never
-sets the mark.
+open until a successful setup (or a teardown) clears the mark. A reconnect of a
+degraded connection reads pending while it runs, as one after a disconnect
+does, so its failure leaves it pending. cal.com never sets the mark.
 
 Teardown deletes the stored subscription, then calls the adapter's
 `revokeTokens`, which revokes the refresh token and then the access token at the
