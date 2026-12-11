@@ -89,6 +89,8 @@ describe("root Auth proxy", () => {
     `/connect/email/admin/${"x".repeat(43)}`,
     `/connect/calcom/${"x".repeat(43)}`,
     "/connect/calcom/callback",
+    `/connect/calendar/${"x".repeat(43)}`,
+    `/connect/calendar/${"Ab-".repeat(14)}A`,
   ])(
     "passes exact public capability leaf %s without a Member session",
     async (pathname) => {
@@ -110,6 +112,16 @@ describe("root Auth proxy", () => {
     "/connect/calcom/guess",
     `/connect/calcom/${"x".repeat(43)}/other`,
     "/connect/calcom/callback/extra",
+    "/connect/calendar",
+    "/connect/calendar/",
+    "/connect/calendar/guess",
+    "/connect/calendar/callback",
+    `/connect/calendar/${"x".repeat(42)}`,
+    `/connect/calendar/${"x".repeat(44)}`,
+    `/connect/calendar/${"x".repeat(42)}!`,
+    `/connect/calendar/${"x".repeat(43)}/`,
+    `/connect/calendar/${"x".repeat(43)}/other`,
+    `/connect/calendar/${"x".repeat(43)}/${"x".repeat(43)}`,
   ])(
     "does not bypass auth for malformed or adjacent route %s",
     async (pathname) => {

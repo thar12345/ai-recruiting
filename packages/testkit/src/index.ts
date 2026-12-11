@@ -354,7 +354,12 @@ export {
   type AutonomousSourcingMoveEvalObservation,
   type RecordedModelUsage,
 } from "./autonomous-sourcing-judge-evals.ts";
-export { FakeCalcomApi, fakeCalcomSecretCipher } from "./calcom-fakes.ts";
+export {
+  createFakeBookingSecretCipher,
+  FakeBookingProviderAdapter,
+  type FakeBookingOperation,
+  type FakeBookingSubscription,
+} from "./booking-sync-fakes.ts";
 export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
 export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";
 export { FakeLinkedInInboundReducer } from "./linkedin-inbound-reducer-fake.ts";

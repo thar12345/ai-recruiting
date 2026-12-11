@@ -13,6 +13,8 @@
     "./autonomous-sourcing/openai-profile-judge": "./src/autonomous-sourcing/openai-profile-judge.ts",
     "./autonomous-sourcing/openai-role-persona-writer": "./src/autonomous-sourcing/openai-role-persona-writer.ts",
     "./autonomous-sourcing/openai-target-company-agent": "./src/autonomous-sourcing/openai-target-company-agent.ts",
+    "./booking-sync/execution": "./src/booking-sync/execution.ts",
+    "./booking-sync/ingress": "./src/booking-sync/ingress.ts",
     "./calcom/execution": "./src/calcom/execution.ts",
     "./calcom/ingress": "./src/calcom/ingress.ts",
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",

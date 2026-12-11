@@ -38,6 +38,50 @@ describe("TasksScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+  it("names the booking tool in booking task sentences, and none when it is unknown", () => {
+    renderWithIntl(
+      <TasksScreen
+        state={ready([
+          taskFixture({
+            id: "1",
+            type: "booking_ambiguous",
+            reason: "calendly",
+          }),
+          taskFixture({
+            id: "2",
+            type: "booking_connection_unhealthy",
+            reason: "calcom",
+          }),
+          taskFixture({ id: "3", type: "booking_ambiguous", reason: null }),
+          taskFixture({
+            id: "4",
+            type: "booking_connection_unhealthy",
+            reason: "synthetic_unknown",
+          }),
+        ])}
+      />,
+    );
+    const company = "Synthetic Company";
+    for (const sentence of [
+      composeTaskSentence("booking_ambiguous", {
+        company,
+        provider: "Calendly",
+      }),
+      composeTaskSentence("booking_connection_unhealthy", {
+        company,
+        provider: "cal.com",
+      }),
+      composeTaskSentence("booking_ambiguous", { company, provider: null }),
+      composeTaskSentence("booking_connection_unhealthy", {
+        company,
+        provider: null,
+      }),
+    ])
+      expect(
+        screen.getByRole("link", { name: new RegExp(sentence) }),
+      ).toBeVisible();
+    expect(document.body.textContent).not.toContain("synthetic_unknown");
+  });
   it("renders all five canonical sentences and destinations without exposing provider codes", () => {
     const kinds = [
       "post_approval_intro",
