@@ -4,6 +4,7 @@ import type {
   BookingInboxStore,
   BookingProvider,
   BookingSyncClaim,
+  BookingSyncContextStore,
   BookingSyncResult,
   BookingSyncStore,
   BookingWebhookProcessResult,
@@ -23,6 +24,7 @@ import {
   fail,
   readInteger,
   readMember,
+  readNonEmptyString,
   readNullableString,
   readNullableTimestampText,
   readNullableUuid,
@@ -84,6 +86,76 @@ function syncClaim(value: unknown): BookingSyncClaim {
   };
 }
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+/** The door's own cap on candidate emails per connection. */
+const maximumCandidateEmails = 1000;
+
+/** A lowercased address as the door reads it, or null for one no provider
+ * could filter on: a contact method has no format constraint, and one bad
+ * address must not stop the catch-up. Never echoed into an error. */
+function candidateEmail(value: unknown): string | null {
+  if (typeof value !== "string") fail();
+  return value.length <= 320 &&
+    value === value.toLowerCase() &&
+    emailPattern.test(value)
+    ? value
+    : null;
+}
+
+function webhookTarget(value: unknown): BookingWebhookTarget {
+  if (typeof value !== "object" || value === null) fail();
+  const outcome = readMember((value as Record<string, unknown>).outcome, [
+    "live",
+    "gone",
+    "unknown",
+  ] as const);
+  if (outcome !== "live") {
+    readRecord(value, ["outcome"]);
+    return { outcome };
+  }
+  const row = readRecord(value, [
+    "outcome",
+    "connectionId",
+    "secretEnvelope",
+    "subscriptionCreator",
+  ]);
+  const creator = readNullableString(row.subscriptionCreator);
+  if (creator === "") fail();
+  return {
+    outcome,
+    connectionId: readUuid(row.connectionId),
+    secretEnvelope: envelope(row.secretEnvelope),
+    subscriptionCreator: creator,
+  };
+}
+
+function syncContext(
+  value: unknown,
+): Awaited<ReturnType<BookingSyncContextStore["loadBookingSyncContext"]>> {
+  if (value === null) return null;
+  const row = readRecord(value, [
+    "providerUserId",
+    "subscriptionId",
+    "subscriptionCreator",
+    "candidateEmails",
+  ]);
+  readNullableString(row.subscriptionId);
+  readNullableString(row.subscriptionCreator);
+  if (
+    !Array.isArray(row.candidateEmails) ||
+    row.candidateEmails.length > maximumCandidateEmails
+  )
+    fail();
+  return {
+    providerUserId: readNonEmptyString(row.providerUserId),
+    candidateEmails: Object.freeze(
+      row.candidateEmails
+        .map(candidateEmail)
+        .filter((email): email is string => email !== null),
+    ),
+  };
+}
+
 function syncResultJson(result: BookingSyncResult): string {
   // Only these keys reach the door: it saves no token, so none may ride along.
   return JSON.stringify(
@@ -102,7 +174,22 @@ function syncResultJson(result: BookingSyncResult): string {
 }
 
 /**
- * The two doors a booking webhook route uses, before and after its signature
+ * Where a booking webhook for a connection public id goes. `gone` is a
+ * connection of that provider known to be disconnected, revoked or retired;
+ * `unknown` is any other id, one still being set up included.
+ */
+export type BookingWebhookTarget =
+  | Readonly<{
+      outcome: "live";
+      connectionId: string;
+      secretEnvelope: string;
+      /** Calendly's subscription creator, null for a provider without one. */
+      subscriptionCreator: string | null;
+    }>
+  | Readonly<{ outcome: "gone" | "unknown" }>;
+
+/**
+ * The doors a booking webhook route uses, before and after its signature
  * check. Routes store the common booking shape their adapter projects; the
  * apply door also reads the cal.com projection earlier builds stored, so inbox
  * rows stay processable by workers on either side of a release.
@@ -112,6 +199,10 @@ export type BookingWebhookIntakeStore = Readonly<{
     provider: BookingProvider,
     connectionPublicId: string,
   ): Promise<string | null>;
+  loadBookingWebhookTarget(
+    provider: BookingProvider,
+    connectionPublicId: string,
+  ): Promise<BookingWebhookTarget>;
   acceptBookingWebhook(
     provider: BookingProvider,
     input: Readonly<{
@@ -132,7 +223,10 @@ export type BookingWebhookIntakeStore = Readonly<{
 export function createBookingSyncRepository(
   execute: TriageQueryExecutor,
   createError: () => Error,
-): BookingWebhookIntakeStore & BookingInboxStore & BookingSyncStore {
+): BookingWebhookIntakeStore &
+  BookingInboxStore &
+  BookingSyncStore &
+  BookingSyncContextStore {
   async function run<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
@@ -151,6 +245,14 @@ export function createBookingSyncRepository(
         readUuid(row.connectionId);
         return envelope(row.secretEnvelope);
       }),
+    loadBookingWebhookTarget: (provider, publicId) =>
+      run(async () =>
+        webhookTarget(
+          document(
+            await execute`select private.load_booking_webhook_target(${providerArgument(provider)}::text, ${identifier(publicId)}::uuid) as value`,
+          ),
+        ),
+      ),
     acceptBookingWebhook: (provider, input) =>
       run(async () => {
         const value = document(
@@ -228,6 +330,16 @@ export function createBookingSyncRepository(
         applyResult(
           document(
             await execute`select private.apply_meeting_booking(${identifier(connectionId)}::uuid, ${JSON.stringify(booking)}::jsonb, ${identifier(correlationId)}::uuid) as value`,
+          ),
+        ),
+      ),
+    // The emails are personal data: they leave only in the return value, and a
+    // malformed one fails without its value reaching the error.
+    loadBookingSyncContext: (connectionId) =>
+      run(async () =>
+        syncContext(
+          document(
+            await execute`select private.load_booking_sync_context(${identifier(connectionId)}::uuid) as value`,
           ),
         ),
       ),

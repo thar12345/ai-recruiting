@@ -76,6 +76,7 @@ import type {
   UnbookedCandidateSweepStore,
   BookingInboxStore,
   BookingSyncStore,
+  BookingSyncContextStore,
   ClientMailboxPort,
   ClientMailboxWorkerPort,
 } from "@provena/application";
@@ -938,6 +939,7 @@ export interface Database
     BookingWebhookIntakeStore,
     BookingInboxStore,
     BookingSyncStore,
+    BookingSyncContextStore,
     BookingReviewPort,
     MeetingBookingAlertStore,
     LandingSearchIntakePort,
@@ -3907,6 +3909,13 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return bookingSync.loadBookingWebhookSecret(...args);
     },
+    loadBookingWebhookTarget: async (
+      ...args: Parameters<BookingWebhookIntakeStore["loadBookingWebhookTarget"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.loadBookingWebhookTarget(...args);
+    },
     acceptBookingWebhook: async (
       ...args: Parameters<BookingWebhookIntakeStore["acceptBookingWebhook"]>
     ) => {
@@ -3955,6 +3964,13 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return bookingSync.applyMeetingBooking(...args);
+    },
+    loadBookingSyncContext: async (
+      ...args: Parameters<BookingSyncContextStore["loadBookingSyncContext"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.loadBookingSyncContext(...args);
     },
     finishBookingSync: async (
       ...args: Parameters<BookingSyncStore["finishBookingSync"]>

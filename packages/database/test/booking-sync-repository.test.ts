@@ -84,6 +84,64 @@ describe("booking webhook intake database boundary", () => {
     expect(JSON.parse(String(call(execute).values[3]))).toEqual(booking);
   });
 
+  it("reads where a webhook goes: live with its secret, gone or unknown", async () => {
+    const creator = "https://api.calendly.com/users/AAAA";
+    const live = {
+      outcome: "live",
+      connectionId: id,
+      secretEnvelope: envelope,
+      subscriptionCreator: creator,
+    };
+    const execute = value(live);
+    await expect(
+      createBookingSyncRepository(execute, error).loadBookingWebhookTarget(
+        "calendly",
+        id.toUpperCase(),
+      ),
+    ).resolves.toEqual(live);
+    expect(call(execute).text).toContain(
+      "private.load_booking_webhook_target(",
+    );
+    expect(call(execute).values).toEqual(["calendly", id]);
+    await expect(
+      createBookingSyncRepository(
+        value({ ...live, subscriptionCreator: null }),
+        error,
+      ).loadBookingWebhookTarget("calcom", id),
+    ).resolves.toEqual({ ...live, subscriptionCreator: null });
+    for (const outcome of ["gone", "unknown"])
+      await expect(
+        createBookingSyncRepository(
+          value({ outcome }),
+          error,
+        ).loadBookingWebhookTarget("calendly", id),
+      ).resolves.toEqual({ outcome });
+    for (const malformed of [
+      null,
+      { outcome: "missing" },
+      { outcome: "gone", connectionId: id },
+      { ...live, secretEnvelope: "plain" },
+      { ...live, connectionId: "not-a-uuid" },
+      { ...live, subscriptionCreator: "" },
+      { outcome: "live", connectionId: id, secretEnvelope: envelope },
+      { ...live, signingKey: "plain" },
+    ])
+      await expect(
+        createBookingSyncRepository(
+          value(malformed),
+          error,
+        ).loadBookingWebhookTarget("calendly", id),
+      ).rejects.toThrow("database_unavailable");
+    const refused = vi.fn();
+    await expect(
+      createBookingSyncRepository(refused, error).loadBookingWebhookTarget(
+        "zoom" as never,
+        id,
+      ),
+    ).rejects.toThrow("database_unavailable");
+    expect(refused).not.toHaveBeenCalled();
+  });
+
   it("stores the cal.com projection unchanged and reads every intake outcome", async () => {
     const execute = value({ outcome: "accepted" });
     await expect(
@@ -266,6 +324,100 @@ describe("booking sync database boundary", () => {
       uid: "b1",
       status: "cancelled",
     });
+  });
+
+  it("reads the connected user and candidate emails for a per-candidate catch-up", async () => {
+    const context = {
+      providerUserId: "https://api.calendly.com/users/AAAA",
+      subscriptionId: "https://api.calendly.com/webhook_subscriptions/S",
+      subscriptionCreator: "https://api.calendly.com/users/AAAA",
+      candidateEmails: ["ada@example.test", "grace@example.test"],
+    };
+    const execute = value(context);
+    await expect(
+      createBookingSyncRepository(execute, error).loadBookingSyncContext(id),
+    ).resolves.toEqual({
+      providerUserId: context.providerUserId,
+      candidateEmails: context.candidateEmails,
+    });
+    expect(call(execute).text).toContain("private.load_booking_sync_context(");
+    expect(call(execute).values).toEqual([id]);
+    await expect(
+      createBookingSyncRepository(
+        value({
+          ...context,
+          subscriptionId: null,
+          subscriptionCreator: null,
+          candidateEmails: [],
+        }),
+        error,
+      ).loadBookingSyncContext(id),
+    ).resolves.toEqual({
+      providerUserId: context.providerUserId,
+      candidateEmails: [],
+    });
+    await expect(
+      createBookingSyncRepository(value(null), error).loadBookingSyncContext(
+        id,
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("skips a candidate address no provider could filter on", async () => {
+    const context = {
+      providerUserId: "https://api.calendly.com/users/AAAA",
+      subscriptionId: null,
+      subscriptionCreator: null,
+      candidateEmails: [
+        "ada@example.test",
+        "Leaked.Person@Example.TEST",
+        "not an email",
+        "grace@example.test",
+      ],
+    };
+    await expect(
+      createBookingSyncRepository(value(context), error).loadBookingSyncContext(
+        id,
+      ),
+    ).resolves.toEqual({
+      providerUserId: context.providerUserId,
+      candidateEmails: ["ada@example.test", "grace@example.test"],
+    });
+  });
+
+  it("refuses a malformed sync context without echoing an email", async () => {
+    const context = {
+      providerUserId: "https://api.calendly.com/users/AAAA",
+      subscriptionId: null,
+      subscriptionCreator: null,
+      candidateEmails: ["ada@example.test"],
+    };
+    const leaked = "Leaked.Person@Example.TEST";
+    for (const malformed of [
+      { ...context, providerUserId: "" },
+      { ...context, providerUserId: null },
+      { ...context, candidateEmails: [7] },
+      { ...context, candidateEmails: "ada@example.test" },
+      {
+        ...context,
+        candidateEmails: Array.from(
+          { length: 1001 },
+          (_, index) => `c${index}@example.test`,
+        ),
+      },
+      { ...context, subscriptionId: 7 },
+      { providerUserId: context.providerUserId, candidateEmails: [] },
+    ]) {
+      const refused = createBookingSyncRepository(
+        value(malformed),
+        error,
+      ).loadBookingSyncContext(id);
+      await expect(refused).rejects.toThrow("database_unavailable");
+      await refused.catch((thrown: unknown) => {
+        expect(String(thrown)).not.toContain(leaked);
+        expect(String(thrown)).not.toContain("example.test");
+      });
+    }
   });
 
   it("finishes a catch-up without sending a token", async () => {

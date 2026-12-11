@@ -1415,7 +1415,14 @@ describe("schema compatibility", () => {
     // ledger floor stay. This build's worker calls the booking sync core's neutral doors instead of
     // the cal.com wrappers, so the worker minimum moves to that revision and an older database fails
     // the worker's readiness rather than every booking call.
-    expect(MAX_SCHEMA_REVISION).toBe("20261211000544");
+    // Calendly booking sync: the worker's Calendly webhook route calls the new
+    // load_booking_webhook_target door and its catch-up the new load_booking_sync_context door,
+    // and it sends successorUid, which an older booking door ignores and so loses a reschedule
+    // whose original was never stored. The worker minimum moves with the head so an older database
+    // fails worker readiness instead. The booking door keeps its signature and result shape, a
+    // cal.com booking without successorUid applies as before, and no web build calls anything new,
+    // so the web minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261211011906");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1638,7 +1645,8 @@ describe("schema compatibility", () => {
   it("refuses web and worker builds against a database without the booking sync core", () => {
     // The Tasks reader of this build knows booking_ambiguous and booking_connection_unhealthy
     // only, which the booking sync core revision renames every row to, and this build's worker
-    // calls only that revision's neutral booking doors.
+    // calls only that revision's neutral booking doors, and since the Calendly booking sync
+    // revision its doors too, so the worker needs that later head.
     const before = {
       currentRevision: "20261210010227",
       minimumRuntimeRevision: "20261130133859",
@@ -1651,9 +1659,23 @@ describe("schema compatibility", () => {
     ).toBe("incompatible");
     expect(
       evaluateSchemaCompatibility(
-        { ...before, currentRevision: "20261210044021" },
+        { ...before, currentRevision: "20261211011906" },
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
+    ).toBe("compatible");
+  });
+  it("refuses a worker build against a database without the Calendly booking doors, and leaves the web alone", () => {
+    // The worker calls load_booking_webhook_target and load_booking_sync_context and sends
+    // successorUid, which the Calendly booking sync revision adds. The web calls none of them.
+    const before = {
+      currentRevision: "20261211000544",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
     ).toBe("compatible");
   });
   it("keeps a worker at its minimum compatible with the persona lessons head", () => {
@@ -1667,7 +1689,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210235213");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261210044021");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211011906");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
