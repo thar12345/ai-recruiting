@@ -174,10 +174,8 @@ Each `events.list` request carries a field mask, so Google returns only each
 event's id, status, start, end, update time, recurrence fields, organizer email
 and self flag, attendees' email, self, resource and response status, and
 `attendeesOmitted`, plus the page and sync tokens. `maxAttendees` caps the
-attendees at 250. Past that cap Google returns only the hiring manager's own
-attendee and sets `attendeesOmitted`, so such an event is dropped: it neither
-books nor cancels. The
-response is read up to 8 MB. `googleCalendarEventSchema` in
+attendees at 250; past that cap Google returns only the hiring manager's own
+attendee and sets `attendeesOmitted`. The response is read up to 8 MB. `googleCalendarEventSchema` in
 `packages/integrations/src/google-calendar/contract.ts` then cuts each event to
 the same fields. Titles, descriptions, locations, names and conference data
 never reach Provena. `projectGoogleCalendarEvent` in
@@ -186,6 +184,8 @@ memory:
 
 - A cancelled or deleted event becomes a tombstone.
 - A recurring event, an instance of one, or an all-day event is dropped.
+- Any other event whose attendees Google omitted is dropped: a missing
+  candidate proves nothing, so it neither books nor cancels.
 - Only attendees in the candidate email set are kept. The hiring manager's own
   entry and resources are skipped. An organizer who is a candidate counts.
 - `confirmed` is `accepted` and `tentative` is `pending`. The booking is
