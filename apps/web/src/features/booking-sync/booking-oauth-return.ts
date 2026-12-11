@@ -22,6 +22,11 @@ export const bookingOAuthReturns: Readonly<
     cookie: "provena_calcom_connect",
     legacyCookiePaths: Object.freeze(["/connect/calcom"]),
   }),
+  calendly: Object.freeze({
+    callbackPath: "/connect/calendly/callback",
+    cookie: "provena_calendly_connect",
+    legacyCookiePaths: Object.freeze([]),
+  }),
 });
 
 /** The hiring manager's page for a private link. */

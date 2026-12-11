@@ -152,7 +152,7 @@ describe("public booking connection page", () => {
     expect(screen.queryByLabelText(copy.calcom.apiKeyLabel)).toBeNull();
   });
 
-  it("says up front that another provider must be disconnected, and offers no form", () => {
+  it("with another provider live, offers nothing and says how to switch", () => {
     renderWithIntl(
       <PublicBookingConnection
         data={view("pending", { liveProvider: "calendly" })}
@@ -160,14 +160,18 @@ describe("public booking connection page", () => {
       />,
     );
     const named = { provider: providerNames.calendly };
-    expect(
-      screen.getByText(fill(copy.otherProvider.title, named)),
-    ).toBeVisible();
-    expect(
-      screen.getByText(fill(copy.otherProvider.description, named)),
-    ).toBeVisible();
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent(fill(copy.liveProvider.title, named));
+    expect(note).toHaveTextContent(fill(copy.liveProvider.description, named));
     expect(screen.queryByLabelText(copy.calcom.apiKeyLabel)).toBeNull();
+    expect(
+      screen.queryByRole("heading", { level: 2, name: providerNames.calcom }),
+    ).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.queryByText(fill(copy.otherProvider.title, named)),
+    ).toBeNull();
   });
 
   it("names the live provider when the OAuth door refuses for another provider", async () => {
@@ -215,6 +219,215 @@ describe("public booking connection page", () => {
         provider: providerNames.calendly,
       }),
     );
+  });
+
+  const bothProviders = (
+    status: "pending" | "connected" | "failed",
+    overrides: Partial<
+      Extract<PublicBookingInvitation, { outcome: "loaded" }>
+    > = {},
+  ) => ({
+    ...view(status, overrides, true),
+    providers: [
+      { provider: "calcom" as const, oauth: true, apiKey: true },
+      { provider: "calendly" as const, oauth: true, apiKey: false },
+    ],
+  });
+
+  it("offers Calendly by sign-in beside cal.com, with its own privacy notes", () => {
+    renderWithIntl(
+      <PublicBookingConnection data={bothProviders("pending")} token={token} />,
+    );
+    const calendly = screen
+      .getByRole("heading", { level: 2, name: providerNames.calendly })
+      .closest("section");
+    expect(calendly).not.toBeNull();
+    const button = within(calendly as HTMLElement).getByRole("button", {
+      name: fill(copy.connectOAuth, { provider: providerNames.calendly }),
+    });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("type", "submit");
+    expect(
+      (calendly as HTMLElement).querySelector('input[name="provider"]'),
+    ).toHaveAttribute("value", "calendly");
+    // Calendly takes no pasted key: the only key field is cal.com's.
+    expect(within(calendly as HTMLElement).queryByRole("textbox")).toBeNull();
+    expect(
+      (calendly as HTMLElement).querySelector('input[name="apiKey"]'),
+    ).toBeNull();
+    expect(
+      within(calendly as HTMLElement).queryByText(copy.calcom.orApiKey),
+    ).toBeNull();
+    expect(screen.getAllByLabelText(copy.calcom.apiKeyLabel)).toHaveLength(1);
+    expect(screen.getByText(copy.calendly.privacyRead)).toBeVisible();
+    expect(screen.getByText(copy.calendly.privacyWebhook)).toBeVisible();
+    expect(screen.getByText(copy.calcom.privacyRead)).toBeVisible();
+  });
+
+  it("offers Calendly alone with only its sign-in button", () => {
+    renderWithIntl(
+      <PublicBookingConnection
+        data={{
+          ...bothProviders("pending"),
+          providers: [{ provider: "calendly", oauth: true, apiKey: false }],
+        }}
+        token={token}
+      />,
+    );
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", {
+        name: fill(copy.connectOAuth, { provider: providerNames.calendly }),
+      }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText(copy.calcom.apiKeyLabel)).toBeNull();
+    expect(screen.queryByText(copy.calcom.privacyRead)).toBeNull();
+  });
+
+  it("tells the hiring manager how to revoke a connected Calendly", () => {
+    renderWithIntl(
+      <PublicBookingConnection
+        data={bothProviders("connected", {
+          provider: "calendly",
+          liveProvider: "calendly",
+        })}
+        token={token}
+      />,
+    );
+    const named = { provider: providerNames.calendly };
+    expect(screen.getByText(fill(copy.completeTitle, named))).toBeVisible();
+    expect(screen.getByText(copy.calendly.revokeHelp)).toBeVisible();
+    expect(screen.queryByText(copy.calcom.revokeHelp)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: fill(copy.disconnect, named) }),
+    ).toBeVisible();
+  });
+
+  it("offers every configured provider when nothing is live", () => {
+    renderWithIntl(
+      <PublicBookingConnection data={bothProviders("pending")} token={token} />,
+    );
+    expect(screen.queryByRole("note")).toBeNull();
+    for (const provider of [providerNames.calcom, providerNames.calendly])
+      expect(
+        screen.getByRole("button", {
+          name: fill(copy.connectOAuth, { provider }),
+        }),
+      ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: copy.calcom.submitApiKey }),
+    ).toBeEnabled();
+  });
+
+  it("with Calendly live, offers only a Calendly reconnect and hides cal.com", () => {
+    renderWithIntl(
+      <PublicBookingConnection
+        data={bothProviders("pending", { liveProvider: "calendly" })}
+        token={token}
+      />,
+    );
+    const named = { provider: providerNames.calendly };
+    expect(screen.getByRole("note")).toHaveTextContent(
+      fill(copy.liveProvider.title, named),
+    );
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: fill(copy.reconnect, named) }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("heading", { level: 2, name: providerNames.calcom }),
+    ).toBeNull();
+    expect(screen.queryByLabelText(copy.calcom.apiKeyLabel)).toBeNull();
+    expect(screen.getByText(copy.calendly.privacyRead)).toBeVisible();
+    expect(screen.queryByText(copy.calcom.privacyRead)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("with cal.com live, offers only a cal.com reconnect and hides Calendly", () => {
+    renderWithIntl(
+      <PublicBookingConnection
+        data={bothProviders("pending", { liveProvider: "calcom" })}
+        token={token}
+      />,
+    );
+    const named = { provider: providerNames.calcom };
+    expect(screen.getByRole("note")).toHaveTextContent(
+      fill(copy.liveProvider.description, named),
+    );
+    expect(
+      screen.getByRole("button", { name: fill(copy.reconnect, named) }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: copy.calcom.reconnectApiKey }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: copy.calcom.submitApiKey }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("heading", {
+        level: 2,
+        name: providerNames.calendly,
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: fill(copy.connectOAuth, { provider: providerNames.calendly }),
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps the server's refusal as the backstop when a provider went live elsewhere", async () => {
+    vi.mocked(startBookingOAuthAction).mockResolvedValueOnce({
+      status: "error",
+      code: "already_connected_other_provider",
+      liveProvider: "calcom",
+    });
+    renderWithIntl(
+      <PublicBookingConnection data={bothProviders("pending")} token={token} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: fill(copy.connectOAuth, { provider: providerNames.calendly }),
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      fill(copy.otherProvider.description, { provider: providerNames.calcom }),
+    );
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("explains a Calendly setup that lacked a permission, and keeps generic copy otherwise", () => {
+    const named = { provider: providerNames.calendly };
+    const scope = renderWithIntl(
+      <PublicBookingConnection
+        data={bothProviders("failed", {
+          provider: "calendly",
+          errorCode: "calendly_scope_missing",
+        })}
+        token={token}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(fill(copy.failedTitle, named));
+    expect(alert).toHaveTextContent(copy.calendly.scopeMissing);
+    expect(alert).not.toHaveTextContent(fill(copy.failedDescription, named));
+    expect(
+      screen.getByRole("button", { name: fill(copy.connectOAuth, named) }),
+    ).toBeEnabled();
+    scope.unmount();
+    renderWithIntl(
+      <PublicBookingConnection
+        data={bothProviders("failed", {
+          provider: "calendly",
+          errorCode: "setup_failed",
+        })}
+        token={token}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      fill(copy.failedDescription, named),
+    );
+    expect(screen.queryByText(copy.calendly.scopeMissing)).toBeNull();
   });
 
   it("explains a callback refused for another provider only while that provider is live", () => {

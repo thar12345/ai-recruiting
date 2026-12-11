@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import {
   CalendarCheckIcon,
   CheckCircle2Icon,
+  InfoIcon,
   ShieldCheckIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -41,7 +42,12 @@ import {
 } from "../public-booking-actions";
 
 type NoteKey =
-  "calcom.privacyRead" | "calcom.privacyWebhook" | "calcom.revokeHelp";
+  | "calcom.privacyRead"
+  | "calcom.privacyWebhook"
+  | "calcom.revokeHelp"
+  | "calendly.privacyRead"
+  | "calendly.privacyWebhook"
+  | "calendly.revokeHelp";
 
 /** Provider-specific notes; a provider without them shows only the shared ones. */
 function providerNotes(
@@ -54,6 +60,12 @@ function providerNotes(
         read: t("calcom.privacyRead"),
         subscription: t("calcom.privacyWebhook"),
         revoke: t("calcom.revokeHelp"),
+      };
+    case "calendly":
+      return {
+        read: t("calendly.privacyRead"),
+        subscription: t("calendly.privacyWebhook"),
+        revoke: t("calendly.revokeHelp"),
       };
     default:
       return null;
@@ -71,6 +83,7 @@ function refusedProvider(
 
 function ProviderOptions({
   offer,
+  reconnect,
   token,
   oauthAction,
   oauthPending,
@@ -79,6 +92,8 @@ function ProviderOptions({
   keyState,
 }: Readonly<{
   offer: OfferedBookingProvider;
+  /** This provider is already live for the hiring manager. */
+  reconnect: boolean;
   token: string;
   oauthAction: (form: FormData) => void;
   oauthPending: boolean;
@@ -112,7 +127,9 @@ function ProviderOptions({
           <input type="hidden" name="token" value={token} />
           <input type="hidden" name="provider" value={offer.provider} />
           <Button type="submit" className="w-full" disabled={oauthPending}>
-            {t("connectOAuth", { provider: name })}
+            {reconnect
+              ? t("reconnect", { provider: name })
+              : t("connectOAuth", { provider: name })}
           </Button>
         </form>
       ) : null}
@@ -146,7 +163,11 @@ function ProviderOptions({
             variant={keyButtonVariant}
             disabled={keyPending}
           >
-            {keyPending ? t("submitting") : t("calcom.submitApiKey")}
+            {keyPending
+              ? t("submitting")
+              : reconnect
+                ? t("calcom.reconnectApiKey")
+                : t("calcom.submitApiKey")}
           </Button>
         </form>
       ) : null}
@@ -201,19 +222,22 @@ export function PublicBookingConnection({
     (keyState.status === "error" && keyState.code === "unavailable");
 
   const liveProvider = view?.liveProvider ?? null;
-  // A live connection with another provider refuses setup, so its forms are
-  // not offered.
+  // A live connection refuses setup with any other provider, so only the live
+  // provider is offered, to reconnect it.
   const openOffers = offers.filter(
     (offer) => liveProvider === null || liveProvider === offer.provider,
   );
   const refusal = refusedProvider(oauthState) ?? refusedProvider(keyState);
+  // A refusal from the server is the backstop for a provider that went live
+  // after this page loaded, such as in another tab.
   const heldBy: Readonly<{ provider: BookingProvider | null }> | null =
     refusal !== null
       ? { provider: refusal.provider ?? liveProvider }
-      : liveProvider !== null &&
-          (refusedForOtherProvider || openOffers.length < offers.length)
+      : liveProvider !== null && refusedForOtherProvider
         ? { provider: liveProvider }
         : null;
+  const liveNote: BookingProvider | null =
+    heldBy === null ? liveProvider : null;
 
   // A refusal the hiring manager just caused is announced; one known up
   // front is read with the page.
@@ -389,13 +413,40 @@ export function PublicBookingConnection({
                         </AlertDescription>
                       </Alert>
                     ) : null}
+                    {liveNote !== null ? (
+                      <Alert
+                        variant="info"
+                        role="note"
+                        data-booking-connection="live_provider"
+                      >
+                        <InfoIcon aria-hidden="true" />
+                        <AlertTitle>
+                          {t("liveProvider.title", {
+                            provider: providers(
+                              bookingProviderLabelKeys[liveNote],
+                            ),
+                          })}
+                        </AlertTitle>
+                        <AlertDescription>
+                          {t("liveProvider.description", {
+                            provider: providers(
+                              bookingProviderLabelKeys[liveNote],
+                            ),
+                          })}
+                        </AlertDescription>
+                      </Alert>
+                    ) : null}
                     {view.status === "failed" ? (
                       <Alert variant="destructive" role="alert">
                         <AlertTitle>
                           {t("failedTitle", { provider: providerName })}
                         </AlertTitle>
                         <AlertDescription>
-                          {t("failedDescription", { provider: providerName })}
+                          {view.errorCode === "calendly_scope_missing"
+                            ? t("calendly.scopeMissing")
+                            : t("failedDescription", {
+                                provider: providerName,
+                              })}
                         </AlertDescription>
                       </Alert>
                     ) : null}
@@ -403,6 +454,7 @@ export function PublicBookingConnection({
                       <ProviderOptions
                         key={offer.provider}
                         offer={offer}
+                        reconnect={offer.provider === liveProvider}
                         token={token}
                         oauthAction={startOAuth}
                         oauthPending={startingOAuth}

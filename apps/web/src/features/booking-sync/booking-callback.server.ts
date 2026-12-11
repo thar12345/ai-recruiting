@@ -5,6 +5,7 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import type { BookingProvider } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { calcomOAuthCallbackSchema } from "@provena/integrations/calcom/ingress";
+import { calendlyOAuthCallbackSchema } from "@provena/integrations/calendly/ingress";
 import type { z } from "zod";
 
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
@@ -33,7 +34,10 @@ type CallbackQuerySchema = z.ZodType<
 
 const callbackQuerySchemas: Readonly<
   Partial<Record<BookingProvider, CallbackQuerySchema>>
-> = Object.freeze({ calcom: calcomOAuthCallbackSchema });
+> = Object.freeze({
+  calcom: calcomOAuthCallbackSchema,
+  calendly: calendlyOAuthCallbackSchema,
+});
 
 type CallbackStore = Pick<Database, "completeBookingOAuth" | "close">;
 

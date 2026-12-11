@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { z } from "zod";
 
@@ -115,6 +115,44 @@ export async function connectSyntheticCalendly(
 }
 
 /**
+ * A live cal.com connection for the fixture's hiring manager, written as
+ * stored rows as `connectSyntheticCalendly` does. While it is live, Calendly
+ * setup is refused.
+ */
+export async function connectSyntheticCalcom(
+  fixture: Readonly<{ companyId: string; email: string }>,
+  memberId: string,
+) {
+  const connectionId = randomUUID();
+  await withClient(false, async (client) => {
+    await client.query(
+      `insert into app.provider_connections(id,provider,scope_type,scope_key,company_id,display_name,status,
+         config_json,capabilities_json,connected_at,created_by_member_id)
+       values($1,'calcom','company',$2,$3,'cal.com','connected','{}','{}',now(),$4)`,
+      [
+        connectionId,
+        `${fixture.companyId}:${fixture.email}`,
+        fixture.companyId,
+        memberId,
+      ],
+    );
+    await client.query(
+      `insert into app.booking_accounts(provider_connection_id,provider,company_id,hiring_manager_email,auth_kind,
+         access_token_envelope,subscription_id,webhook_secret_envelope)
+       values($1,'calcom',$2,$3,'api_key',$4,'4242',$5)`,
+      [
+        connectionId,
+        fixture.companyId,
+        fixture.email,
+        envelope("access"),
+        envelope("secret"),
+      ],
+    );
+  });
+  return connectionId;
+}
+
+/**
  * Stands in for cal.com: the setup claim and settlement go through the same
  * worker doors the setup worker uses, so no provider is contacted.
  */
@@ -168,6 +206,78 @@ export async function settleSyntheticCalcom(
     );
     if (settled.rows[0]?.value !== "settled")
       throw new Error("Synthetic cal.com settlement lost");
+  });
+}
+
+/** The stored sign-in state for one Calendly consent URL's `state`. */
+export async function readSyntheticCalendlyState(state: string) {
+  const stateHash = createHash("sha256").update(state).digest("hex");
+  return withClient(false, async (client) => {
+    const result = await client.query<{
+      provider: string;
+      consumed: boolean;
+      envelope_only: boolean;
+    }>(
+      `select provider, consumed_at is not null as consumed,
+         coalesce(pkce_verifier_ciphertext_or_secret_ref, '') ~ '^v1[.]' as envelope_only
+       from app.oauth_states where state_hash=$1`,
+      [stateHash],
+    );
+    return result.rows[0] ?? null;
+  });
+}
+
+/**
+ * Stands in for the Calendly setup worker refusing a token that lacks a
+ * scope: the claim and settlement go through the worker doors, so Calendly is
+ * never contacted. The one-time code counts as spent, as it would be.
+ */
+export async function failSyntheticCalendlySetup(
+  email: string,
+  errorCode: string,
+) {
+  const connectionId = await withClient(false, async (client) => {
+    const result = await client.query<{ id: string; code_sealed: boolean }>(
+      `select a.provider_connection_id as id,
+         coalesce(a.pending_credential_envelope, '') ~ '^v1[.]' as code_sealed
+       from app.booking_accounts a
+       where a.hiring_manager_email=$1 and a.provider='calendly' and a.work_status='pending'`,
+      [email],
+    );
+    const row = result.rows[0];
+    if (row === undefined) throw new Error("Synthetic Calendly work missing");
+    if (!row.code_sealed) throw new Error("Calendly code stored unsealed");
+    return row.id;
+  });
+  await withClient(true, async (client) => {
+    const claimToken = randomUUID();
+    const claimed = await client.query<{ value: unknown }>(
+      "select private.claim_booking_connection_work('calendly',$1,$2) as value",
+      [connectionId, claimToken],
+    );
+    z.object({
+      connectionId: z.literal(connectionId),
+      provider: z.literal("calendly"),
+      operation: z.literal("setup"),
+      authKind: z.literal("oauth"),
+    })
+      .passthrough()
+      .parse(claimed.rows[0]?.value);
+    const settled = await client.query<{ value: string }>(
+      "select private.settle_booking_connection_work($1,$2,$3::jsonb) as value",
+      [
+        connectionId,
+        claimToken,
+        JSON.stringify({
+          outcome: "failed",
+          errorCode,
+          retryable: false,
+          credentialConsumed: true,
+        }),
+      ],
+    );
+    if (settled.rows[0]?.value !== "settled")
+      throw new Error("Synthetic Calendly settlement lost");
   });
 }
 
