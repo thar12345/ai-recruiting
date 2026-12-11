@@ -27,7 +27,7 @@ select ok(exists(select 1 from app.schema_revisions where revision = '2026121102
 select has_column('app', 'booking_accounts', 'sync_requested_at', 'a booking account records a pending sync request');
 select ok(pg_catalog.to_regprocedure('private.booking_match_respects_introduction(text,uuid,timestamptz)') is not null
   and pg_catalog.to_regprocedure('private.request_booking_sync(uuid,text)') is not null
-  and pg_catalog.to_regprocedure('private.claim_google_calendar_sync(uuid,uuid,integer)') is not null
+  and pg_catalog.to_regprocedure('private.claim_google_calendar_sync(uuid,uuid)') is not null
   and pg_catalog.to_regprocedure('private.request_due_google_calendar_syncs(integer)') is not null
   and pg_catalog.to_regprocedure('private.load_google_calendar_sync_filter(uuid,uuid)') is not null
   and pg_catalog.to_regprocedure('private.reset_google_calendar_sync_token(uuid,uuid)') is not null,
@@ -36,7 +36,7 @@ select ok(pg_catalog.to_regprocedure('private.booking_match_respects_introductio
 create temporary table worker_doors(signature text) on commit drop;
 insert into worker_doors values
   ('private.request_booking_sync(uuid,text)'),
-  ('private.claim_google_calendar_sync(uuid,uuid,integer)'),
+  ('private.claim_google_calendar_sync(uuid,uuid)'),
   ('private.request_due_google_calendar_syncs(integer)'),
   ('private.load_google_calendar_sync_filter(uuid,uuid)'),
   ('private.reset_google_calendar_sync_token(uuid,uuid)'),
@@ -208,7 +208,7 @@ select is(private.request_booking_sync(pg_temp.id('pub41'), 'not a channel'), 'u
   'a malformed channel id is ignored');
 
 -- 3. Claiming one connection by id.
-select is(private.claim_google_calendar_sync(pg_temp.u(41), pg_temp.u(81), 1),
+select is(private.claim_google_calendar_sync(pg_temp.u(41), pg_temp.u(81)),
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('connectionId', pg_temp.u(41))),
   'the requested connection is claimed by id');
 set local role provena_migrator;
@@ -216,7 +216,7 @@ select ok((select sync_requested_at is null and reconcile_claim_token = pg_temp.
   from app.booking_accounts where provider_connection_id = pg_temp.u(41)),
   'the claim clears the pending request and holds the catch-up claim');
 set local role provena_worker;
-select is(private.claim_google_calendar_sync(pg_temp.u(41), pg_temp.u(82), 1), '[]'::jsonb,
+select is(private.claim_google_calendar_sync(pg_temp.u(41), pg_temp.u(82)), '[]'::jsonb,
   'a connection claimed in the last ten minutes is not claimed again');
 select is(private.request_booking_sync(pg_temp.id('pub41'), 'chan41'), 'requested',
   'a ping during the running sync requests another');
@@ -225,8 +225,8 @@ select is((select pg_catalog.count(*)::integer from app.outbox_events
   where event_type = 'provena/booking.sync.requested.v1' and aggregate_id = pg_temp.u(41)), 2,
   'that request writes a second outbox row');
 set local role provena_worker;
-select is(private.claim_google_calendar_sync(null, pg_temp.u(82), 1), '[]'::jsonb, 'a claim without an id claims nothing');
-select is(private.claim_google_calendar_sync(pg_temp.u(52), pg_temp.u(85), 1), '[]'::jsonb,
+select is(private.claim_google_calendar_sync(null, pg_temp.u(82)), '[]'::jsonb, 'a claim without an id claims nothing');
+select is(private.claim_google_calendar_sync(pg_temp.u(52), pg_temp.u(85)), '[]'::jsonb,
   'a connection stopped at the page cap is not claimed until it reconnects');
 
 -- 4. The due sweep requests syncs; the event claims them.
@@ -281,7 +281,7 @@ update app.provider_connections set connected_at = now() where id = pg_temp.u(52
 set local role provena_worker;
 select is(private.request_due_google_calendar_syncs(50), 1,
   'a connection stopped at the page cap is requested once it reconnects');
-select is(private.claim_google_calendar_sync(pg_temp.u(52), pg_temp.u(85), 1),
+select is(private.claim_google_calendar_sync(pg_temp.u(52), pg_temp.u(85)),
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('connectionId', pg_temp.u(52))),
   'and the reconnected connection is claimed by id');
 set local role provena_migrator;

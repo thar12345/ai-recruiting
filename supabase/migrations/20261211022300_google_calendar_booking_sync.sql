@@ -107,7 +107,7 @@ $function$;
 comment on function private.request_booking_sync(uuid, text) is
   'Worker door. Records that an authenticated Google Calendar ping on the connection''s current channel asked for a sync, and writes provena/booking.sync.requested.v1 only when no request is already pending, so a busy calendar writes one outbox row. Outcomes: requested, already_pending, unknown (no live Google connection on that channel). Worker only.';
 
-create function private.claim_google_calendar_sync(p_connection_id uuid, p_claim_token uuid, p_limit integer)
+create function private.claim_google_calendar_sync(p_connection_id uuid, p_claim_token uuid)
 returns jsonb
 language plpgsql
 security definer
@@ -117,8 +117,7 @@ declare
   now_value timestamptz := pg_catalog.transaction_timestamp();
   claimed uuid;
 begin
-  -- p_limit stays for the signature: a claim takes one connection, by id.
-  if p_connection_id is null or p_claim_token is null or p_limit is null or p_limit not between 1 and 50 then
+  if p_connection_id is null or p_claim_token is null then
     return '[]'::jsonb;
   end if;
   -- A connection that failed at the first-sync page cap would only fail there
@@ -142,8 +141,8 @@ begin
 end
 $function$;
 
-comment on function private.claim_google_calendar_sync(uuid, uuid, integer) is
-  'Worker door. Claims one Google Calendar connection by id for a sync for ten minutes on the catch-up claim columns, clearing its pending sync request. A null id, a connection claimed in the last ten minutes, and one that stopped at the first-sync page cap and has not reconnected since claim nothing. p_limit must be between 1 and 50 and is otherwise unused. Returns [{connectionId}] or []. Worker only.';
+comment on function private.claim_google_calendar_sync(uuid, uuid) is
+  'Worker door. Claims one Google Calendar connection by id for a sync for ten minutes on the catch-up claim columns, clearing its pending sync request. A null id, a connection claimed in the last ten minutes, and one that stopped at the first-sync page cap and has not reconnected since claim nothing. Returns [{connectionId}] or []. Worker only.';
 
 create function private.request_due_google_calendar_syncs(p_limit integer)
 returns integer
@@ -519,7 +518,7 @@ begin
   foreach f in array array[
     'private.booking_match_respects_introduction(text,uuid,timestamptz)',
     'private.request_booking_sync(uuid,text)',
-    'private.claim_google_calendar_sync(uuid,uuid,integer)',
+    'private.claim_google_calendar_sync(uuid,uuid)',
     'private.request_due_google_calendar_syncs(integer)',
     'private.load_google_calendar_sync_filter(uuid,uuid)',
     'private.reset_google_calendar_sync_token(uuid,uuid)',
@@ -533,7 +532,7 @@ end
 $grants$;
 grant execute on function
   private.request_booking_sync(uuid, text),
-  private.claim_google_calendar_sync(uuid, uuid, integer),
+  private.claim_google_calendar_sync(uuid, uuid),
   private.request_due_google_calendar_syncs(integer),
   private.load_google_calendar_sync_filter(uuid, uuid),
   private.reset_google_calendar_sync_token(uuid, uuid),

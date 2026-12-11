@@ -101,7 +101,7 @@ const eventsResponseByteLimit = 8_000_000;
 // Only what the projection reads leaves Google: no titles, descriptions,
 // locations, display names or conference data.
 const eventsFieldMask =
-  "items(id,status,start,end,updated,recurrence,recurringEventId,organizer(email,self),attendees(email,self,resource,responseStatus)),nextPageToken,nextSyncToken";
+  "items(id,status,start,end,updated,recurrence,recurringEventId,organizer(email,self),attendees(email,self,resource,responseStatus),attendeesOmitted),nextPageToken,nextSyncToken";
 
 const rateLimitReasons: ReadonlySet<string> = new Set([
   "rateLimitExceeded",

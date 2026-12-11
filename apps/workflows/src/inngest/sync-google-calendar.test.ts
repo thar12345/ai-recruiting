@@ -17,6 +17,7 @@ import type { MeetingBookingChange } from "@provena/contracts";
 import type { GoogleCalendarRuntime } from "../lib/google-calendar";
 import {
   createSyncGoogleCalendar,
+  syncGoogleCalendarConcurrency,
   syncGoogleCalendarRetries,
 } from "./sync-google-calendar";
 
@@ -164,14 +165,16 @@ function stepIds(run: Awaited<ReturnType<typeof execute>>): string[] {
 }
 
 describe("sync-google-calendar-v1", () => {
-  it("declares only the request event, one run per connection, a 30 second debounce and three retries", () => {
+  it("declares only the request event, one run per connection and four in all, a 30 second debounce and three retries", () => {
     const options = (rig().fn as unknown as { opts: Record<string, unknown> })
       .opts;
     expect(options.id).toBe("sync-google-calendar-v1");
     expect(options.retries).toBe(syncGoogleCalendarRetries);
     expect(options.concurrency).toEqual([
+      { limit: syncGoogleCalendarConcurrency },
       { key: "event.data.recordId", limit: 1 },
     ]);
+    expect(syncGoogleCalendarConcurrency).toBe(4);
     expect(options.debounce).toEqual({
       key: "event.data.recordId",
       period: "30s",

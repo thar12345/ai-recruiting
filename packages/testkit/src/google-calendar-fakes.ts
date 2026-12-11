@@ -166,6 +166,22 @@ export const googleCalendarEventFixtures = Object.freeze({
       attendee(emails.room, "accepted", { resource: true }),
     ],
   },
+  // More attendees than `maxAttendees`; Google truncates it in the response.
+  largeMeeting: {
+    ...noise,
+    id: "evtlarge0001",
+    status: "confirmed",
+    ...timeWindow,
+    updated: "2026-12-10T12:10:00.000Z",
+    organizer: organizerSelf,
+    attendees: [
+      managerAccepted,
+      ...Array.from({ length: 250 }, (_, index) =>
+        attendee(`guest${index}@example.test`, "accepted"),
+      ),
+      candidateAccepted,
+    ],
+  },
   nonCandidate: {
     ...noise,
     id: "evtnoncandidate0001",
@@ -176,6 +192,31 @@ export const googleCalendarEventFixtures = Object.freeze({
     attendees: [managerAccepted, attendee(emails.colleague, "accepted")],
   },
 } as const);
+
+/**
+ * Google's `maxAttendees`: an event with more attendees than the limit comes
+ * back with only the calendar's own attendee and `attendeesOmitted: true`.
+ */
+function truncateAttendees(
+  item: unknown,
+  maxAttendees: string | null,
+): unknown {
+  const limit = maxAttendees === null ? Number.NaN : Number(maxAttendees);
+  if (!Number.isInteger(limit) || typeof item !== "object" || item === null)
+    return item;
+  const attendees: unknown = Reflect.get(item, "attendees");
+  if (!Array.isArray(attendees) || attendees.length <= limit) return item;
+  return {
+    ...item,
+    attendees: attendees.filter(
+      (attendee: unknown) =>
+        typeof attendee === "object" &&
+        attendee !== null &&
+        Reflect.get(attendee, "self") === true,
+    ),
+    attendeesOmitted: true,
+  };
+}
 
 export type GoogleCalendarFakeEndpoint =
   "token" | "userinfo" | "events" | "watch" | "stop" | "revoke";
@@ -413,7 +454,7 @@ export class FakeGoogleCalendarApi {
           picture: "https://images.example.test/synthetic.png",
         });
       case "events":
-        return this.events();
+        return this.events(url.searchParams.get("maxAttendees"));
       case "watch":
         return this.watch(body ?? {});
       case "stop":
@@ -506,7 +547,7 @@ export class FakeGoogleCalendarApi {
     return new Response(null, { status: 200 });
   }
 
-  private events(): Response {
+  private events(maxAttendees: string | null): Response {
     const next = this.eventPages.shift();
     if (next === undefined)
       return json(200, {
@@ -522,6 +563,7 @@ export class FakeGoogleCalendarApi {
       kind: "calendar#events",
       summary: "Synthetic",
       ...next,
+      items: next.items.map((item) => truncateAttendees(item, maxAttendees)),
     });
   }
 

@@ -121,6 +121,35 @@ describe("FakeGoogleCalendarApi", () => {
     });
   });
 
+  it("truncates a large meeting like Google, and the sync neither books nor cancels it", async () => {
+    const { api, adapter } = setup();
+    const tokens = await connect(adapter);
+    api.queueEventsPage({
+      items: [googleCalendarEventFixtures.largeMeeting],
+      nextSyncToken: "sync-1",
+    });
+    const page = await adapter.listChanges(tokens.accessToken, {
+      cursor: null,
+      windowStart: "2026-11-10T12:00:00.000Z",
+      pageToken: null,
+      providerUserId: null,
+      candidateEmails: [googleCalendarFixtureEmails.candidate],
+    });
+    expect(page).toMatchObject({ outcome: "ok", value: { changes: [] } });
+    expect(api.calls.at(-1)?.query.maxAttendees).toBe("250");
+    api.queueEventsPage({ items: [googleCalendarEventFixtures.largeMeeting] });
+    const raw = (await (
+      await api.fetch(
+        "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxAttendees=250",
+        { headers: { authorization: `Bearer ${tokens.accessToken}` } },
+      )
+    ).json()) as {
+      items: { attendees: unknown[]; attendeesOmitted?: boolean }[];
+    };
+    expect(raw.items[0]?.attendeesOmitted).toBe(true);
+    expect(raw.items[0]?.attendees).toHaveLength(1);
+  });
+
   it("records calls with every secret replaced", async () => {
     const { api, adapter } = setup();
     const tokens = await connect(adapter);
