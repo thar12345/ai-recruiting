@@ -3,7 +3,7 @@
 -- pings accepted on either channel while it is staged, and the live channel
 -- replaced only when the watched channel settles.
 begin;
-select plan(90);
+select plan(92);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -229,13 +229,13 @@ select is(private.settle_google_calendar_channel(pg_temp.u(46), pg_temp.u(81), '
   '{"outcome":"settled","previousChannelId":"chan46","previousResourceId":null}'::jsonb,
   'a replaced channel whose resource id was never known comes back without one');
 
--- 6. A late retry: the claim expired, and another renewal took it.
+-- 6. A late retry: the claim expired, and then another renewal took it.
 set local role provena_migrator;
 update app.booking_accounts set renewal_claimed_at = now() - interval '11 minutes'
 where provider_connection_id in (pg_temp.u(47), pg_temp.u(49));
 set local role provena_worker;
 select is(private.store_google_calendar_channel(pg_temp.u(47), pg_temp.u(80), 'chan47b', pg_temp.envelope('token47b')),
-  '{"outcome":"claim_lost"}'::jsonb, 'a store after the claim expired is refused');
+  '{"outcome":"stored"}'::jsonb, 'a store after the claim expired, before anything reclaimed it, still stages');
 select is(private.claim_google_calendar_renewals(pg_temp.u(85), 50),
   pg_catalog.jsonb_build_array(
     pg_catalog.jsonb_build_object('connectionId', pg_temp.u(47), 'publicId', pg_temp.id('pub47')),
@@ -450,6 +450,11 @@ select ok((select subscription_id = 'chan49s' and work_operation = 'teardown' an
     and renewal_claim_token is null and renewal_claimed_at is null
   from app.booking_accounts where provider_connection_id = pg_temp.u(49)),
   'the teardown keeps the setup''s channel to remove and clears the renewal''s staged channel and claim');
+set local role provena_worker;
+select is(private.settle_google_calendar_channel(pg_temp.u(49), pg_temp.u(98), 'chan49b', 'res-49b',
+  now() + interval '7 days'), '{"outcome":"claim_lost"}'::jsonb, 'the late renewal settle answers claim_lost');
+select is(private.flag_google_calendar_channel_at_risk(pg_temp.u(49), pg_temp.u(98), true, 'google_calendar_forbidden'),
+  'claim_lost', 'the late renewal flag answers claim_lost');
 set local role provena_worker;
 select * from finish();
 rollback;

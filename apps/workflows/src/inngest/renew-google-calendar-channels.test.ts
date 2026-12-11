@@ -215,6 +215,29 @@ describe("renew-google-calendar-channels-v1", () => {
     );
     expect(r.store.settleGoogleCalendarChannel).not.toHaveBeenCalled();
     expect(r.provider.stopChannel).not.toHaveBeenCalled();
+    expect(r.store.flagGoogleCalendarChannelAtRisk).not.toHaveBeenCalled();
+  });
+
+  it("flags a transient watch failure that outlasts its retries", async () => {
+    const r = rig();
+    vi.mocked(r.provider.watchCalendar).mockResolvedValueOnce({
+      outcome: "failed",
+      errorCode: "google_calendar_unavailable",
+      retryable: true,
+    });
+    const run = await new InngestTestEngine({ function: r.fn }).execute({
+      events: [tick as never],
+      transformCtx: (ctx) => ({
+        ...mockCtx(ctx),
+        attempt: renewGoogleCalendarChannelsRetries,
+      }),
+    });
+    expect(run.result).toMatchObject({ outcomes: { failed: 1, renewed: 1 } });
+    expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
+      connectionA,
+      expect.any(String),
+      { permanent: false, errorCode: "google_calendar_unavailable" },
+    );
   });
 
   it("does nothing where Google Calendar is unavailable", async () => {

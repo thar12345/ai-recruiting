@@ -217,13 +217,15 @@ run at a time, with one step per connection.
    envelope in `pending_subscription_id` and `pending_webhook_secret_envelope`
    before the watch call, because Google's first message can arrive before the
    call returns. The live channel keeps its id, token, resource id and expiry.
+   It is fenced on the claim token only, so a retry that arrives after the
+   claim's ten minutes still stages while nothing has reclaimed the
+   connection.
 3. The worker opens the watch. If the watch fails,
    `private.discard_google_calendar_channel` clears the staged channel while it
    is still this run's and keeps the claim, best effort, so a retry stages a
    new one; the live channel keeps its pings, and once retries run out the
-   claim lapses and the next daily run tries again. A refusal that will not
-   pass on a retry, or any failure with a day or less of the live channel
-   left, also goes through `private.flag_google_calendar_channel_at_risk`,
+   claim lapses and the next daily run tries again. A failed renewal also
+   goes through `private.flag_google_calendar_channel_at_risk` (see step 6),
    which sets `subscription_lost_at` and degrades the connection, so the
    unhealthy-connection task opens. `private.finish_booking_sync` keeps a
    connection with that mark degraded, so a successful sync does not hide
@@ -246,11 +248,11 @@ run at a time, with one step per connection.
    throws, the worker discards the staged channel and stops the channel it
    opened only if the discard succeeds under its claim, which shows the
    channel never went live.
-6. A connection whose renewal keeps failing settles `failed` on the last
-   attempt, and the run goes on to the rest of the batch. A permanent failure
-   (a refused watch or channel) goes to the flag door at once; a retryable one
-   (a busy token lease, a token or watch failure a retry may fix) only on the
-   last attempt. The door marks the subscription lost only when the failure is
+6. A connection whose renewal keeps failing settles on the last attempt, and
+   the run goes on to the rest of the batch. A permanent failure (a refused
+   watch, channel or token refresh) goes to the flag door at once; a
+   retryable one (a busy token lease, a token or watch failure a retry may
+   fix) only on the last attempt. The door marks the subscription lost only when the failure is
    permanent or a day or less of the live channel is left.
 
 A setup or teardown wins. While one holds the connection, the store door

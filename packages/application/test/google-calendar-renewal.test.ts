@@ -342,6 +342,21 @@ describe("renewGoogleCalendarChannel", () => {
     });
   });
 
+  it("flags a token refresh that will never pass at once", async () => {
+    const r = rig("2026-12-10T03:00:30.000Z");
+    vi.mocked(r.provider.refreshTokens).mockResolvedValueOnce({
+      outcome: "failed",
+      errorCode: "google_calendar_forbidden",
+      retryable: false,
+    });
+    await renewGoogleCalendarChannel(r.deps, claim, claimToken, false);
+    expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      { permanent: true, errorCode: "google_calendar_forbidden" },
+    );
+  });
+
   it("leaves a refused credential to the sync and flags nothing", async () => {
     const r = rig();
     vi.mocked(r.provider.watchCalendar).mockResolvedValueOnce({

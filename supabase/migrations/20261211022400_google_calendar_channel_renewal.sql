@@ -116,9 +116,11 @@ begin
     return pg_catalog.jsonb_build_object('outcome', 'invalid_request');
   end if;
   select * into account from app.booking_accounts where provider_connection_id = p_connection_id for update;
+  -- Only another renewal's claim fences this one out. A claim past its ten
+  -- minutes that nothing reclaimed is still this run's, so a retry that
+  -- arrives late still renews rather than leaving the channel to lapse.
   if account.provider_connection_id is null or account.provider <> 'google_calendar'
-    or account.renewal_claim_token is distinct from p_claim_token
-    or account.renewal_claimed_at <= now_value - interval '10 minutes' then
+    or account.renewal_claim_token is distinct from p_claim_token then
     return pg_catalog.jsonb_build_object('outcome', 'claim_lost');
   end if;
   -- A setup or teardown owns the subscription while it runs, and a retired or
@@ -141,7 +143,7 @@ end
 $function$;
 
 comment on function private.store_google_calendar_channel(uuid, uuid, text, text) is
-  'Worker door. Fenced on the renewal claim and its ten minutes: stages a new channel id and the envelope of its channel token before the watch call, beside the live channel, which keeps its id, token, resource id and expiry. Outcomes: stored, unavailable (releases the claim), claim_lost, invalid_request. Worker only.';
+  'Worker door. Fenced on the renewal claim token, even past its ten minutes: stages a new channel id and the envelope of its channel token before the watch call, beside the live channel, which keeps its id, token, resource id and expiry. Outcomes: stored, unavailable (releases the claim), claim_lost, invalid_request. Worker only.';
 
 create function private.settle_google_calendar_channel(
   p_connection_id uuid, p_claim_token uuid, p_channel_id text, p_resource_id text, p_expires_at timestamptz)
