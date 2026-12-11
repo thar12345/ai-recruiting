@@ -84,37 +84,40 @@ export function createSyncBookingConnections(
       const outcomes: Record<string, number> = {};
       let subscriptionsRepaired = 0;
       let subscriptionCleanupsFailed = 0;
+      let skippedCandidates = 0;
       for (const connectionId of claims) {
-        const { outcome, subscriptionRepaired, subscriptionCleanupFailed } =
-          await step.run(`reconcile-${connectionId}`, async () => {
-            try {
-              const claim = await deps.store.loadBookingSyncClaim(
-                connectionId,
-                claimToken,
-              );
-              if (claim === null)
-                return {
-                  outcome: "claim_lost",
-                  subscriptionRepaired: false,
-                  subscriptionCleanupFailed: false,
-                };
-              const summary = await syncBookingConnection(
-                deps,
-                claim,
-                claimToken,
-              );
+        const result = await step.run(`reconcile-${connectionId}`, async () => {
+          try {
+            const claim = await deps.store.loadBookingSyncClaim(
+              connectionId,
+              claimToken,
+            );
+            if (claim === null)
               return {
-                outcome: summary.outcome,
-                subscriptionRepaired: summary.subscriptionRepaired,
-                subscriptionCleanupFailed: summary.subscriptionCleanupFailed,
+                outcome: "claim_lost",
+                subscriptionRepaired: false,
+                subscriptionCleanupFailed: false,
+                skippedCandidates: 0,
               };
-            } catch {
-              throw new Error("booking_sync_failed");
-            }
-          });
-        outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
-        if (subscriptionRepaired) subscriptionsRepaired += 1;
-        if (subscriptionCleanupFailed) subscriptionCleanupsFailed += 1;
+            const summary = await syncBookingConnection(
+              deps,
+              claim,
+              claimToken,
+            );
+            return {
+              outcome: summary.outcome,
+              subscriptionRepaired: summary.subscriptionRepaired,
+              subscriptionCleanupFailed: summary.subscriptionCleanupFailed,
+              skippedCandidates: summary.skippedCandidates,
+            };
+          } catch {
+            throw new Error("booking_sync_failed");
+          }
+        });
+        outcomes[result.outcome] = (outcomes[result.outcome] ?? 0) + 1;
+        if (result.subscriptionRepaired) subscriptionsRepaired += 1;
+        if (result.subscriptionCleanupFailed) subscriptionCleanupsFailed += 1;
+        skippedCandidates += result.skippedCandidates;
       }
       return {
         available: true,
@@ -122,6 +125,7 @@ export function createSyncBookingConnections(
         outcomes,
         subscriptionsRepaired,
         subscriptionCleanupsFailed,
+        skippedCandidates,
         redacted,
       };
     },

@@ -513,6 +513,30 @@ describe("booking sync database boundary", () => {
     ).resolves.toBe("claim_lost");
   });
 
+  it("asks whether the catch-up claim is still live and reads only a boolean", async () => {
+    const execute = value(true);
+    await expect(
+      createBookingSyncRepository(execute, error).bookingSyncClaimIsLive(
+        id,
+        id,
+      ),
+    ).resolves.toBe(true);
+    expect(call(execute).text).toContain("private.booking_sync_claim_is_live(");
+    expect(call(execute).values).toEqual([id, id]);
+    await expect(
+      createBookingSyncRepository(value(false), error).bookingSyncClaimIsLive(
+        id,
+        id,
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      createBookingSyncRepository(value("yes"), error).bookingSyncClaimIsLive(
+        id,
+        id,
+      ),
+    ).rejects.toThrow("database_unavailable");
+  });
+
   it("refuses a plaintext secret and an unknown answer without echoing either", async () => {
     const execute = value("replaced");
     const refused = createBookingSyncRepository(

@@ -139,6 +139,7 @@ function run(
       ),
     finishBookingSync: vi.fn().mockResolvedValue("settled"),
     replaceBookingSubscription: vi.fn().mockResolvedValue("replaced"),
+    bookingSyncClaimIsLive: vi.fn().mockResolvedValue(true),
   };
   const result = syncBookingConnection(
     {
@@ -190,6 +191,7 @@ describe("booking sync", () => {
       errorCode: null,
       subscriptionRepaired: false,
       subscriptionCleanupFailed: false,
+      skippedCandidates: 0,
     });
     const query = {
       cursor: null,
@@ -266,6 +268,7 @@ describe("booking sync", () => {
         errorCode: null,
         subscriptionRepaired: false,
         subscriptionCleanupFailed: false,
+        skippedCandidates: 0,
       });
       expect(calendly.port.listChanges).toHaveBeenCalledTimes(1);
       expect(calendly.allowance).toEqual({ remaining: left, requests });
@@ -463,6 +466,7 @@ describe("booking sync", () => {
       applyMeetingBooking: vi.fn(),
       finishBookingSync: vi.fn().mockResolvedValue("settled"),
       replaceBookingSubscription: vi.fn(),
+      bookingSyncClaimIsLive: vi.fn(),
     };
     const result = syncBookingConnection(
       {
@@ -694,11 +698,12 @@ describe("booking sync subscription repair", () => {
   it("ends the run as claim_lost before creating when its claim is gone, so a settled reconnect keeps its subscription", async () => {
     const port = missing();
     const { result, store } = calendlyRun(port);
-    store.loadBookingSyncClaim.mockResolvedValue(null);
+    store.bookingSyncClaimIsLive.mockResolvedValue(false);
     await expect(result).resolves.toMatchObject({
       outcome: "claim_lost",
       subscriptionRepaired: false,
       subscriptionCleanupFailed: false,
+      skippedCandidates: 0,
     });
     expect(port.readProfile).toHaveBeenCalled();
     expect(port.createSubscription).not.toHaveBeenCalled();
@@ -742,6 +747,7 @@ describe("booking sync subscription repair", () => {
     expect(port.listChanges).not.toHaveBeenCalled();
     await expect(result).resolves.toMatchObject({
       subscriptionCleanupFailed: false,
+      skippedCandidates: 0,
     });
     expect(port.deleteSubscription).toHaveBeenCalledWith(
       "at",
@@ -776,6 +782,77 @@ describe("booking sync subscription repair", () => {
       expect(store.finishBookingSync).not.toHaveBeenCalled();
     },
   );
+
+  it("asks whether the claim is still live right before creating, so a hiring manager who disconnected mid-run gets no new subscription", async () => {
+    const port = missing();
+    const { result, store } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
+    expect(store.bookingSyncClaimIsLive).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+    );
+    expect(
+      store.bookingSyncClaimIsLive.mock.invocationCallOrder[0]!,
+    ).toBeLessThan(
+      vi.mocked(port.createSubscription).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("replays what a catch-up read before it failed and degrades the connection, keeping its position", async () => {
+    const resumeFrom = "calendly.v1.3.1";
+    const port = missing({
+      checkSubscription: vi
+        .fn()
+        .mockResolvedValue({ outcome: "ok", value: "active" }),
+      listChanges: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          changes: [booking("a", "2026-11-22T00:00:00Z")],
+          nextPageToken: null,
+          nextCursor: resumeFrom,
+          rateLimit: null,
+          skippedCandidates: 2,
+          failure: { errorCode: "calendly_unavailable" },
+        },
+      }),
+    });
+    const { result, store } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calendly_unavailable",
+      kept: 1,
+      skippedCandidates: 2,
+    });
+    expect(store.applyMeetingBooking).toHaveBeenCalledTimes(1);
+    expect(store.finishBookingSync.mock.calls[0]?.[2]).toEqual({
+      outcome: "failed",
+      errorCode: "calendly_unavailable",
+      revoked: false,
+      syncToken: resumeFrom,
+    });
+  });
+
+  it("revokes for a credential the repair saw refused even when the catch-up also failed", async () => {
+    const port = missing({
+      checkSubscription: vi
+        .fn()
+        .mockResolvedValue({ outcome: "unauthorized", status: 401 }),
+      listChanges: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          changes: [],
+          nextPageToken: null,
+          nextCursor: "calendly.v1.0.0",
+          failure: { errorCode: "calendly_unavailable" },
+        },
+      }),
+    });
+    const { result } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calendly_credential_rejected",
+    });
+  });
 
   it("fails without a sync context", async () => {
     const port = missing();

@@ -3,7 +3,7 @@
 -- public id, and the worker stores a re-created subscription under its
 -- catch-up claim.
 begin;
-select plan(58);
+select plan(72);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -282,6 +282,55 @@ select is(private.replace_booking_subscription(pg_temp.u(42), pg_temp.u(72),
 select throws_ok($$select private.replace_booking_subscription(pg_temp.u(43), pg_temp.u(73),
   pg_temp.replacement('channel-2', null, pg_temp.envelope('gnew')))$$, 'P0001',
   'booking subscription replacement is malformed', 'a Google channel is refused');
+
+-- 4b. Before creating a subscription the worker asks whether its claim is
+-- still live, so a disconnect mid-run fails closed.
+reset role;
+select has_function('private', 'booking_sync_claim_is_live', array['uuid', 'uuid'],
+  'the live-claim door exists');
+select ok(pg_catalog.has_function_privilege('provena_worker', 'private.booking_sync_claim_is_live(uuid,uuid)',
+    'EXECUTE'),
+  'the worker can ask whether its claim is live');
+select ok(not exists(select 1 from other_roles r
+    where pg_catalog.has_function_privilege(r.name, 'private.booking_sync_claim_is_live(uuid,uuid)', 'EXECUTE')),
+  'no other role can');
+set local role provena_migrator;
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(71));
+set local role provena_worker;
+select ok(private.booking_sync_claim_is_live(pg_temp.u(41), pg_temp.u(71)),
+  'a fresh claim on a live connection is live');
+select ok(not private.booking_sync_claim_is_live(pg_temp.u(41), pg_temp.u(99)), 'another claim token is not');
+select ok(not private.booking_sync_claim_is_live(pg_temp.u(44), pg_temp.u(74)), 'a retired connection is not');
+select ok(not private.booking_sync_claim_is_live(pg_temp.u(45), pg_temp.u(75)),
+  'a connection with a teardown pending is not');
+set local role provena_migrator;
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(71), interval '11 minutes');
+set local role provena_worker;
+select ok(not private.booking_sync_claim_is_live(pg_temp.u(41), pg_temp.u(71)),
+  'a claim older than ten minutes is not');
+set local role provena_migrator;
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(71));
+update app.provider_connections set status = 'revoked', revoked_at = now() where id = pg_temp.u(41);
+set local role provena_worker;
+select ok(not private.booking_sync_claim_is_live(pg_temp.u(41), pg_temp.u(71)), 'a revoked connection is not');
+set local role provena_migrator;
+update app.provider_connections set status = 'connected', revoked_at = null where id = pg_temp.u(41);
+select pg_temp.claim(pg_temp.u(42), pg_temp.u(72));
+set local role provena_worker;
+select ok(private.booking_sync_claim_is_live(pg_temp.u(42), pg_temp.u(72)), 'a claimed cal.com connection is live');
+set local role provena_migrator;
+select ok(private.request_booking_teardown(pg_temp.u(42), pg_temp.u(81))->>'outcome' = 'accepted',
+  'the hiring manager disconnects mid-run');
+set local role provena_worker;
+select ok(not private.booking_sync_claim_is_live(pg_temp.u(42), pg_temp.u(72)),
+  'and the run''s claim is no longer live, though it still holds the token');
+set local role provena_migrator;
+select is((select reconcile_claim_token from app.booking_accounts where provider_connection_id = pg_temp.u(42)),
+  pg_temp.u(72), 'the disconnect leaves the catch-up claim in place');
+set local role provena_web;
+select throws_ok($$select private.booking_sync_claim_is_live(pg_temp.u(41), pg_temp.u(71))$$, '42501', null,
+  'the web runtime cannot ask');
+reset role;
 
 -- 5. Only the worker can replace a subscription.
 set local role provena_web;

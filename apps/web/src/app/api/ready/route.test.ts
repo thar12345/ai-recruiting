@@ -754,6 +754,7 @@ function databaseHandle(
     applyMeetingBooking: vi.fn(),
     loadBookingSyncContext: vi.fn(),
     replaceBookingSubscription: vi.fn(),
+    bookingSyncClaimIsLive: vi.fn(),
     finishBookingSync: vi.fn(),
     loadRoleMeetingBookings: vi.fn(),
     loadAmbiguousMeetingBookings: vi.fn(),

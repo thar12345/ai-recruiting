@@ -375,5 +375,13 @@ export function createBookingSyncRepository(
           ["replaced", "claim_lost"] as const,
         );
       }),
+    bookingSyncClaimIsLive: (connectionId, claimToken) =>
+      run(async () => {
+        const value = document(
+          await execute`select private.booking_sync_claim_is_live(${identifier(connectionId)}::uuid, ${identifier(claimToken)}::uuid) as value`,
+        );
+        if (typeof value !== "boolean") fail();
+        return value;
+      }),
   };
 }

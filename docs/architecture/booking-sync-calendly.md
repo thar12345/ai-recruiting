@@ -188,8 +188,15 @@ the adapter's `listChanges` and
    for one candidate, such as a 400 for an address it will not filter on or an
    answer that does not parse, skips that candidate for the cycle and keeps the
    events read before it: reconnecting cannot fix candidate data, so the
-   connection stays healthy and later candidates are still reached. A
-   retryable failure ends the run degraded.
+   connection stays healthy and later candidates are still reached. The same
+   code on three candidates in a row is a fault of the whole connection, not
+   of their data: the run then ends degraded with that code, keeping the
+   position where the streak began. A failure worth retrying (a 5xx, a
+   timeout) ends the run degraded too, after replaying what it read and
+   storing where it stopped; when the resumed candidate fails that way again
+   before the next run has moved, it is skipped like a data fault, so one
+   candidate that keeps timing out never pins the Company. The run's result
+   counts the candidates skipped (`skippedCandidates`).
 5. The call returns where it stopped, `calendly.v1.<email index>.<event offset>`,
    as the next position. `private.finish_booking_sync` stores it as the
    account's `sync_token`, and the next run resumes from it. A run whose
@@ -221,13 +228,15 @@ the catch-up.
    subscription.
 2. `checkSubscription` reads the stored subscription. A deleted or disabled one
    is `missing`; a 403 is `unknown` and left alone.
-3. For a missing one the worker reads the profile, reads its catch-up claim
-   again and creates a subscription with a new signing key, as setup does.
-   `private.replace_booking_subscription` stores its URI, creator and encrypted
-   key, fenced on a catch-up claim no older than ten minutes. A reconnect that
-   settled meanwhile has released the claim, so the run ends as `claim_lost`
-   before creating, leaving the reconnect's subscription alone and never
-   reading with the replaced credential.
+3. For a missing one the worker reads the profile, then asks
+   `private.booking_sync_claim_is_live` whether its catch-up claim is still held
+   and fresh on a connected or degraded, unrevoked, unretired connection with no
+   setup or teardown pending, and only then creates a subscription with a new
+   signing key, as setup does. A hiring manager who disconnected mid-run, or a
+   reconnect that took over, therefore gets no new subscription: the run ends as
+   `claim_lost` before creating and never reads with a credential that is being
+   replaced or revoked. `private.replace_booking_subscription` stores the new
+   subscription's URI, creator and encrypted key under the same predicates.
 4. The door answers `claim_lost` for a lost claim, a retired or no longer live
    connection, or one with a setup or teardown pending. The worker then tries
    to delete the subscription it created, so nothing delivers under a key
@@ -272,9 +281,9 @@ never hears about.
   events for the rest of the cycle. Webhooks remain the primary path, and the
   next cycle reads them.
 - Creating a subscription deletes every Provena subscription at the callback
-  URL, so a reconnect whose setup is still in flight when a repair creates can
-  lose its new subscription. The repair's own subscription is then refused and
-  deleted, and the next hourly check finds the stored one missing and
-  re-creates it.
+  URL, so a reconnect requested in the moment between the repair's live-claim
+  check and its create can lose its new subscription. The repair's own
+  subscription is then refused and deleted, and the next hourly check finds the
+  stored one missing and re-creates it.
 - A Calendly connection set up before `provider_scheduling_url` existed has no
   recorded page, so its Roles' links are never checked until it reconnects.

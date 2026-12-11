@@ -418,7 +418,8 @@ the worker executes the rest. The token lease doors under [Secrets](#secrets)
 have no wrapper, and neither have the worker doors
 `private.load_booking_webhook_target` and `private.load_booking_sync_context`
 (`supabase/migrations/20261211011906_calendly_booking_sync.sql`), the worker
-door `private.replace_booking_subscription`
+doors `private.replace_booking_subscription` and
+`private.booking_sync_claim_is_live`
 (`supabase/migrations/20261211021505_calendly_catch_up_repair.sql`), and the
 web door `private.load_booking_connections_v2`
 (`supabase/migrations/20261211021508_calendly_link_ownership.sql`).

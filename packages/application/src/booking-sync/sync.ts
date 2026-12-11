@@ -44,6 +44,8 @@ export type BookingSyncSummary = Readonly<{
    * be deleted again. Its deliveries fail the signature check until the next
    * re-create at that callback URL deletes it. */
   subscriptionCleanupFailed: boolean;
+  /** Candidates the catch-up skipped for a fault in their own data. */
+  skippedCandidates: number;
 }>;
 
 type ProviderFailure = Exclude<
@@ -68,13 +70,13 @@ type SubscriptionRepair =
  *
  * Creating replaces every Provena subscription at the callback URL, so a
  * reconnect whose setup creates its own subscription at the same moment can
- * lose it. The claim is read again just before the create: a reconnect that
- * already settled has released it, and the run ends there as `claim_lost`,
- * before the catch-up would read with the replaced credential. What remains
- * is a setup still in flight between that read and the create; the replace
- * door then refuses, this run deletes its own subscription, and the next
- * hourly check finds the setup's stored subscription missing and re-creates
- * it.
+ * lose it. Just before the create the worker asks whether its claim is still
+ * live: a disconnect or a reconnect requested or settled meanwhile makes it
+ * not, and the run ends there as `claim_lost`, before the catch-up would read
+ * with a credential being replaced or revoked. What remains is a reconnect
+ * requested between that question and the create; the replace door then
+ * refuses, this run deletes its own subscription, and the next hourly check
+ * finds the setup's stored subscription missing and re-creates it.
  */
 async function repairSubscription(
   deps: BookingSyncDependencies,
@@ -103,11 +105,15 @@ async function repairSubscription(
   if (checked.value !== "missing") return { outcome: "healthy" };
   const profile = await adapter.readProfile(accessToken);
   if (profile.outcome !== "ok") return failure(profile);
-  const held = await deps.store.loadBookingSyncClaim(
+  // Fails closed before the provider side effect: a hiring manager who
+  // disconnected mid-run, or a reconnect that took over, must not be handed a
+  // new subscription this run could neither store nor, once the tokens are
+  // revoked, delete.
+  const live = await deps.store.bookingSyncClaimIsLive(
     claim.connectionId,
     claimToken,
   );
-  if (held === null) return { outcome: "claim_lost", cleanupFailed: false };
+  if (!live) return { outcome: "claim_lost", cleanupFailed: false };
   const secret = deps.newWebhookSecret();
   const created = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
@@ -145,8 +151,9 @@ async function repairSubscription(
  * and re-created when missing, while the minute's allowance is still fresh, so
  * a catch-up that spends its whole budget every run cannot hold the repair
  * back; the catch-up then paces on whatever allowance is left. A failed repair
- * does not stop the catch-up: the run settles failed with the position the
- * catch-up reached.
+ * does not stop the catch-up, and a catch-up page can end on a failure after
+ * keeping what it read: either way the run replays what was read and settles
+ * failed with the position the catch-up reached.
  * A token close to expiry is refreshed under the token lease first; a rejected
  * credential settles the connection revoked and any other provider failure
  * degraded. Nothing here runs inside a database transaction.
@@ -161,6 +168,7 @@ export async function syncBookingConnection(
   let dropped = 0;
   let subscriptionRepaired = false;
   let subscriptionCleanupFailed = false;
+  let skippedCandidates = 0;
   const summary = (
     outcome: BookingSyncSummary["outcome"],
     errorCode: string | null,
@@ -172,6 +180,7 @@ export async function syncBookingConnection(
     errorCode,
     subscriptionRepaired,
     subscriptionCleanupFailed,
+    skippedCandidates,
   });
   const finish = async (
     result: BookingSyncResult,
@@ -246,6 +255,7 @@ export async function syncBookingConnection(
   let providerCursor = claim.syncToken;
   let nextCursor: string | null = null;
   let pageToken: string | null = null;
+  let catchUpFailure: Readonly<{ errorCode: string }> | null = null;
   for (let page = 0; page < bookingSyncPageLimit; page += 1) {
     // The window stays fixed while paging; only the stored cursor advances.
     const listed = await runtime.adapter.listChanges(access.token, {
@@ -277,20 +287,32 @@ export async function syncBookingConnection(
       )
         cursor = change.providerUpdatedAt;
     }
+    skippedCandidates += listed.value.skippedCandidates ?? 0;
     pageToken = listed.value.nextPageToken;
-    if (pageToken === null) {
+    catchUpFailure = listed.value.failure ?? null;
+    if (pageToken === null || catchUpFailure !== null) {
       nextCursor = listed.value.nextCursor;
       break;
     }
   }
-  // The catch-up itself finished, so its position is kept even though the
-  // failed repair marks the connection unhealthy.
-  if (repairFailure !== null)
+  // What was read is kept and the position stored even when the run ends
+  // unhealthy: a refused credential during the repair revokes, and otherwise
+  // the catch-up's own failure, then the repair's, degrades.
+  if (repairFailure?.outcome === "unauthorized")
     return finish({
       outcome: "failed",
-      ...(repairFailure.outcome === "unauthorized"
-        ? { errorCode: `${provider}_credential_rejected`, revoked: true }
-        : { errorCode: repairFailure.errorCode, revoked: false }),
+      errorCode: `${provider}_credential_rejected`,
+      revoked: true,
+      syncToken: nextCursor,
+    });
+  const failureCode =
+    catchUpFailure?.errorCode ??
+    (repairFailure?.outcome === "failed" ? repairFailure.errorCode : null);
+  if (failureCode !== null)
+    return finish({
+      outcome: "failed",
+      errorCode: failureCode,
+      revoked: false,
       syncToken: nextCursor,
     });
   return finish({ outcome: "reconciled", cursor, syncToken: nextCursor });

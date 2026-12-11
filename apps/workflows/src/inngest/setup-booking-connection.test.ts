@@ -56,6 +56,7 @@ class MemoryStore
   });
   finishBookingSync = async () => "settled" as const;
   replaceBookingSubscription = async () => "claim_lost" as const;
+  bookingSyncClaimIsLive = async () => false;
   takeBookingTokenLease = async () => ({ outcome: "unavailable" as const });
   storeBookingTokens = async () => "lease_lost" as const;
   releaseBookingTokenLease = async () => "not_held" as const;

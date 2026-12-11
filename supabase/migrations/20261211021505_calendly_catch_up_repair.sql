@@ -151,6 +151,37 @@ revoke all on function private.replace_booking_subscription(uuid, uuid, jsonb)
     provena_release_operator, provena_backup;
 grant execute on function private.replace_booking_subscription(uuid, uuid, jsonb) to provena_worker;
 
+-- The worker asks this right before it creates a subscription at the
+-- provider, so a hiring manager who disconnected mid-run, or a reconnect that
+-- took over, is never handed a subscription the run could neither store nor,
+-- once teardown revoked the tokens, delete. Same predicates as
+-- private.replace_booking_subscription, without its row locks: the door still
+-- decides when the result is stored.
+create function private.booking_sync_claim_is_live(p_connection_id uuid, p_claim_token uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select p_connection_id is not null and p_claim_token is not null and exists (
+    select 1 from app.booking_accounts a
+    join app.provider_connections c on c.id = a.provider_connection_id and c.provider = a.provider
+    where a.provider_connection_id = p_connection_id
+      and a.reconcile_claim_token = p_claim_token
+      and a.reconcile_claimed_at > pg_catalog.transaction_timestamp() - interval '10 minutes'
+      and a.retired_at is null and a.work_operation is null
+      and c.status in ('connected', 'degraded') and c.revoked_at is null)
+$function$;
+
+comment on function private.booking_sync_claim_is_live(uuid, uuid) is
+  'Worker door. True while a catch-up claim no older than ten minutes is held on a connected or degraded, unrevoked, unretired connection with no setup or teardown pending: the test private.replace_booking_subscription applies, asked before a subscription is created at the provider. Worker only.';
+
+revoke all on function private.booking_sync_claim_is_live(uuid, uuid)
+  from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker,
+    provena_release_operator, provena_backup;
+grant execute on function private.booking_sync_claim_is_live(uuid, uuid) to provena_worker;
+
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
 values ('20261211021505', '20261130133859', null);
 

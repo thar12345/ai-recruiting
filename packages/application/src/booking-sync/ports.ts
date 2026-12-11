@@ -359,6 +359,12 @@ export type BookingChangePage = Readonly<{
   nextCursor: string | null;
   /** The allowance after this page, for a provider that paces on one. */
   rateLimit?: BookingRateLimit | null;
+  /** Candidates the catch-up skipped for a fault in their own data. */
+  skippedCandidates?: number;
+  /** The catch-up stopped on this failure after keeping what it read: the run
+   * replays `changes`, then settles degraded with this code, storing
+   * `nextCursor` so the next run resumes there. */
+  failure?: Readonly<{ errorCode: string }> | null;
 }>;
 
 /** The provider no longer accepts the stored cursor (Google's 410): the
@@ -510,6 +516,13 @@ export interface BookingSyncStore {
     claimToken: string,
     replacement: BookingSubscriptionReplacement,
   ): Promise<"replaced" | "claim_lost">;
+  /** Whether the catch-up claim is still held and fresh on a live connection
+   * with no setup or teardown pending: the test the replacement door applies,
+   * asked before a subscription is created at the provider. */
+  bookingSyncClaimIsLive(
+    connectionId: string,
+    claimToken: string,
+  ): Promise<boolean>;
 }
 
 export type BookingSubscriptionReplacement = Readonly<{

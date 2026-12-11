@@ -165,6 +165,10 @@ function secondsUntilReset(
 
 type CalendlyStep = "list_scheduled_events" | "list_event_invitees";
 
+/** Consecutive candidates failing with one code that make it a fault of the
+ * whole connection rather than of their data. */
+export const runWideFaultCandidates = 3;
+
 /**
  * One hourly run of the Calendly catch-up, inside the adapter's
  * `listChanges`. It starts where the stored position (`query.cursor`) left
@@ -207,6 +211,12 @@ export async function listCalendlyChanges<
   let requests = 0;
   let waited = false;
   let rateLimit: BookingRateLimit | null = null;
+  let skippedCandidates = 0;
+  let faultStreak: Readonly<{
+    errorCode: string;
+    candidates: number;
+    from: CalendlyCatchUpPosition;
+  }> | null = null;
 
   const progressed = () =>
     emailIndex !== from.emailIndex || eventOffset !== from.eventOffset;
@@ -233,15 +243,22 @@ export async function listCalendlyChanges<
     return request();
   };
 
-  const page = (): BookingProviderResult<BookingChangePage> => ({
+  /** What was read, the position to resume from and, when the run stopped
+   * on a failure that should mark the connection unhealthy, that failure. */
+  const page = (
+    failure: Readonly<{ errorCode: string }> | null = null,
+    at: CalendlyCatchUpPosition = { emailIndex, eventOffset },
+  ): BookingProviderResult<BookingChangePage> => ({
     outcome: "ok",
     value: {
       changes,
       nextPageToken: null,
       nextCursor: encodeCalendlyCatchUpToken(
-        emailIndex < emails.length ? { emailIndex, eventOffset } : start,
+        at.emailIndex < emails.length ? at : start,
       ),
       rateLimit,
+      skippedCandidates,
+      failure,
     },
   });
 
@@ -253,9 +270,11 @@ export async function listCalendlyChanges<
       return { outcome: "unauthorized", status: result.status, step };
     }
     if (result.outcome === "refused") return failed(result.errorCode, false);
-    if (result.outcome === "failed") {
-      return failed(result.errorCode, result.retryable);
-    }
+    // A failure worth retrying (a 5xx, a timeout) ends the run unhealthy but
+    // keeps what was read and where it stopped, so one candidate whose
+    // requests keep failing cannot pin every later run to the first email.
+    if (result.outcome === "failed")
+      return page({ errorCode: result.errorCode });
     rateLimit = { remaining: 0, resetAt: result.rateLimit?.resetAt ?? null };
     return page();
   };
@@ -267,14 +286,42 @@ export async function listCalendlyChanges<
   // wrong action, and failing the run would resume at the same email every
   // hour and never reach the candidates after it. The email is skipped for this
   // cycle, the events read before it are kept, and the next cycle tries it
-  // again. Connection refusals, credential refusals and retryable failures
-  // still end the run.
+  // again. Connection refusals and credential refusals still end the run.
+  //
+  // A failure worth retrying (a 5xx, a timeout) after the run has moved ends
+  // the run at that candidate, keeping its position. The same failure before
+  // the run has moved is the candidate the last run stopped at failing again,
+  // so it is skipped like a fault in its data: one candidate whose requests
+  // keep timing out can then never pin the Company at that email.
+  //
+  // The same code on several candidates in a row is no longer about their
+  // data: a response Calendly changed shape for, or a refusal of the user, fails
+  // every candidate alike. Consecutive candidates rather than every candidate
+  // of the run decide it, so one bad address never marks a connection with few
+  // candidates unhealthy, while a fault for everyone stops at the third
+  // candidate it reaches, keeping the position where the streak began.
   const candidateFault = (
     result: Exclude<CalendlyCallResult<unknown>, { outcome: "ok" }>,
-  ): boolean => result.outcome === "failed" && !result.retryable;
+  ): result is Extract<CalendlyCallResult<unknown>, { outcome: "failed" }> =>
+    result.outcome === "failed" && (!result.retryable || !progressed());
   const skipEmail = () => {
     emailIndex += 1;
     eventOffset = 0;
+  };
+  /** Skips the candidate, or answers the page that stops the run when the
+   * same fault has now failed `runWideFaultCandidates` candidates in a row. */
+  const skipForFault = (
+    errorCode: string,
+  ): BookingProviderResult<BookingChangePage> | null => {
+    skippedCandidates += 1;
+    faultStreak =
+      faultStreak?.errorCode === errorCode
+        ? { ...faultStreak, candidates: faultStreak.candidates + 1 }
+        : { errorCode, candidates: 1, from: { emailIndex, eventOffset } };
+    if (faultStreak.candidates >= runWideFaultCandidates)
+      return page({ errorCode }, faultStreak.from);
+    skipEmail();
+    return null;
   };
 
   emails: while (emailIndex < emails.length) {
@@ -295,7 +342,8 @@ export async function listCalendlyChanges<
       if (events.outcome !== "ok") {
         if (!candidateFault(events))
           return refused(events, "list_scheduled_events");
-        skipEmail();
+        const stopped = skipForFault(events.errorCode);
+        if (stopped !== null) return stopped;
         continue emails;
       }
       rateLimit = events.rateLimit ?? rateLimit;
@@ -323,7 +371,8 @@ export async function listCalendlyChanges<
           if (invitees.outcome !== "ok") {
             if (!candidateFault(invitees))
               return refused(invitees, "list_event_invitees");
-            skipEmail();
+            const stopped = skipForFault(invitees.errorCode);
+            if (stopped !== null) return stopped;
             continue emails;
           }
           rateLimit = invitees.rateLimit ?? rateLimit;
@@ -341,6 +390,8 @@ export async function listCalendlyChanges<
       pageStartOffset += items.length;
       eventsPageToken = events.value.nextPageToken;
     }
+    // A candidate read to the end breaks any streak of faults.
+    faultStreak = null;
     skipEmail();
   }
 

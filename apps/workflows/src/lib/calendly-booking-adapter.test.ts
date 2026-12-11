@@ -702,6 +702,8 @@ describe("Calendly booking adapter", () => {
           nextPageToken: null,
           nextCursor: "calendly.v1.0.0",
           rateLimit: { remaining: 0, resetAt: "2026-12-10T12:00:30.000Z" },
+          skippedCandidates: 0,
+          failure: null,
         },
       });
       expect(
@@ -857,6 +859,8 @@ describe("Calendly booking adapter", () => {
           nextPageToken: null,
           nextCursor: "calendly.v1.0.0",
           rateLimit: null,
+          skippedCandidates: 0,
+          failure: null,
         },
       });
       expect(fake.requests).toHaveLength(0);

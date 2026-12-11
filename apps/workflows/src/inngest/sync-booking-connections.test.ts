@@ -62,6 +62,7 @@ function rig(claimOverrides: Partial<BookingSyncClaim> = {}) {
       }),
     finishBookingSync: vi.fn().mockResolvedValue("settled"),
     replaceBookingSubscription: vi.fn(),
+    bookingSyncClaimIsLive: vi.fn(),
     takeBookingTokenLease: vi.fn().mockResolvedValue({ outcome: "busy" }),
     storeBookingTokens: vi.fn(),
     releaseBookingTokenLease: vi.fn(),
@@ -145,6 +146,7 @@ describe("reconcile-calcom-bookings-v1", () => {
       outcomes: { reconciled: 1 },
       subscriptionsRepaired: 0,
       subscriptionCleanupsFailed: 0,
+      skippedCandidates: 0,
       redacted: 0,
     });
     expect(r.store.claimBookingSync).toHaveBeenCalledWith(
@@ -273,7 +275,10 @@ const calendlyCipher = createFakeBookingSecretCipher("calendly");
  */
 async function calendlyRig(
   candidates: number,
-  options: Readonly<{ unlistableEmail?: string }> = {},
+  options: Readonly<{
+    /** Calendly answers every events query for this address with `status`. */
+    failing?: Readonly<{ email: string; status: number }>;
+  }> = {},
 ) {
   let now = new Date("2026-12-10T12:00:00.000Z");
   const fake = new FakeCalendlyApi({
@@ -282,17 +287,24 @@ async function calendlyRig(
     now: () => now,
   });
   const sleeps: number[] = [];
-  // Calendly answering 400 to every events query for one address, as it does
-  // for an address it will not filter on.
+  // Calendly failing every events query for one address: a 400 as for an
+  // address it will not filter on, or a 5xx as for one that keeps timing out.
+  let catchUpEvents: typeof fetch | null = null;
   const fetchApi: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (
       url.pathname === "/scheduled_events" &&
-      options.unlistableEmail !== undefined &&
-      url.searchParams.get("invitee_email") === options.unlistableEmail
+      url.searchParams.has("invitee_email") &&
+      catchUpEvents !== null
     )
-      return new Response(JSON.stringify({ title: "Invalid Argument" }), {
-        status: 400,
+      return catchUpEvents(input, init);
+    if (
+      url.pathname === "/scheduled_events" &&
+      options.failing !== undefined &&
+      url.searchParams.get("invitee_email") === options.failing.email
+    )
+      return new Response(JSON.stringify({ title: "Failed" }), {
+        status: options.failing.status,
         headers: { "content-type": "application/json" },
       });
     return fake.fetch(input, init);
@@ -394,6 +406,7 @@ async function calendlyRig(
         return "replaced" as const;
       },
     ),
+    bookingSyncClaimIsLive: vi.fn(async () => state.status !== "revoked"),
     loadBookingSyncContext: vi.fn(async () => ({
       providerUserId: user,
       connectionPublicId: calendlyPublicId,
@@ -445,6 +458,10 @@ async function calendlyRig(
   const requests = (endpoint: string) =>
     fake.requests.filter((request) => request.endpoint === endpoint);
   return {
+    /** Answers every catch-up events query with `broken` from now on. */
+    breakEventsWith: (broken: typeof fetch) => {
+      catchUpEvents = broken;
+    },
     fake,
     user,
     state,
@@ -460,7 +477,9 @@ async function calendlyRig(
 describe("reconcile-calcom-bookings-v1 with Calendly", () => {
   it("never stalls a cycle on a candidate Calendly will not list, and keeps the connection healthy", async () => {
     const unlistable = "candidate-03@example.test";
-    const r = await calendlyRig(30, { unlistableEmail: unlistable });
+    const r = await calendlyRig(30, {
+      failing: { email: unlistable, status: 400 },
+    });
     const resumeAt = "calendly.v1.20.0";
     const cycleStart = "calendly.v1.0.0";
 
@@ -485,6 +504,57 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     expect(r.state.syncToken).toBe(resumeAt);
   });
 
+  it("keeps the progress of a run a 5xx ends, and gets past a candidate that keeps failing", async () => {
+    const r = await calendlyRig(30, {
+      failing: { email: "candidate-05@example.test", status: 503 },
+    });
+
+    const first = await r.hour();
+    expect(first).toMatchObject({ outcomes: { failed: 1 } });
+    expect(r.state.status).toBe("degraded");
+    expect(r.applied).toEqual(r.invitees.slice(0, 5));
+    const stoppedAt = "calendly.v1.5.0";
+    expect(r.state.syncToken).toBe(stoppedAt);
+
+    const second = await r.hour();
+    expect(second).toMatchObject({
+      outcomes: { reconciled: 1 },
+      skippedCandidates: 1,
+    });
+    expect(r.state.status).toBe("connected");
+    expect(r.applied).toEqual([
+      ...r.invitees.slice(0, 5),
+      ...r.invitees.slice(6, 25),
+    ]);
+
+    await r.hour();
+    expect(r.applied).toEqual([
+      ...r.invitees.slice(0, 5),
+      ...r.invitees.slice(6),
+    ]);
+    expect(r.state.syncToken).toBe("calendly.v1.0.0");
+  });
+
+  it("marks the connection degraded, not healthy, when every candidate fails alike", async () => {
+    const r = await calendlyRig(5);
+    const broken: typeof r.fake.fetch = async () =>
+      new Response("not json", { status: 200 });
+    r.breakEventsWith(broken);
+
+    const result = await r.hour();
+    expect(result).toMatchObject({
+      outcomes: { failed: 1 },
+      skippedCandidates: 3,
+    });
+    const streakStart = "calendly.v1.0.0";
+    expect(r.state).toMatchObject({
+      status: "degraded",
+      errorCode: "calendly_response_invalid",
+    });
+    expect(r.state.syncToken).toBe(streakStart);
+    expect(r.applied).toEqual([]);
+  });
+
   it("completes a Company with many candidates over several runs, resuming from the stored position", async () => {
     const r = await calendlyRig(30);
 
@@ -495,6 +565,7 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
       outcomes: { reconciled: 1 },
       subscriptionsRepaired: 0,
       subscriptionCleanupsFailed: 0,
+      skippedCandidates: 0,
       redacted: 0,
     });
     expect(r.state.syncToken).toBe("calendly.v1.20.0");
