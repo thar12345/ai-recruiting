@@ -883,7 +883,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 131,
+      function_count: 132,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -2634,6 +2634,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-refresh-person-profile-v1", 2],
         ["provena-workflows-refresh-talent-pool-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
+        ["provena-workflows-renew-google-calendar-channels-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
         ["provena-workflows-replay-autonomous-sourcing-fit-judgement-v1", 1],
         [

@@ -4531,3 +4531,12 @@ export {
   type GoogleCalendarSyncStore,
   type GoogleCalendarTokenDependencies,
 } from "./booking-sync/google-calendar-sync.ts";
+export {
+  renewGoogleCalendarChannel,
+  type GoogleCalendarChannelProvider,
+  type GoogleCalendarChannelSettled,
+  type GoogleCalendarRenewalClaim,
+  type GoogleCalendarRenewalDependencies,
+  type GoogleCalendarRenewalResult,
+  type GoogleCalendarRenewalStore,
+} from "./booking-sync/google-calendar-renewal.ts";

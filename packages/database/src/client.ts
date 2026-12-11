@@ -4043,6 +4043,60 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return googleCalendar.requestBookingSync(...args);
     },
+    loadGoogleCalendarChannelToken: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["loadGoogleCalendarChannelToken"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.loadGoogleCalendarChannelToken(...args);
+    },
+    claimGoogleCalendarRenewals: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["claimGoogleCalendarRenewals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.claimGoogleCalendarRenewals(...args);
+    },
+    storeGoogleCalendarChannel: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["storeGoogleCalendarChannel"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.storeGoogleCalendarChannel(...args);
+    },
+    settleGoogleCalendarChannel: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["settleGoogleCalendarChannel"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.settleGoogleCalendarChannel(...args);
+    },
+    discardGoogleCalendarChannel: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["discardGoogleCalendarChannel"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.discardGoogleCalendarChannel(...args);
+    },
+    flagGoogleCalendarChannelAtRisk: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["flagGoogleCalendarChannelAtRisk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.flagGoogleCalendarChannelAtRisk(...args);
+    },
     loadRoleMeetingBookings: async (
       ...args: Parameters<BookingReviewPort["loadRoleMeetingBookings"]>
     ) => {

@@ -26,8 +26,8 @@ function openGoogleCalendarPingDependencies(): GoogleCalendarPingDependencies {
     runtime: "worker",
   });
   return {
-    loadChannelToken: (publicId) =>
-      database.loadBookingWebhookSecret("google_calendar", publicId),
+    loadChannelToken: (publicId, channelId) =>
+      database.loadGoogleCalendarChannelToken(publicId, channelId),
     decryptToken: (envelope) => cipher.decrypt("webhook_secret", envelope),
     requestBookingSync: (publicId, channelId) =>
       database.requestBookingSync(publicId, channelId),

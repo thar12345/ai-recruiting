@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import type {
   BookingProviderRuntime,
   BookingTokenLeaseStore,
+  GoogleCalendarRenewalDependencies,
+  GoogleCalendarRenewalStore,
   GoogleCalendarSyncDependencies,
   GoogleCalendarSyncStore,
 } from "@provena/application";
@@ -16,6 +18,7 @@ import {
 export type GoogleCalendarRuntime = Readonly<{
   available: boolean;
   sync: GoogleCalendarSyncDependencies | null;
+  renewal: GoogleCalendarRenewalDependencies | null;
 }>;
 
 type GoogleCalendarConfig = Pick<
@@ -30,6 +33,7 @@ type GoogleCalendarConfig = Pick<
 const unavailable: GoogleCalendarRuntime = Object.freeze({
   available: false,
   sync: null,
+  renewal: null,
 });
 
 type GoogleCalendarParts = Readonly<{
@@ -91,7 +95,9 @@ export function googleCalendarProviderRuntime(
 
 export function createGoogleCalendarRuntime(
   config: GoogleCalendarConfig,
-  store: GoogleCalendarSyncStore & BookingTokenLeaseStore,
+  store: GoogleCalendarSyncStore &
+    GoogleCalendarRenewalStore &
+    BookingTokenLeaseStore,
   fetchApi: typeof fetch = fetch,
 ): GoogleCalendarRuntime {
   const parts = googleCalendarParts(config, fetchApi);
@@ -105,6 +111,16 @@ export function createGoogleCalendarRuntime(
       cipher: provider.cipher,
       newLeaseToken: randomUUID,
       newCorrelationId: randomUUID,
+      now: () => new Date(),
+    }),
+    renewal: Object.freeze({
+      store,
+      provider: adapter,
+      cipher: provider.cipher,
+      webhookUrl: provider.webhookUrl,
+      newChannelId: randomUUID,
+      newChannelToken: () => randomBytes(32).toString("base64url"),
+      newLeaseToken: randomUUID,
       now: () => new Date(),
     }),
   });

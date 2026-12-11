@@ -50,6 +50,7 @@ function rig(
       newCorrelationId: () => "00000000-0000-4000-8000-000000000f02",
       now: () => new Date("2026-12-10T12:00:00.000Z"),
     },
+    renewal: null,
   };
   const fn = createSweepGoogleCalendarSyncs(
     new Inngest({ id: "t", isDev: true }),
@@ -112,7 +113,7 @@ describe("sweep-google-calendar-syncs-v1", () => {
   it("requests nothing where Google Calendar is unavailable", async () => {
     const fn = createSweepGoogleCalendarSyncs(
       new Inngest({ id: "t", isDev: true }),
-      { available: false, sync: null },
+      { available: false, sync: null, renewal: null },
     );
     const run = await new InngestTestEngine({ function: fn }).execute({
       events: [tick as never],

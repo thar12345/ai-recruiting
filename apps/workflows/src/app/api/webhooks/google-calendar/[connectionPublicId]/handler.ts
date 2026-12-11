@@ -14,11 +14,15 @@ export type GoogleCalendarSyncRequestOutcome =
 
 /**
  * One request's worth of database and cipher access. `loadChannelToken`
- * returns the channel token's envelope for a connected or degraded Google
- * Calendar connection (`private.load_booking_webhook_secret`), or null.
+ * returns the token envelope of the ping's channel when it is the live or the
+ * staged channel of a live, connected or degraded Google Calendar connection
+ * (`private.load_google_calendar_channel_token`), or null.
  */
 export type GoogleCalendarPingDependencies = Readonly<{
-  loadChannelToken: (connectionPublicId: string) => Promise<string | null>;
+  loadChannelToken: (
+    connectionPublicId: string,
+    channelId: string,
+  ) => Promise<string | null>;
   decryptToken: (envelope: string) => string | null;
   requestBookingSync: (
     connectionPublicId: string,
@@ -41,8 +45,7 @@ export type GoogleCalendarPingOutcome =
   | "requested"
   | "token_mismatch"
   | "unavailable"
-  | "unknown_channel"
-  | "unknown_connection";
+  | "unknown_channel";
 
 export type LogGoogleCalendarPing = (
   outcome: GoogleCalendarPingOutcome,
@@ -80,6 +83,9 @@ export function googleCalendarChannelTokenMatches(
  * that the calendar changed, so the route authenticates the channel token and
  * asks the database for one sync; the worker reads the events itself.
  *
+ * The token is the one of the ping's own channel, so while a renewal is
+ * pending a ping on the live or the staged channel authenticates.
+ *
  * Google retries only a 5xx and keeps a channel alive whatever a 4xx says, so
  * every ping that cannot be acted on, including an unknown connection, a stale
  * channel or a wrong token, is answered 200 with no body. Only a failure that
@@ -106,8 +112,11 @@ export function createGoogleCalendarPingHandler(
       return respond(log, "unavailable");
     }
     try {
-      const envelope = await dependencies.loadChannelToken(publicId);
-      if (envelope === null) return respond(log, "unknown_connection");
+      const envelope = await dependencies.loadChannelToken(
+        publicId,
+        ping.channelId,
+      );
+      if (envelope === null) return respond(log, "unknown_channel");
       const token = dependencies.decryptToken(envelope);
       if (
         token === null ||

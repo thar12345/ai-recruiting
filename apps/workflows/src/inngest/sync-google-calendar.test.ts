@@ -8,7 +8,7 @@ vi.mock("server-only", () => ({}));
 import type {
   BookingSecretCipher,
   BookingSyncResult,
-  BookingTokenLeaseStore,
+  GoogleCalendarRenewalStore,
   GoogleCalendarSyncProvider,
   GoogleCalendarSyncStore,
 } from "@provena/application";
@@ -72,7 +72,7 @@ function rig(
   };
   const pages = [...(options.pages ?? [])];
   const finished: Record<string, BookingSyncResult[]> = {};
-  const store: GoogleCalendarSyncStore & BookingTokenLeaseStore = {
+  const store: GoogleCalendarSyncStore & GoogleCalendarRenewalStore = {
     claimGoogleCalendarSync: vi.fn(async () =>
       claimed.map((connectionId) => ({ connectionId })),
     ),
@@ -108,6 +108,11 @@ function rig(
     takeBookingTokenLease: vi.fn(async () => ({ outcome: "busy" as const })),
     storeBookingTokens: vi.fn(),
     releaseBookingTokenLease: vi.fn(),
+    claimGoogleCalendarRenewals: vi.fn(),
+    storeGoogleCalendarChannel: vi.fn(),
+    settleGoogleCalendarChannel: vi.fn(),
+    discardGoogleCalendarChannel: vi.fn(),
+    flagGoogleCalendarChannelAtRisk: vi.fn(),
   };
   const provider: GoogleCalendarSyncProvider = {
     refreshTokens: vi.fn(),
@@ -127,6 +132,7 @@ function rig(
       newCorrelationId: () => "00000000-0000-4000-8000-000000000e05",
       now: () => new Date("2026-12-10T12:00:00.000Z"),
     },
+    renewal: null,
   };
   const fn = createSyncGoogleCalendar(
     new Inngest({ id: "t", isDev: true }),
@@ -337,6 +343,7 @@ describe("sync-google-calendar-v1", () => {
     const fn = createSyncGoogleCalendar(new Inngest({ id: "t", isDev: true }), {
       available: false,
       sync: null,
+      renewal: null,
     });
     const run = await execute(fn, requested);
     expect(run.result).toEqual({ available: false });

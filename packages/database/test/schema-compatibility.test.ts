@@ -1427,7 +1427,12 @@ describe("schema compatibility", () => {
     // its new rule. Nothing an older web or worker calls changes, so the ledger floor stays. Both
     // runtime minimums move to the sync revision: this web reads an abandoned sign-in and closes a
     // refused one, and this worker runs the Google sync, through doors no older head has.
-    expect(MAX_SCHEMA_REVISION).toBe("20261211022300");
+    // Channel renewal adds four nullable columns (the renewal claim and a staged channel id and token
+    // envelope beside the live ones) and five worker doors, and replaces the ping door with the same
+    // signature and outcomes so a ping on the staged channel counts too. Nothing an older web or
+    // worker calls changes, so the ledger floor stays. This worker calls the renewal doors and loads a
+    // ping's channel token through the new token door, so the worker minimum moves to that revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261211022400");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1648,6 +1653,21 @@ describe("schema compatibility", () => {
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
   });
+  it("refuses a worker build against a database without the channel renewal doors", () => {
+    // The renewal function calls claim_google_calendar_renewals and the store, settle and discard
+    // channel doors, and the ping route loads its token through load_google_calendar_channel_token;
+    // only the channel renewal revision adds them. The web calls none of them.
+    const before = {
+      currentRevision: "20261211022300",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("compatible");
+  });
   it("refuses a web build against a database that lacks the v3 sending-state read", () => {
     // The web reads Sending progress only through load_campaign_sending_state_v3, which the
     // provider status readback revision adds.
@@ -1697,7 +1717,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261211022300");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211022300");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211022400");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

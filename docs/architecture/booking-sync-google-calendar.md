@@ -78,7 +78,7 @@ workflows origin. Its `catchUp` flag is false, so the shared hourly
   expiry is refreshed under the lease. Google usually returns no new refresh
   token, and the stored one is kept. `googleCalendarUsableAccessToken` in
   `packages/application/src/booking-sync/google-calendar-sync.ts` holds this
-  logic for sync.
+  logic for sync and renewal.
 
 ## Pings
 
@@ -88,19 +88,23 @@ handles Google's POST. A ping has no body. `readGoogleCalendarPingHeaders` in
 `x-goog-channel-token` and `x-goog-resource-state` headers.
 
 1. A malformed public id or header set answers 200.
-2. `private.load_booking_webhook_secret` returns the channel token envelope of a
+2. `private.load_google_calendar_channel_token` returns the token envelope of
+   the ping's channel when it is the live or the staged channel of a live,
    connected or degraded Google connection. The route decrypts it and compares
    SHA-256 digests of both tokens in constant time.
-3. An unknown connection or a wrong token answers 200. Google retries only a
-   5xx, so no 4xx is ever sent.
+3. An unknown connection or channel, or a wrong token, answers 200. Google
+   retries only a 5xx, so no 4xx is ever sent.
 4. A `sync` resource state, which opens a channel, is acknowledged and
    requests nothing.
 5. Any other ping calls `private.request_booking_sync`. It answers `unknown`
-   unless the channel id is the connection's stored channel and the connection
-   is live. Otherwise it sets `sync_requested_at` and writes
+   unless the channel id is the connection's live or staged channel and the
+   connection is live. Otherwise it sets `sync_requested_at` and writes
    `provena/booking.sync.requested.v1` only when no request is already pending.
    The sweep below writes the same row for a connection that is due.
 6. A missing key or a database failure answers 503, so Google retries.
+
+While a renewal is pending, pings on both the live channel and the staged one
+are accepted, each against its own token, so push never stops for a renewal.
 
 The route logs only the outcome and the status.
 
@@ -192,19 +196,76 @@ entered `introduced` before the event starts
 (`private.booking_match_respects_introduction`). A Google event carries no
 booking reference.
 
+## Channel renewal
+
+`renew-google-calendar-channels-v1`
+(`apps/workflows/src/inngest/renew-google-calendar-channels.ts`) runs daily, one
+run at a time, with one step per connection.
+
+1. `private.claim_google_calendar_renewals` claims batches of up to 25 live
+   connections, again while a batch comes back full and at most eight times,
+   whose channel expires within 72 hours, or that hold no channel or no known
+   expiry. A seven-day channel is first claimed about day 4, which leaves two
+   more daily runs before it expires. The renewal claim uses
+   `renewal_claim_token` and `renewal_claimed_at`, separate from the sync
+   claim, for ten minutes.
+2. `private.store_google_calendar_channel` stages the new channel id and token
+   envelope in `pending_subscription_id` and `pending_webhook_secret_envelope`
+   before the watch call, because Google's first message can arrive before the
+   call returns. The live channel keeps its id, token, resource id and expiry.
+3. The worker opens the watch. If the watch fails,
+   `private.discard_google_calendar_channel` clears the staged channel while it
+   is still this run's and keeps the claim, best effort, so a retry stages a
+   new one; the live channel keeps its pings, and once retries run out the
+   claim lapses and the next daily run tries again. A refusal that will not
+   pass on a retry, or any failure with a day or less of the live channel
+   left, also goes through `private.flag_google_calendar_channel_at_risk`,
+   which sets `subscription_lost_at` and degrades the connection, so the
+   unhealthy-connection task opens. `private.finish_booking_sync` keeps a
+   connection with that mark degraded, so a successful sync does not hide
+   it; a successful renewal settle clears the mark and the next sync marks
+   the connection connected again. A refused credential is left to the sync,
+   which revokes the connection.
+4. `private.settle_google_calendar_channel` checks the claim token, even past
+   the claim's ten minutes. With the claim and the staged channel still its own
+   and no setup or teardown holding a live connection, it swaps the staged
+   channel in as the live one with the watched resource id and expiry, and
+   returns the channel it replaced. It answers `superseded`, clearing the staged
+   channel and releasing the claim, when a setup or teardown holds the
+   connection, the connection is no longer live, or the staged channel is no
+   longer this one; and `claim_lost` when another renewal holds the claim.
+5. After a settle the worker stops the replaced channel. After `superseded` or
+   `claim_lost` it stops only the channel it opened, never the live one. A
+   failed stop is logged and the channel lapses on its own; its pings request
+   nothing.
+6. A connection whose renewal keeps failing settles `failed` on the last
+   attempt, and the run goes on to the rest of the batch.
+
+A setup or teardown that holds the connection wins: the store door answers
+`unavailable` and releases the claim, and a settle after one started answers
+`superseded`, so the worker stops the channel it opened while its token still
+works. `renewGoogleCalendarChannel` is in
+`packages/application/src/booking-sync/google-calendar-renewal.ts`.
+
 ## Doors
 
 Web executes the two OAuth doors; the worker executes the rest.
 
-| Door                                        | Purpose                                                                                 |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `private.close_booking_oauth`               | Closes a refused or late sign-in state so it neither completes nor reads as abandoned.  |
-| `private.load_abandoned_booking_oauth`      | The provider of a link's latest sign-in that expired without returning.                 |
-| `private.request_booking_sync`              | One pending sync request and outbox row per connection.                                 |
-| `private.request_due_google_calendar_syncs` | Requests a sync, one outbox row each, for up to 100 due connections; returns the count. |
-| `private.claim_google_calendar_sync`        | Claims one connection by id for a sync.                                                 |
-| `private.load_google_calendar_sync_filter`  | Candidate emails and stored event ids under the claim.                                  |
-| `private.reset_google_calendar_sync_token`  | Forgets a sync token Google refused.                                                    |
+| Door                                           | Purpose                                                                                              |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `private.close_booking_oauth`                  | Closes a refused or late sign-in state so it neither completes nor reads as abandoned.               |
+| `private.load_abandoned_booking_oauth`         | The provider of a link's latest sign-in that expired without returning.                              |
+| `private.load_google_calendar_channel_token`   | The token envelope of a ping's live or staged channel.                                               |
+| `private.request_booking_sync`                 | One pending sync request and outbox row per connection.                                              |
+| `private.request_due_google_calendar_syncs`    | Requests a sync, one outbox row each, for up to 100 due connections; returns the count.              |
+| `private.claim_google_calendar_sync`           | Claims one connection by id for a sync.                                                              |
+| `private.load_google_calendar_sync_filter`     | Candidate emails and stored event ids under the claim.                                               |
+| `private.reset_google_calendar_sync_token`     | Forgets a sync token Google refused.                                                                 |
+| `private.claim_google_calendar_renewals`       | Claims channels due for renewal.                                                                     |
+| `private.store_google_calendar_channel`        | Stages the new channel beside the live one before the watch call.                                    |
+| `private.settle_google_calendar_channel`       | Swaps the watched channel in as live and returns the channel it replaced.                            |
+| `private.discard_google_calendar_channel`      | Clears the staged channel after a failed watch and keeps the claim for a retry.                      |
+| `private.flag_google_calendar_channel_at_risk` | Marks the subscription lost and degrades the connection after a renewal that cannot recover in time. |
 
 `packages/database/src/google-calendar-repository.ts` calls the worker doors.
 `packages/database/src/booking-connection-repository.ts` calls the two web
@@ -212,8 +273,5 @@ doors.
 
 ## Known gaps
 
-- Nothing renews a watch channel yet. Pings stop when Google expires the
-  channel, and the sweep still requests each connection's sync on its own
-  interval.
 - A sweep requests up to 50 connections every five minutes, 600 an hour; beyond
   that many Google connections the hourly backstop falls behind.

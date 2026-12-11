@@ -13,7 +13,7 @@ cal.com as the worked provider. What is specific to Calendly is in
 [booking-sync-calendly.md](booking-sync-calendly.md). The generic outbox is in
 doors under [Doors](#doors). cal.com and Google Calendar have adapters, a
 webhook route and an OAuth callback; Calendly has none. Google Calendar's ping
-route, sync and keep rules are in
+route, sync, keep rules and channel renewal are in
 [booking-sync-google-calendar.md](booking-sync-google-calendar.md). This page
 covers how a hiring manager connects, how their
 secrets are kept, the worker that sets up and removes Provena's subscription,
@@ -32,9 +32,9 @@ and how bookings are received and kept. The generic outbox is in
   subscription Provena created (`subscription_id`: a cal.com webhook id, a
   Calendly subscription URI or a Google channel id; `subscription_creator` for
   Calendly; `subscription_resource_id`, `subscription_expires_at`,
-  `sync_token` and `sync_requested_at` for Google; `subscription_lost_at` while
-  a failed reconnect may have removed it), every secret as an encrypted
-  envelope, a token
+  `sync_token`, `sync_requested_at`, the renewal claim and the staged channel
+  `pending_subscription_id` for Google; `subscription_lost_at` while a failed
+  reconnect may have removed it), every secret as an encrypted envelope, a token
   refresh lease, and the durable setup or teardown intent (`work_operation`,
   `work_status`, a claim token and attempt count).
 - Composite foreign keys on `(provider_connection_id, provider)` hold the

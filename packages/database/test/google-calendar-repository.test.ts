@@ -7,6 +7,7 @@ const claimToken = "10000000-0000-4000-8000-000000000002";
 const publicId = "10000000-0000-4000-8000-000000000003";
 const otherId = "10000000-0000-4000-8000-000000000004";
 const channelId = "20000000-0000-4000-8000-0000000000c2";
+const envelope = `v1.1.${"A".repeat(16)}.${"B".repeat(22)}`;
 const error = () => new Error("database_unavailable");
 const value = (result: unknown) =>
   vi.fn().mockResolvedValue([{ value: result }]);
@@ -210,6 +211,341 @@ describe("Google Calendar sync database boundary", () => {
     const execute = vi.fn().mockRejectedValue(new Error("connection reset"));
     await expect(
       repo(execute).requestBookingSync(publicId, channelId),
+    ).rejects.toThrow("database_unavailable");
+  });
+});
+
+describe("Google Calendar channel renewal database boundary", () => {
+  it("claims due renewals with their public ids", async () => {
+    const claims = [
+      { connectionId, publicId },
+      { connectionId: otherId, publicId: claimToken },
+    ];
+    const execute = value(claims);
+    await expect(
+      repo(execute).claimGoogleCalendarRenewals(claimToken, 10),
+    ).resolves.toEqual(claims);
+    expect(call(execute)).toEqual({
+      text: "select private.claim_google_calendar_renewals($::uuid, $::integer) as value",
+      values: [claimToken, 10],
+    });
+    await expect(
+      repo(value([])).claimGoogleCalendarRenewals(claimToken, 10),
+    ).resolves.toEqual([]);
+  });
+
+  it("refuses a renewal claim the door could not have produced", async () => {
+    for (const result of [
+      [{ connectionId }],
+      [{ connectionId, publicId, subscriptionId: channelId }],
+      [{ connectionId, publicId: "nope" }],
+      [
+        { connectionId, publicId },
+        { connectionId: otherId, publicId },
+      ],
+    ]) {
+      await expect(
+        repo(value(result)).claimGoogleCalendarRenewals(claimToken, 1),
+      ).rejects.toThrow("database_unavailable");
+    }
+    const execute = vi.fn();
+    await expect(
+      repo(execute).claimGoogleCalendarRenewals(claimToken, 51),
+    ).rejects.toThrow("database_unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("stages a new channel and reads every door answer", async () => {
+    for (const outcome of [
+      "stored",
+      "unavailable",
+      "claim_lost",
+      "invalid_request",
+    ]) {
+      const execute = value({ outcome });
+      await expect(
+        repo(execute).storeGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          channelId,
+          envelope,
+        ),
+      ).resolves.toBe(outcome);
+      expect(call(execute)).toEqual({
+        text: "select private.store_google_calendar_channel($::uuid, $::uuid, $::text, $::text) as value",
+        values: [connectionId, claimToken, channelId, envelope],
+      });
+    }
+  });
+
+  it("refuses a store result the door could not have produced", async () => {
+    for (const result of [
+      {
+        outcome: "stored",
+        previousChannelId: "old-channel",
+        previousResourceId: "resource-old",
+      },
+      { outcome: "settled" },
+      { outcome: "discarded" },
+      { outcome: "claim_lost", previousChannelId: null },
+      "stored",
+      null,
+    ]) {
+      await expect(
+        repo(value(result)).storeGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          channelId,
+          envelope,
+        ),
+      ).rejects.toThrow("database_unavailable");
+    }
+  });
+
+  it("refuses a plaintext channel token or malformed channel id before the database", async () => {
+    for (const [channel, token] of [
+      [channelId, "plain-channel-token"],
+      ["has space", envelope],
+      ["c".repeat(65), envelope],
+    ] as const) {
+      const execute = vi.fn();
+      await expect(
+        repo(execute).storeGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          channel,
+          token,
+        ),
+      ).rejects.toThrow("database_unavailable");
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  it("settles the watched channel and reads the live channel it replaced", async () => {
+    const channel = {
+      channelId,
+      resourceId: "resource-new",
+      expiresAt: "2026-12-17T03:00:00.000Z",
+    };
+    for (const result of [
+      {
+        outcome: "settled",
+        previousChannelId: "old-channel",
+        previousResourceId: "resource-old",
+      },
+      {
+        outcome: "settled",
+        previousChannelId: "old-channel",
+        previousResourceId: null,
+      },
+      { outcome: "settled", previousChannelId: null, previousResourceId: null },
+      { outcome: "superseded" },
+      { outcome: "claim_lost" },
+      { outcome: "invalid_request" },
+    ]) {
+      const execute = value(result);
+      await expect(
+        repo(execute).settleGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          channel,
+        ),
+      ).resolves.toEqual(result);
+      expect(call(execute)).toEqual({
+        text: "select private.settle_google_calendar_channel($::uuid, $::uuid, $::text, $::text, $::timestamptz) as value",
+        values: [
+          connectionId,
+          claimToken,
+          channelId,
+          "resource-new",
+          "2026-12-17T03:00:00.000Z",
+        ],
+      });
+    }
+  });
+
+  it("refuses a settle result the door could not have produced", async () => {
+    const channel = {
+      channelId,
+      resourceId: "resource-new",
+      expiresAt: "2026-12-17T03:00:00.000Z",
+    };
+    for (const result of [
+      "settled",
+      { outcome: "settled" },
+      { outcome: "settled", previousChannelId: null },
+      {
+        outcome: "settled",
+        previousChannelId: "old channel",
+        previousResourceId: null,
+      },
+      {
+        outcome: "settled",
+        previousChannelId: null,
+        previousResourceId: "r".repeat(513),
+      },
+      { outcome: "superseded", previousChannelId: null },
+      { outcome: "stored" },
+    ]) {
+      await expect(
+        repo(value(result)).settleGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          channel,
+        ),
+      ).rejects.toThrow("database_unavailable");
+    }
+  });
+
+  it("refuses a malformed watched channel before the database", async () => {
+    const channel = {
+      channelId,
+      resourceId: "resource-new",
+      expiresAt: "2026-12-17T03:00:00.000Z",
+    };
+    for (const bad of [
+      { ...channel, channelId: "has space" },
+      { ...channel, resourceId: "" },
+      { ...channel, resourceId: "has space" },
+      { ...channel, expiresAt: "next week" },
+      { ...channel, expiresAt: "2026-13-40T00:00:00Z" },
+    ]) {
+      const execute = vi.fn();
+      await expect(
+        repo(execute).settleGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          bad,
+        ),
+      ).rejects.toThrow("database_unavailable");
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  it("discards a staged channel and reads every door answer", async () => {
+    for (const outcome of ["discarded", "claim_lost"]) {
+      const execute = value(outcome);
+      await expect(
+        repo(execute).discardGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          channelId,
+        ),
+      ).resolves.toBe(outcome);
+      expect(call(execute)).toEqual({
+        text: "select private.discard_google_calendar_channel($::uuid, $::uuid, $::text) as value",
+        values: [connectionId, claimToken, channelId],
+      });
+    }
+    for (const result of [{ outcome: "discarded" }, "superseded", null]) {
+      await expect(
+        repo(value(result)).discardGoogleCalendarChannel(
+          connectionId,
+          claimToken,
+          channelId,
+        ),
+      ).rejects.toThrow("database_unavailable");
+    }
+    const execute = vi.fn();
+    await expect(
+      repo(execute).discardGoogleCalendarChannel(
+        connectionId,
+        claimToken,
+        "has space",
+      ),
+    ).rejects.toThrow("database_unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("Google Calendar channel risk database boundary", () => {
+  it("flags a failed renewal by claim, permanence and code", async () => {
+    for (const outcome of [
+      "flagged",
+      "not_due",
+      "claim_lost",
+      "invalid_request",
+    ]) {
+      const execute = value(outcome);
+      await expect(
+        repo(execute).flagGoogleCalendarChannelAtRisk(
+          connectionId,
+          claimToken,
+          {
+            permanent: true,
+            errorCode: "google_calendar_forbidden",
+          },
+        ),
+      ).resolves.toBe(outcome);
+      expect(call(execute)).toEqual({
+        text: "select private.flag_google_calendar_channel_at_risk($::uuid, $::uuid, $::boolean, $::text) as value",
+        values: [connectionId, claimToken, true, "google_calendar_forbidden"],
+      });
+    }
+    await expect(
+      repo(value("lost")).flagGoogleCalendarChannelAtRisk(
+        connectionId,
+        claimToken,
+        {
+          permanent: false,
+          errorCode: "google_calendar_unavailable",
+        },
+      ),
+    ).rejects.toThrow("database_unavailable");
+    const execute = vi.fn();
+    await expect(
+      repo(execute).flagGoogleCalendarChannelAtRisk(connectionId, claimToken, {
+        permanent: true,
+        errorCode: "Not A Code",
+      }),
+    ).rejects.toThrow("database_unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("Google Calendar channel token database boundary", () => {
+  it("loads the token envelope of a live or staged channel, or null", async () => {
+    const lettered = "abcdef00-0000-4000-8000-000000000005";
+    const execute = value(envelope);
+    await expect(
+      repo(execute).loadGoogleCalendarChannelToken(
+        lettered.toUpperCase(),
+        channelId,
+      ),
+    ).resolves.toBe(envelope);
+    expect(call(execute)).toEqual({
+      text: "select private.load_google_calendar_channel_token($::uuid, $::text) as value",
+      values: [lettered, channelId],
+    });
+    await expect(
+      repo(value(null)).loadGoogleCalendarChannelToken(publicId, channelId),
+    ).resolves.toBeNull();
+  });
+
+  it("answers null for a malformed ping without a query", async () => {
+    for (const [id, channel] of [
+      ["not-a-uuid", channelId],
+      [publicId, "has space"],
+      [publicId, "c".repeat(65)],
+      [publicId, ""],
+    ] as const) {
+      const execute = vi.fn();
+      await expect(
+        repo(execute).loadGoogleCalendarChannelToken(id, channel),
+      ).resolves.toBeNull();
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses a token the door could not have produced", async () => {
+    for (const result of ["plain-channel-token", 42, { envelope }]) {
+      await expect(
+        repo(value(result)).loadGoogleCalendarChannelToken(publicId, channelId),
+      ).rejects.toThrow("database_unavailable");
+    }
+    const execute = vi.fn().mockRejectedValue(new Error("connection reset"));
+    await expect(
+      repo(execute).loadGoogleCalendarChannelToken(publicId, channelId),
     ).rejects.toThrow("database_unavailable");
   });
 });

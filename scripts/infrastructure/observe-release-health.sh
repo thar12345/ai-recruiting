@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 131 and
+      .data.functionCount == 132 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -72,7 +72,7 @@ functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 131 and
+      (.data | length) == 132 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -172,6 +172,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "refresh-person-profile-v1",
     "refresh-talent-pool-v1",
     "release-sends-v1",
+    "renew-google-calendar-channels-v1",
     "renew-sending-days-v1",
     "replay-autonomous-sourcing-fit-judgement-v1",
     "replay-autonomous-sourcing-fit-judgement-v1-failure",
@@ -305,6 +306,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["refresh-person-profile-v1", 2],
     ["refresh-talent-pool-v1", 1],
     ["release-sends-v1", 1],
+    ["renew-google-calendar-channels-v1", 1],
     ["renew-sending-days-v1", 1],
     ["replay-autonomous-sourcing-fit-judgement-v1", 1],
     ["replay-autonomous-sourcing-fit-judgement-v1-failure", 1],
