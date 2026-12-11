@@ -12,7 +12,10 @@ import type {
   BookingSyncClaim,
   BookingSyncContextStore,
 } from "../src/booking-sync/ports.ts";
-import { syncBookingConnection } from "../src/booking-sync/sync.ts";
+import {
+  bookingSubscriptionRepairRequests,
+  syncBookingConnection,
+} from "../src/booking-sync/sync.ts";
 import {
   adapter,
   claimToken,
@@ -96,7 +99,12 @@ function calendlyAdapter(remaining: number, reportsAllowance: boolean) {
   };
   const port = adapter({
     provider: "calendly",
-    listChanges: vi.fn((_token, query) => listCalendlyChanges(client, query)),
+    listChanges: vi.fn((_token, query) =>
+      listCalendlyChanges(client, query, {
+        now: () => now,
+        sleep: async () => undefined,
+      }),
+    ),
   });
   const context = {
     loadBookingSyncContext: vi.fn().mockResolvedValue({
@@ -122,7 +130,7 @@ function run(
   const store = {
     ...lease,
     claimBookingSync: vi.fn(),
-    loadBookingSyncClaim: vi.fn(),
+    loadBookingSyncClaim: vi.fn().mockResolvedValue(work),
     applyMeetingBooking: vi
       .fn()
       .mockImplementation((_id: string, change: { uid: string }) =>
@@ -228,11 +236,19 @@ describe("booking sync", () => {
   });
 
   it.each([
-    ["reaches the reserve", 11, true, 3, 6, 5],
-    ["runs out with a 429", 4, false, 2, 5, 0],
+    ["reaches the reserve", 11, true, 3, 6, 5, "calendly.v1.3.0"],
+    ["runs out with a 429", 4, false, 2, 5, 0, "calendly.v1.2.0"],
   ] as const)(
-    "stops paging and reconciles what it read when Calendly's allowance %s",
-    async (_case, allowance, reportsAllowance, kept, requests, left) => {
+    "stops and reconciles what it read, keeping its position, when Calendly's allowance %s",
+    async (
+      _case,
+      allowance,
+      reportsAllowance,
+      kept,
+      requests,
+      left,
+      position,
+    ) => {
       const calendly = calendlyAdapter(allowance, reportsAllowance);
       const { result, store } = run(
         claim({ provider: "calendly" }),
@@ -250,6 +266,7 @@ describe("booking sync", () => {
         kept,
         dropped: 0,
         errorCode: null,
+        subscriptionRepaired: false,
       });
       expect(calendly.port.listChanges).toHaveBeenCalledTimes(1);
       expect(calendly.allowance).toEqual({ remaining: left, requests });
@@ -259,7 +276,7 @@ describe("booking sync", () => {
         {
           outcome: "reconciled",
           cursor: "2026-11-22T00:00:00Z",
-          syncToken: null,
+          syncToken: position,
         },
       );
     },
@@ -617,13 +634,14 @@ describe("booking sync subscription repair", () => {
           outcome: "failed",
           errorCode: "calendly_credential_rejected",
           revoked: true,
+          syncToken: "calendly.v1.2.0",
         },
       );
       expect(store.replaceBookingSubscription).not.toHaveBeenCalled();
     },
   );
 
-  it("degrades the connection when the re-create fails", async () => {
+  it("degrades the connection when the re-create fails but keeps the catch-up's position", async () => {
     const port = missing({
       createSubscription: vi.fn().mockResolvedValue({
         outcome: "failed",
@@ -643,27 +661,78 @@ describe("booking sync subscription repair", () => {
         outcome: "failed",
         errorCode: "calendly_subscription_conflict",
         revoked: false,
+        syncToken: "calendly.v1.2.0",
       },
     );
   });
 
-  it("skips the repair until next hour when Calendly refuses it for rate", async () => {
-    const port = missing({
-      checkSubscription: vi.fn().mockResolvedValue({
-        outcome: "failed",
-        errorCode: "calendly_rate_limited",
-        retryable: true,
-        rateLimit: { remaining: 0, resetAt: null },
-      }),
-    });
+  it.each([
+    ["with", { rateLimit: { remaining: 0, resetAt: null } }],
+    ["without", {}],
+  ] as const)(
+    "skips the repair until next hour when Calendly refuses it for rate %s an allowance",
+    async (_case, extra) => {
+      const port = missing({
+        readProfile: vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_rate_limited",
+          retryable: true,
+          ...extra,
+        }),
+      });
+      const { result, store } = calendlyRun(port);
+      await expect(result).resolves.toMatchObject({
+        outcome: "reconciled",
+        subscriptionRepaired: false,
+      });
+      expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
+        outcome: "reconciled",
+        syncToken: "calendly.v1.2.0",
+      });
+      expect(port.createSubscription).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [null, true],
+    [bookingSubscriptionRepairRequests + 6, true],
+    [bookingSubscriptionRepairRequests + 5, false],
+    [5, false],
+  ] as const)(
+    "with %s requests left after the catch-up, checks the subscription: %s",
+    async (remaining, checks) => {
+      const port = missing({
+        listChanges: vi.fn().mockResolvedValue({
+          outcome: "ok",
+          value: {
+            changes: [],
+            nextPageToken: null,
+            nextCursor: "calendly.v1.0.4",
+            rateLimit: { remaining, resetAt: null },
+          },
+        }),
+      });
+      const { result } = calendlyRun(port);
+      await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
+      expect(vi.mocked(port.checkSubscription).mock.calls.length > 0).toBe(
+        checks,
+      );
+    },
+  );
+
+  it("abandons the re-create without failing when its claim is gone, so a settled reconnect keeps its subscription", async () => {
+    const port = missing();
     const { result, store } = calendlyRun(port);
+    store.loadBookingSyncClaim.mockResolvedValue(null);
     await expect(result).resolves.toMatchObject({
       outcome: "reconciled",
       subscriptionRepaired: false,
     });
+    expect(port.readProfile).toHaveBeenCalled();
+    expect(port.createSubscription).not.toHaveBeenCalled();
+    expect(store.replaceBookingSubscription).not.toHaveBeenCalled();
     expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
       outcome: "reconciled",
-      syncToken: "calendly.v1.2.0",
     });
   });
 

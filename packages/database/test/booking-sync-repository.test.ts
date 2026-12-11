@@ -329,7 +329,6 @@ describe("booking sync database boundary", () => {
 
   it("reads the connected user and candidate emails for a per-candidate catch-up", async () => {
     const context = {
-      connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
       connectionPublicId: publicId,
       subscriptionId: "https://api.calendly.com/webhook_subscriptions/S",
@@ -374,7 +373,6 @@ describe("booking sync database boundary", () => {
 
   it("skips a candidate address no provider could filter on", async () => {
     const context = {
-      connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
       connectionPublicId: publicId,
       subscriptionId: null,
@@ -398,7 +396,6 @@ describe("booking sync database boundary", () => {
 
   it("refuses a malformed sync context without echoing an email", async () => {
     const context = {
-      connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
       connectionPublicId: publicId,
       subscriptionId: null,
@@ -469,6 +466,24 @@ describe("booking sync database boundary", () => {
       outcome: "failed",
       errorCode: "calcom_unauthorized",
       revoked: true,
+      syncToken: null,
+    });
+    const repairFailed = value("settled");
+    await createBookingSyncRepository(repairFailed, error).finishBookingSync(
+      id,
+      id,
+      {
+        outcome: "failed",
+        errorCode: "calendly_subscription_conflict",
+        revoked: false,
+        syncToken: "calendly.v1.4.0",
+      },
+    );
+    expect(JSON.parse(String(call(repairFailed).values[2]))).toEqual({
+      outcome: "failed",
+      errorCode: "calendly_subscription_conflict",
+      revoked: false,
+      syncToken: "calendly.v1.4.0",
     });
   });
   it("stores a replaced subscription with only its id, creator and secret envelope", async () => {

@@ -1,5 +1,6 @@
 import { isMeetingBookingTombstone } from "@provena/contracts";
 
+import { calendlyCatchUpLimits } from "./calendly-catch-up.ts";
 import type {
   BookingProviderResult,
   BookingProviderRuntime,
@@ -31,6 +32,24 @@ export type BookingSyncDependencies = Readonly<{
 /** At most this many pages of changes are read per connection per run. */
 export const bookingSyncPageLimit = 5;
 
+/**
+ * Requests one subscription repair can make: the check, the profile read
+ * (three probes), then listing Provena's earlier subscriptions, deleting one
+ * and creating the new one, twice when Calendly answers 409.
+ */
+export const bookingSubscriptionRepairRequests = 10;
+
+/** The repair runs only while the provider's reported allowance covers it and
+ * still leaves the catch-up's reserve for the hiring manager's other
+ * integrations; an allowance the provider did not report is not a limit. */
+function allowsRepair(rateLimit: BookingRateLimit | null): boolean {
+  return (
+    rateLimit?.remaining == null ||
+    rateLimit.remaining >
+      calendlyCatchUpLimits.reserve + bookingSubscriptionRepairRequests
+  );
+}
+
 export type BookingSyncSummary = Readonly<{
   /** `busy`: another run held the token lease; the claim lapses and the
    * connection is due again next run, unchanged. */
@@ -56,9 +75,19 @@ type SubscriptionRepair =
  * Reads the stored subscription and, when the provider reports it missing (a
  * disabled Calendly subscription included), creates a new one with a new
  * secret and stores both through the claim fence. A provider that refuses for
- * rate is skipped until the next run rather than failing the connection. A
- * subscription created for a claim that was lost meanwhile is deleted again,
- * so nothing is left delivering with a secret Provena did not keep.
+ * rate, with or without telling when to retry, is skipped until the next run
+ * rather than failing the connection. A subscription created for a claim that
+ * was lost meanwhile is deleted again, so nothing is left delivering with a
+ * secret Provena did not keep.
+ *
+ * Creating replaces every Provena subscription at the callback URL, so a
+ * reconnect whose setup creates its own subscription at the same moment can
+ * lose it. The claim is read again just before the create: a reconnect that
+ * already settled has released it, and the repair stops there. What remains
+ * is a setup still in flight between that read and the create; the replace
+ * door then refuses, this run deletes its own subscription, and the next
+ * hourly check finds the setup's stored subscription missing and re-creates
+ * it.
  */
 async function repairSubscription(
   deps: BookingSyncDependencies,
@@ -77,7 +106,8 @@ async function repairSubscription(
     resourceId: null,
   };
   const failure = (result: ProviderFailure): SubscriptionRepair =>
-    result.outcome === "failed" && result.rateLimit != null
+    result.outcome === "failed" &&
+    result.errorCode === `${claim.provider}_rate_limited`
       ? { outcome: "skipped" }
       : { outcome: "failed", failure: result };
 
@@ -86,6 +116,11 @@ async function repairSubscription(
   if (checked.value !== "missing") return { outcome: "healthy" };
   const profile = await adapter.readProfile(accessToken);
   if (profile.outcome !== "ok") return failure(profile);
+  const held = await deps.store.loadBookingSyncClaim(
+    claim.connectionId,
+    claimToken,
+  );
+  if (held === null) return { outcome: "skipped" };
   const secret = deps.newWebhookSecret();
   const created = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
@@ -120,7 +155,7 @@ async function repairSubscription(
  * the window start and its sync token the provider's own cursor; a provider
  * that refuses the cursor is read again from the window start. A provider
  * whose runtime sets `repairsSubscription` then has its subscription checked
- * and re-created when missing, unless the catch-up was just refused for rate.
+ * and re-created when missing, while the provider's allowance covers it.
  * A token close to expiry is refreshed under the token lease first; a rejected
  * credential settles the connection revoked and any other provider failure
  * degraded. Nothing here runs inside a database transaction.
@@ -240,11 +275,10 @@ export async function syncBookingConnection(
       break;
     }
   }
-  // A catch-up the provider stopped for rate leaves no request for the check.
   if (
     runtime.repairsSubscription &&
     context !== null &&
-    rateLimit?.remaining !== 0
+    allowsRepair(rateLimit)
   ) {
     const repair = await repairSubscription(
       deps,
@@ -254,7 +288,16 @@ export async function syncBookingConnection(
       access.token,
       context,
     );
-    if (repair.outcome === "failed") return rejected(repair.failure);
+    // The catch-up itself finished, so its position is kept even though the
+    // connection is marked unhealthy.
+    if (repair.outcome === "failed")
+      return finish({
+        outcome: "failed",
+        ...(repair.failure.outcome === "unauthorized"
+          ? { errorCode: `${provider}_credential_rejected`, revoked: true }
+          : { errorCode: repair.failure.errorCode, revoked: false }),
+        syncToken: nextCursor,
+      });
     if (repair.outcome === "claim_lost") return summary("claim_lost", null);
     subscriptionRepaired = repair.outcome === "repaired";
   }

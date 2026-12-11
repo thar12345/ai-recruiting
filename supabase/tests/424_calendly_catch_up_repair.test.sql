@@ -3,7 +3,7 @@
 -- public id, and the worker stores a re-created subscription under its
 -- catch-up claim.
 begin;
-select plan(52);
+select plan(58);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -152,7 +152,27 @@ select is(pg_temp.account(pg_temp.u(43))->>'syncToken', 'CAESBgjp-x_y', 'and is 
 select is(private.finish_booking_sync(pg_temp.u(42), pg_temp.u(99),
   '{"outcome":"reconciled","cursor":"2026-12-01T00:00:00Z","syncToken":null}'), 'claim_lost',
   'another claim token still loses');
+select throws_ok($$select private.finish_booking_sync(pg_temp.u(41), pg_temp.u(71),
+  '{"outcome":"failed","errorCode":"calendly_subscription_conflict","revoked":false,"syncToken":"calendly.v1.x.0"}')$$,
+  'P0001', 'booking sync token is malformed', 'a failed run is refused a malformed position too');
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(71),
+  '{"outcome":"failed","errorCode":"calendly_subscription_conflict","revoked":false,"syncToken":"calendly.v1.5.2"}'),
+  'settled', 'a run whose repair failed after its catch-up settles');
+select is(pg_temp.account(pg_temp.u(41)) - 'subscriptionId' - 'creator' - 'secret',
+  '{"syncToken":"calendly.v1.5.2","claim":null}'::jsonb,
+  'and keeps the position its catch-up reached');
 set local role provena_migrator;
+select is((select status::text from app.provider_connections where id = pg_temp.u(41)), 'degraded',
+  'while the connection is marked degraded');
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(71));
+set local role provena_worker;
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(71),
+  '{"outcome":"failed","errorCode":"calendly_unreachable","revoked":false}'), 'settled',
+  'a failed run with no position settles');
+select is(pg_temp.account(pg_temp.u(41))->>'syncToken', 'calendly.v1.5.2',
+  'and leaves the stored position untouched');
+set local role provena_migrator;
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(71));
 select throws_ok($$update app.booking_accounts set sync_token = 'calendly.v1.0.0'
   where provider_connection_id = pg_temp.u(42)$$, '23514', null, 'the table refuses a sync token on cal.com');
 select throws_ok($$update app.booking_accounts set sync_token = 'calendly.v1.a.0'

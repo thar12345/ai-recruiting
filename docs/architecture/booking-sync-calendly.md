@@ -187,7 +187,10 @@ the adapter's `listChanges` and
    webhook route keeps answering.
 5. The call returns where it stopped, `calendly.v1.<email index>.<event offset>`,
    as the next position. `private.finish_booking_sync` stores it as the
-   account's `sync_token`, and the next run resumes from it. Once the last
+   account's `sync_token`, and the next run resumes from it. A run whose
+   subscription repair fails after the catch-up finished still stores the
+   position, so a failing repair never holds the catch-up on the same
+   candidates. Once the last
    email is read the position wraps to the start. The emails are lowercased,
    deduplicated and sorted, so an index names the same address on every run
    that receives the same candidates.
@@ -205,23 +208,28 @@ sends nothing. The Calendly runtime sets `repairsSubscription`, so after the
 catch-up `packages/application/src/booking-sync/sync.ts` checks the
 subscription.
 
-1. The check is skipped when the catch-up ended with Calendly's allowance at
-   zero, as a 429 leaves it. The sync context
+1. The repair can make up to ten requests
+   (`bookingSubscriptionRepairRequests`). It runs only when Calendly reported no
+   allowance or more than that plus the catch-up's reserve of five, so it never
+   spends what the hiring manager's other integrations need. The sync context
    names the connection's public id, from which the worker builds the callback
    URL, and the stored subscription.
 2. `checkSubscription` reads the stored subscription. A deleted or disabled one
    is `missing`; a 403 is `unknown` and left alone.
-3. For a missing one the worker reads the profile and creates a subscription
-   with a new signing key, as setup does. `private.replace_booking_subscription`
-   stores its URI, creator and encrypted key, fenced on a catch-up claim no
-   older than ten minutes.
+3. For a missing one the worker reads the profile, reads its catch-up claim
+   again and creates a subscription with a new signing key, as setup does.
+   `private.replace_booking_subscription` stores its URI, creator and encrypted
+   key, fenced on a catch-up claim no older than ten minutes. A reconnect that
+   settled meanwhile has released the claim, so the repair stops before
+   creating and leaves the reconnect's subscription alone.
 4. The door answers `claim_lost` for a lost claim, a retired or no longer live
    connection, or one with a setup or teardown pending. The worker then deletes
    the subscription it created, so nothing delivers under a key Provena did not
    keep.
-5. A refusal for rate leaves the repair to the next run. A rejected credential
-   marks the connection `revoked`, and any other failure `degraded`. The run's
-   result counts the subscriptions it repaired.
+5. A refusal for rate (`calendly_rate_limited`, with or without a reset time)
+   leaves the repair to the next run. A rejected credential marks the
+   connection `revoked`, and any other failure `degraded`. The run's result
+   counts the subscriptions it repaired.
 
 ## Role links
 
@@ -248,5 +256,10 @@ never hears about.
   Company with more never has the rest caught up.
 - The window start moves with the clock, so an event that leaves the window
   between runs can shift a resumed offset past one event until the next cycle.
+- Creating a subscription deletes every Provena subscription at the callback
+  URL, so a reconnect whose setup is still in flight when a repair creates can
+  lose its new subscription. The repair's own subscription is then refused and
+  deleted, and the next hourly check finds the stored one missing and
+  re-creates it.
 - A Calendly connection set up before `provider_scheduling_url` existed has no
   recorded page, so its Roles' links are never checked until it reconnects.

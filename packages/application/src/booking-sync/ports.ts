@@ -472,7 +472,15 @@ export type BookingSyncResult =
       cursor: string;
       syncToken: string | null;
     }>
-  | Readonly<{ outcome: "failed"; errorCode: string; revoked: boolean }>;
+  | Readonly<{
+      outcome: "failed";
+      errorCode: string;
+      revoked: boolean;
+      /** The position a catch-up that finished before a later step failed
+       * reached, so a failing subscription repair cannot pin the next run to
+       * the same candidates. */
+      syncToken?: string | null;
+    }>;
 
 export interface BookingSyncStore {
   claimBookingSync(

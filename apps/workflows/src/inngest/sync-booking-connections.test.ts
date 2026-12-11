@@ -356,6 +356,7 @@ async function calendlyRig(candidates: number) {
           state.status = "connected";
           state.errorCode = null;
         } else {
+          state.syncToken = result.syncToken ?? state.syncToken;
           state.status = result.revoked ? "revoked" : "degraded";
           state.errorCode = result.errorCode;
         }
@@ -581,14 +582,33 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     });
   });
 
-  it("degrades the connection when the re-create fails", async () => {
-    const r = await calendlyRig(1);
+  it("degrades the connection when the re-create fails, and the catch-up still moves on", async () => {
+    const r = await calendlyRig(30);
     r.fake.setSubscriptionState(r.state.subscriptionId, "disabled");
     r.fake.failNext("webhook_subscription_create", 500);
 
     await r.hour();
     expect(r.state.status).toBe("degraded");
     expect(r.state.errorCode).not.toBeNull();
+    expect(r.state.syncToken).toBe("calendly.v1.20.0");
     expect(r.store.replaceBookingSubscription).not.toHaveBeenCalled();
+
+    await r.hour();
+    expect(r.applied).toEqual(r.invitees);
+    expect(r.state).toMatchObject({
+      status: "connected",
+      syncToken: "calendly.v1.0.0",
+    });
+  });
+
+  it("leaves the subscription alone when the catch-up left Calendly's allowance too low for a repair", async () => {
+    const r = await calendlyRig(12);
+    r.fake.setSubscriptionState(r.state.subscriptionId, "disabled");
+    r.fake.setRateLimit({ limit: 30, windowSeconds: 60 });
+
+    await r.hour();
+    expect(r.state.status).toBe("connected");
+    expect(r.requests("webhook_subscription_get")).toEqual([]);
+    expect(r.requests("webhook_subscription_create")).toEqual([]);
   });
 });

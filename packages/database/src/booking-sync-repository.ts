@@ -163,7 +163,8 @@ function syncContext(
 }
 
 function syncResultJson(result: BookingSyncResult): string {
-  // Only these keys reach the door: it saves no token, so none may ride along.
+  // Only these keys reach the door: it saves no credential, so none may ride
+  // along. The sync token is a provider position, not a secret.
   return JSON.stringify(
     result.outcome === "reconciled"
       ? {
@@ -175,6 +176,7 @@ function syncResultJson(result: BookingSyncResult): string {
           outcome: result.outcome,
           errorCode: result.errorCode,
           revoked: result.revoked,
+          syncToken: result.syncToken ?? null,
         },
   );
 }

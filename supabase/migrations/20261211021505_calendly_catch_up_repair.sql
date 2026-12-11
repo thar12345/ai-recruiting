@@ -58,13 +58,15 @@ begin
   if error_code is not null and error_code !~ '^[a-z][a-z0-9_]{0,63}$' then
     raise exception 'booking sync error code is invalid';
   end if;
+  -- A failed run carries a position too when its catch-up finished before a
+  -- later step (the subscription repair) failed, so the next run moves on.
+  if p_result->>'syncToken' is not null and not (
+    (account.provider = 'google_calendar'
+      and p_result->>'syncToken' ~ '^[[:graph:]]+$' and pg_catalog.length(p_result->>'syncToken') <= 2048)
+    or (account.provider = 'calendly' and p_result->>'syncToken' ~ '^calendly[.]v1[.][0-9]{1,6}[.][0-9]{1,9}$')) then
+    raise exception 'booking sync token is malformed';
+  end if;
   if p_result->>'outcome' = 'reconciled' then
-    if p_result->>'syncToken' is not null and not (
-      (account.provider = 'google_calendar'
-        and p_result->>'syncToken' ~ '^[[:graph:]]+$' and pg_catalog.length(p_result->>'syncToken') <= 2048)
-      or (account.provider = 'calendly' and p_result->>'syncToken' ~ '^calendly[.]v1[.][0-9]{1,6}[.][0-9]{1,9}$')) then
-      raise exception 'booking sync token is malformed';
-    end if;
     update app.booking_accounts set reconcile_claim_token = null, reconcile_claimed_at = null,
       reconciled_at = now_value,
       booking_cursor = greatest(booking_cursor, (p_result->>'cursor')::timestamptz),
@@ -77,7 +79,7 @@ begin
     return 'settled';
   end if;
   update app.booking_accounts set reconcile_claim_token = null, reconcile_claimed_at = null,
-    reconciled_at = now_value, updated_at = now_value
+    reconciled_at = now_value, sync_token = coalesce(p_result->>'syncToken', sync_token), updated_at = now_value
   where provider_connection_id = p_connection_id;
   update app.provider_connections set
     status = case when coalesce((p_result->>'revoked')::boolean, false) then 'revoked'::app.connection_status
@@ -90,7 +92,7 @@ begin
 end
 $function$;
 comment on function private.finish_booking_sync(uuid, uuid, jsonb) is
-  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy, or marks it degraded or revoked. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
+  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy, or marks it degraded or revoked, keeping any position the failed run still reached. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
 
 -- Calendly disables a subscription after a day of failed deliveries, and a
 -- reconnect whose create failed leaves none. The catch-up re-creates it with a
