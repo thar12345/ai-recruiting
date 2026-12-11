@@ -87,16 +87,37 @@ takes the client pair as Basic authorization; the API takes the bearer token.
 3. It deletes every user-scope subscription of Provena's at
    `WORKFLOWS_ORIGIN/api/webhooks/calendly/<public_id>`, then creates one for
    `invitee.created` and `invitee.canceled` with the signing key. A 409 deletes
-   Provena's subscriptions again and retries once.
+   Provena's subscriptions again and retries once. A subscription Calendly
+   returns without its creator is deleted and setup fails with
+   `calendly_subscription_creator_missing`, because no delivery could be
+   checked against it; `settle_booking_connection_work` also refuses a Calendly
+   connection without one.
 4. The settlement stores the subscription URI as `subscription_id` and its
    creator as `subscription_creator`. It also stores the user's own scheduling
    page from `/users/me` as `provider_scheduling_url` when that is an
    `https://calendly.com/` URL, and nothing otherwise (see
    [Role links](#role-links)).
 
+Calendly refuses a second subscription at the same URL, so a reconnect removes
+the live connection's subscription before creating the new one. The adapter
+says so with `setupRemovesSubscription`. A reconnect that then fails at the
+subscription step, or an OAuth setup retried after an interruption (its code
+is spent and the earlier attempt may have got that far), settles with
+`subscriptionAtRisk`. That leaves a connected connection degraded, which raises
+the `booking_connection_unhealthy` task, and drops any catch-up claim taken
+before the subscription was removed. A reconnect of a degraded connection reads
+pending while it runs, as one after a disconnect does, so its failure leaves it
+pending.
+The catch-up reads bookings, not the subscription, so the next hourly run
+reports the connection healthy again; the hourly subscription check and repair
+(PRO-829) is what notices the subscription is gone and re-creates it.
+
 Teardown deletes the stored subscription, then calls the adapter's
 `revokeTokens`, which revokes the refresh token and then the access token at the
 auth host's `/oauth/revoke`. A token Calendly already refuses counts as revoked.
+A refusal a retry cannot change (a 403 or another 4xx) still revokes the other
+token, then settles as a failure that is not retried: the disconnect finishes
+and records `teardown_incomplete`. A 429, 5xx or timeout retries the teardown.
 When a refresh rotated the refresh token during teardown, the rotated one is
 revoked (`packages/application/src/booking-sync/connection-work.ts`).
 

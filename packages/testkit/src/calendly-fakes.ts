@@ -70,7 +70,7 @@ type FakeSubscription = {
   events: readonly string[];
   organization: string;
   user: string;
-  creator: string;
+  creator: string | null;
   state: "active" | "disabled";
   signingKey: string;
   createdAt: string;
@@ -135,6 +135,7 @@ export class FakeCalendlyApi {
   readonly #refused = new Set<FakeCalendlyEndpoint>();
   readonly #rateLimitedNext = new Map<FakeCalendlyEndpoint, number>();
   readonly #failNext = new Map<FakeCalendlyEndpoint, number>();
+  #omitCreatorNext = false;
   #budget: RateBudget | null = null;
   #sequence = 0;
 
@@ -339,6 +340,11 @@ export class FakeCalendlyApi {
   /** The next call to the endpoint answers 429 with `X-RateLimit-Reset`. */
   rateLimitNext(endpoint: FakeCalendlyEndpoint, resetSeconds: number): void {
     this.#rateLimitedNext.set(endpoint, resetSeconds);
+  }
+
+  /** The next subscription created answers with a null creator. */
+  omitCreatorNext(): void {
+    this.#omitCreatorNext = true;
   }
 
   /** The next call to the endpoint answers this status with an empty body. */
@@ -844,12 +850,13 @@ export class FakeCalendlyApi {
       events: request.events.map(String),
       organization,
       user,
-      creator: user,
+      creator: this.#omitCreatorNext ? null : user,
       state: "active",
       signingKey: request.signing_key,
       createdAt: stamp,
       updatedAt: stamp,
     };
+    this.#omitCreatorNext = false;
     this.#subscriptions.set(subscription.uri, subscription);
     return json(
       201,

@@ -278,6 +278,25 @@ describe("Calendly booking adapter", () => {
       expect(fake.signingKeyFor(subscription!.uri)).toBe(secret);
     });
 
+    it("removes a subscription Calendly returns without its creator and fails setup", async () => {
+      const { fake, adapter, tokens } = setup();
+      const profile = await profileOf(adapter, tokens.accessToken);
+      fake.omitCreatorNext();
+      await expect(
+        adapter.createSubscription(tokens.accessToken, {
+          authKind: "oauth",
+          callbackUrl,
+          secret,
+          profile,
+        }),
+      ).resolves.toEqual({
+        outcome: "failed",
+        errorCode: "calendly_subscription_creator_missing",
+        retryable: false,
+      });
+      expect(fake.subscriptions()).toHaveLength(0);
+    });
+
     it("replaces its own earlier subscription and leaves another URL's alone", async () => {
       const { fake, adapter, tokens } = setup();
       const profile = await profileOf(adapter, tokens.accessToken);
@@ -539,6 +558,30 @@ describe("Calendly booking adapter", () => {
         status: 401,
       });
     });
+
+    it("still revokes the access token when Calendly refuses the refresh token for good", async () => {
+      const { fake, adapter, tokens } = setup();
+      fake.failNext("revoke", 403);
+      await expect(adapter.revokeTokens!(tokens)).resolves.toEqual({
+        outcome: "failed",
+        errorCode: "calendly_revoke_refused",
+        retryable: false,
+      });
+      expect(fake.isAccessTokenLive(tokens.accessToken)).toBe(false);
+    });
+
+    it.each([429, 500])(
+      "stops at a revoke a retry can change (%i)",
+      async (status) => {
+        const { fake, adapter, tokens } = setup();
+        fake.failNext("revoke", status);
+        await expect(adapter.revokeTokens!(tokens)).resolves.toMatchObject({
+          outcome: "failed",
+          retryable: true,
+        });
+        expect(fake.isAccessTokenLive(tokens.accessToken)).toBe(true);
+      },
+    );
 
     it("counts an already revoked token as revoked", async () => {
       const { adapter, tokens } = setup();

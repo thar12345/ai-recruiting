@@ -77,10 +77,17 @@ function fromProvider(
     : failure(result.errorCode, result.retryable, false, credentialConsumed);
 }
 
+/** What a run learned besides its settlement. */
+type WorkProgress = {
+  /** Setup called createSubscription, which may remove the old subscription. */
+  reachedSubscription: boolean;
+};
+
 async function setup(
   deps: BookingConnectionWorkDependencies,
   runtime: BookingProviderRuntime,
   claim: BookingConnectionWorkClaim,
+  progress: WorkProgress,
 ): Promise<BookingConnectionSettlement> {
   const { provider } = claim;
   const { adapter, cipher } = runtime;
@@ -124,6 +131,7 @@ async function setup(
         )
       : failure(profile.errorCode, profile.retryable, false, consumed);
   const secret = deps.newWebhookSecret();
+  progress.reachedSubscription = true;
   const subscription = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
     callbackUrl: runtime.webhookUrl(claim.publicId),
@@ -220,6 +228,25 @@ async function teardown(
     : { outcome: "torn_down" };
 }
 
+/**
+ * A provider that removes the old subscription before creating one can leave
+ * a live connection naming a subscription that is gone: when its setup fails
+ * at that step, or when an OAuth setup is retried after an interruption, since
+ * its code is spent and the earlier attempt may have got that far.
+ */
+function subscriptionAtRisk(
+  runtime: BookingProviderRuntime,
+  claim: BookingConnectionWorkClaim,
+  progress: WorkProgress,
+): boolean {
+  return (
+    claim.operation === "setup" &&
+    runtime.adapter.setupRemovesSubscription === true &&
+    (progress.reachedSubscription ||
+      (claim.authKind === "oauth" && claim.attempt > 1))
+  );
+}
+
 async function claimDue(
   deps: BookingConnectionWorkDependencies,
   connectionId: string | null,
@@ -263,11 +290,12 @@ export async function processBookingConnectionWork(
       errorCode: null,
     };
   const { claim, runtime } = due;
+  const progress: WorkProgress = { reachedSubscription: false };
   let settlement: BookingConnectionSettlement;
   try {
     settlement =
       claim.operation === "setup"
-        ? await setup(deps, runtime, claim)
+        ? await setup(deps, runtime, claim, progress)
         : await teardown(deps, runtime, claim);
   } catch {
     settlement = failure(
@@ -277,6 +305,11 @@ export async function processBookingConnectionWork(
       claim.operation === "setup" && claim.authKind === "oauth",
     );
   }
+  if (
+    settlement.outcome === "failed" &&
+    subscriptionAtRisk(runtime, claim, progress)
+  )
+    settlement = { ...settlement, subscriptionAtRisk: true };
   const settled = await deps.store.settleBookingConnectionWork(
     claim.connectionId,
     claimToken,

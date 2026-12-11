@@ -2,7 +2,9 @@
 -- reschedule, which arrives as a cancellation naming its successor and a
 -- creation naming its original, in either order. The worker gains a webhook
 -- target read that tells a removed connection from an unknown one, and a sync
--- context read for the Calendly catch-up.
+-- context read for the Calendly catch-up. A reconnect that fails after it may
+-- have removed the live subscription leaves that connection degraded, and a
+-- Calendly connection is never settled without its subscription's creator.
 begin;
 
 set local lock_timeout = '5s';
@@ -16,6 +18,7 @@ begin
     or pg_catalog.to_regclass('app.booking_accounts') is null
     or pg_catalog.to_regclass('app.candidacy_booking_refs') is null
     or pg_catalog.to_regprocedure('private.apply_meeting_booking(uuid,jsonb,uuid)') is null
+    or pg_catalog.to_regprocedure('private.settle_booking_connection_work(uuid,uuid,jsonb)') is null
     or pg_catalog.to_regprocedure('private.booking_identifier_is_valid(text,text,text)') is null
     or pg_catalog.to_regprocedure('private.schedule_candidacy_from_booking(uuid,uuid,app.actor_kind,uuid,uuid,text,uuid)') is null
     or pg_catalog.to_regprocedure('private.load_booking_webhook_secret(text,uuid)') is null then
@@ -340,6 +343,193 @@ $function$;
 
 comment on function private.load_booking_sync_context(uuid) is
   'Worker door. For a live booking connection: its public id, the provider user id, subscription id and subscription creator, and up to 1000 sorted candidate emails a booking at that Company could match (candidacies introduced or later, or client approved with a booking reference). Carries personal data: the emails stay inside the worker step that filters the catch-up and are never logged, stored or sent in an event. Null for any other connection. Worker only.';
+
+create or replace function private.settle_booking_connection_work(p_connection_id uuid, p_claim_token uuid, p_result jsonb)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  account app.booking_accounts%rowtype;
+  outcome_value text := p_result->>'outcome';
+  now_value timestamptz := pg_catalog.transaction_timestamp();
+  error_code text := p_result->>'errorCode';
+begin
+  select * into account from app.booking_accounts
+  where provider_connection_id = p_connection_id for update;
+  if account.provider_connection_id is null or account.work_status <> 'claimed'
+    or account.claim_token is distinct from p_claim_token then
+    return 'claim_lost';
+  end if;
+  perform 1 from app.provider_connections where id = p_connection_id for update;
+  if error_code is not null and error_code !~ '^[a-z][a-z0-9_]{0,63}$' then
+    raise exception 'booking settlement error code is invalid';
+  end if;
+
+  if outcome_value = 'connected' and account.work_operation in ('setup', 'teardown') then
+    if not private.calcom_envelope_is_valid(p_result->>'accessTokenEnvelope')
+      or not private.calcom_envelope_is_valid(p_result->>'webhookSecretEnvelope')
+      or not private.booking_identifier_is_valid(account.provider, 'subscription', p_result->>'subscriptionId')
+      or (p_result->>'subscriptionCreator' is not null and (account.provider <> 'calendly'
+        or p_result->>'subscriptionCreator' !~ '^https://api[.]calendly[.]com/(users|organizations)/[A-Za-z0-9_-]{1,64}$'))
+      -- A Calendly delivery is checked against its creator, so one without
+      -- a creator would refuse every delivery.
+      or (account.provider = 'calendly' and p_result->>'subscriptionCreator' is null)
+      or (p_result->>'subscriptionResourceId' is not null and (account.provider <> 'google_calendar'
+        or not (p_result->>'subscriptionResourceId' ~ '^[[:graph:]]+$' and pg_catalog.length(p_result->>'subscriptionResourceId') <= 512)))
+      or (p_result->>'subscriptionExpiresAt' is not null and account.provider <> 'google_calendar')
+      or (p_result->>'syncToken' is not null and (account.provider <> 'google_calendar'
+        or not (p_result->>'syncToken' ~ '^[[:graph:]]+$' and pg_catalog.length(p_result->>'syncToken') <= 2048))) then
+      raise exception 'booking settlement is malformed';
+    end if;
+  end if;
+
+  if account.work_operation = 'setup' and outcome_value = 'connected' then
+    if (p_result->>'refreshTokenEnvelope' is not null
+        and not private.calcom_envelope_is_valid(p_result->>'refreshTokenEnvelope'))
+      or not private.booking_identifier_is_valid(account.provider, 'user', p_result->>'providerUserId') then
+      raise exception 'booking settlement is malformed';
+    end if;
+    update app.booking_accounts set
+      work_operation = null, work_status = 'idle', claim_token = null, claimed_at = null,
+      next_attempt_at = null, attempt_count = 0, last_error_code = null,
+      pending_credential_envelope = null, pending_verifier_envelope = null,
+      access_token_envelope = p_result->>'accessTokenEnvelope',
+      refresh_token_envelope = p_result->>'refreshTokenEnvelope',
+      access_token_expires_at = (p_result->>'accessTokenExpiresAt')::timestamptz,
+      provider_user_id = p_result->>'providerUserId',
+      provider_email = nullif(pg_catalog.lower(pg_catalog.btrim(p_result->>'providerEmail')), ''),
+      subscription_id = p_result->>'subscriptionId',
+      webhook_secret_envelope = p_result->>'webhookSecretEnvelope',
+      subscription_creator = p_result->>'subscriptionCreator',
+      subscription_resource_id = p_result->>'subscriptionResourceId',
+      subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
+      sync_token = p_result->>'syncToken',
+      -- A catch-up still running holds the replaced credential, so it loses its
+      -- claim rather than writing that credential over this one.
+      reconcile_claim_token = null, reconcile_claimed_at = null,
+      updated_at = now_value
+    where provider_connection_id = p_connection_id;
+    update app.provider_connections set status = 'connected', connected_at = now_value,
+      revoked_at = null, last_health_check_at = now_value, last_error_code = null, updated_at = now_value
+    where id = p_connection_id;
+    update app.booking_connect_invitations set status = 'connected'
+    where provider_connection_id = p_connection_id and status = 'connecting';
+    return 'settled';
+  end if;
+
+  -- A disconnect that arrived while setup was in flight: keep what setup
+  -- created so the teardown can remove it, then let the teardown run.
+  if account.work_operation = 'teardown' and outcome_value = 'connected' then
+    update app.booking_accounts set work_status = 'pending', claim_token = null, claimed_at = null,
+      next_attempt_at = now_value, attempt_count = 0,
+      pending_credential_envelope = null, pending_verifier_envelope = null,
+      access_token_envelope = p_result->>'accessTokenEnvelope',
+      refresh_token_envelope = case when private.calcom_envelope_is_valid(p_result->>'refreshTokenEnvelope')
+        then p_result->>'refreshTokenEnvelope' else null end,
+      access_token_expires_at = (p_result->>'accessTokenExpiresAt')::timestamptz,
+      subscription_id = p_result->>'subscriptionId',
+      webhook_secret_envelope = p_result->>'webhookSecretEnvelope',
+      subscription_creator = p_result->>'subscriptionCreator',
+      subscription_resource_id = p_result->>'subscriptionResourceId',
+      subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
+      reconcile_claim_token = null, reconcile_claimed_at = null,
+      updated_at = now_value
+    where provider_connection_id = p_connection_id;
+    return 'settled';
+  end if;
+
+  if account.work_operation = 'teardown' and outcome_value in ('torn_down', 'failed') then
+    -- With no access token there is nothing a retry could remove.
+    if outcome_value = 'failed' and coalesce((p_result->>'retryable')::boolean, false)
+      and account.attempt_count < 5 and account.access_token_envelope is not null then
+      update app.booking_accounts set work_status = 'pending', claim_token = null, claimed_at = null,
+        next_attempt_at = now_value + pg_catalog.make_interval(mins => 5 * account.attempt_count),
+        last_error_code = error_code, updated_at = now_value
+      where provider_connection_id = p_connection_id;
+      return 'settled';
+    end if;
+    -- After the last attempt the secrets go regardless: the hiring manager can
+    -- still revoke Provena's access at the provider, and Provena keeps nothing usable.
+    update app.booking_accounts set
+      work_operation = null, work_status = 'idle', claim_token = null, claimed_at = null,
+      next_attempt_at = null, attempt_count = 0,
+      last_error_code = case when outcome_value = 'failed' then 'teardown_incomplete' else null end,
+      pending_credential_envelope = null, pending_verifier_envelope = null,
+      access_token_envelope = null, refresh_token_envelope = null, access_token_expires_at = null,
+      subscription_id = null, webhook_secret_envelope = null, subscription_creator = null,
+      subscription_resource_id = null, subscription_expires_at = null, sync_token = null,
+      token_lease_token = null, token_lease_expires_at = null,
+      -- A catch-up still running loses its claim, so it cannot write a token
+      -- back once the secrets are gone.
+      reconcile_claim_token = null, reconcile_claimed_at = null, updated_at = now_value
+    where provider_connection_id = p_connection_id;
+    return 'settled';
+  end if;
+
+  if account.work_operation = 'setup' and outcome_value = 'failed' then
+    -- A consumed OAuth code cannot be exchanged twice, so only an untouched
+    -- credential is retried.
+    if coalesce((p_result->>'retryable')::boolean, false) and account.attempt_count < 5
+      and not coalesce((p_result->>'credentialConsumed')::boolean, false) then
+      update app.booking_accounts set work_status = 'pending', claim_token = null, claimed_at = null,
+        next_attempt_at = now_value + pg_catalog.make_interval(mins => 2 * account.attempt_count),
+        last_error_code = error_code, updated_at = now_value
+      where provider_connection_id = p_connection_id;
+      return 'settled';
+    end if;
+    update app.booking_accounts set
+      work_operation = null, work_status = 'idle', claim_token = null, claimed_at = null,
+      next_attempt_at = null, last_error_code = coalesce(error_code, 'setup_failed'),
+      pending_credential_envelope = null, pending_verifier_envelope = null,
+      -- A catch-up that read the old subscription before it was removed loses
+      -- its claim, so it cannot report the connection healthy afterwards.
+      reconcile_claim_token = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then null else reconcile_claim_token end,
+      reconcile_claimed_at = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then null else reconcile_claimed_at end,
+      updated_at = now_value
+    where provider_connection_id = p_connection_id;
+    update app.provider_connections set
+      -- A rejected new credential leaves an earlier working connection as it
+      -- was: its own token and subscription are untouched. A reconnect that
+      -- may have removed that subscription leaves it degraded instead, so the
+      -- hiring manager is asked to reconnect rather than shown a connection
+      -- that receives nothing. Only a connected connection is degraded. A
+      -- reconnect of any other connection reads pending, and that cannot tell
+      -- a degraded connection from one whose disconnect was still queued.
+      status = case when coalesce((p_result->>'revoked')::boolean, false) then 'revoked'::app.connection_status
+        when coalesce((p_result->>'subscriptionAtRisk')::boolean, false) and status = 'connected'
+          then 'degraded'::app.connection_status
+        else status end,
+      revoked_at = case when coalesce((p_result->>'revoked')::boolean, false) then now_value else revoked_at end,
+      last_health_check_at = now_value, last_error_code = coalesce(error_code, 'setup_failed'),
+      updated_at = now_value
+    where id = p_connection_id;
+    -- A setup that failed for good on a connection that is not working and
+    -- holds no token (a first attempt, or a reconnect after its teardown
+    -- finished) releases the hiring manager to try another provider. A row that
+    -- still holds a token stays live, so it can still be seen and disconnected.
+    update app.booking_accounts set retired_at = now_value
+    where provider_connection_id = p_connection_id and retired_at is null
+      and access_token_envelope is null
+      and not exists (select 1 from app.provider_connections
+        where id = p_connection_id and status = 'connected');
+    -- A retired connection no longer needs a new link, so its unhealthy task closes.
+    if found then
+      perform private.complete_calcom_task('booking_connection_unhealthy:' || p_connection_id::text);
+    end if;
+    update app.booking_connect_invitations set status = 'failed'
+    where provider_connection_id = p_connection_id and status = 'connecting';
+    return 'settled';
+  end if;
+  raise exception 'booking settlement outcome does not match the claimed work';
+end
+$function$;
+
+comment on function private.settle_booking_connection_work(uuid, uuid, jsonb) is
+  'Worker door. Fenced on the claim token: records a finished setup (tokens, provider user and email, subscription and its provider-specific detail), a teardown, or a failure; a failed reconnect that may have removed the live subscription leaves the connection degraded. Returns settled or claim_lost. Worker only.';
 
 revoke all on function private.apply_meeting_booking_successor(uuid, text, text, text, text, timestamptz, timestamptz)
   from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker,
