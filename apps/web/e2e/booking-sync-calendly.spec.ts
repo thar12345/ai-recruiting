@@ -28,7 +28,7 @@ async function createLink(page: Page, companySlug: string, email: string) {
   const row = page
     .locator(`[data-booking-manager="${email}"]`)
     .filter({ visible: true });
-  await expect(row.getByText(card.status.none)).toBeVisible();
+  await expect(row.getByText(card.status.none, { exact: true })).toBeVisible();
   await row.getByRole("button", { name: card.createLink, exact: true }).click();
   const link = row.getByLabel(card.linkLabel.replace("{email}", email));
   await expect(link).toBeVisible();
