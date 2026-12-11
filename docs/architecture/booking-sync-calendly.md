@@ -98,7 +98,9 @@ subscription step, or an OAuth setup retried after an interruption (its code
 is spent and the earlier attempt may have got that far), settles with
 `subscriptionAtRisk`. That leaves a connected connection degraded, which raises
 the `booking_connection_unhealthy` task, and drops any catch-up claim taken
-before the subscription was removed.
+before the subscription was removed. A reconnect of a degraded connection reads
+pending while it runs, as one after a disconnect does, so its failure leaves it
+pending.
 The catch-up reads bookings, not the subscription, so the next hourly run
 reports the connection healthy again; the hourly subscription check and repair
 (PRO-829) is what notices the subscription is gone and re-creates it.
