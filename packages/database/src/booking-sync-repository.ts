@@ -134,11 +134,13 @@ function syncContext(
 ): Awaited<ReturnType<BookingSyncContextStore["loadBookingSyncContext"]>> {
   if (value === null) return null;
   const row = readRecord(value, [
+    "connectionPublicId",
     "providerUserId",
     "subscriptionId",
     "subscriptionCreator",
     "candidateEmails",
   ]);
+  readUuid(row.connectionPublicId);
   readNullableString(row.subscriptionId);
   readNullableString(row.subscriptionCreator);
   if (

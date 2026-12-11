@@ -316,7 +316,8 @@ stable
 security definer
 set search_path = ''
 as $function$
-  select pg_catalog.jsonb_build_object('providerUserId', a.provider_user_id, 'subscriptionId', a.subscription_id,
+  select pg_catalog.jsonb_build_object('connectionPublicId', pc.public_id,
+    'providerUserId', a.provider_user_id, 'subscriptionId', a.subscription_id,
     'subscriptionCreator', a.subscription_creator,
     'candidateEmails', coalesce((
       select pg_catalog.jsonb_agg(candidate.email order by candidate.email collate pg_catalog."C")
@@ -338,7 +339,7 @@ as $function$
 $function$;
 
 comment on function private.load_booking_sync_context(uuid) is
-  'Worker door. For a live booking connection: the provider user id, subscription id and subscription creator, and up to 1000 sorted candidate emails a booking at that Company could match (candidacies introduced or later, or client approved with a booking reference). Carries personal data: the emails stay inside the worker step that filters the catch-up and are never logged, stored or sent in an event. Null for any other connection. Worker only.';
+  'Worker door. For a live booking connection: its public id, the provider user id, subscription id and subscription creator, and up to 1000 sorted candidate emails a booking at that Company could match (candidacies introduced or later, or client approved with a booking reference). Carries personal data: the emails stay inside the worker step that filters the catch-up and are never logged, stored or sent in an event. Null for any other connection. Worker only.';
 
 revoke all on function private.apply_meeting_booking_successor(uuid, text, text, text, text, timestamptz, timestamptz)
   from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker,

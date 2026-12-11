@@ -328,6 +328,7 @@ describe("booking sync database boundary", () => {
 
   it("reads the connected user and candidate emails for a per-candidate catch-up", async () => {
     const context = {
+      connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
       subscriptionId: "https://api.calendly.com/webhook_subscriptions/S",
       subscriptionCreator: "https://api.calendly.com/users/AAAA",
@@ -365,6 +366,7 @@ describe("booking sync database boundary", () => {
 
   it("skips a candidate address no provider could filter on", async () => {
     const context = {
+      connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
       subscriptionId: null,
       subscriptionCreator: null,
@@ -387,6 +389,7 @@ describe("booking sync database boundary", () => {
 
   it("refuses a malformed sync context without echoing an email", async () => {
     const context = {
+      connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
       subscriptionId: null,
       subscriptionCreator: null,

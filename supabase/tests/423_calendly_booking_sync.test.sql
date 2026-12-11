@@ -488,10 +488,11 @@ where provider_connection_id = pg_temp.u(42);
 -- 9. The sync context.
 set local role provena_worker;
 select is(pg_temp.keys(private.load_booking_sync_context(pg_temp.u(41))),
-  array['candidateEmails', 'providerUserId', 'subscriptionCreator', 'subscriptionId'],
-  'the sync context carries exactly its four keys');
+  array['candidateEmails', 'connectionPublicId', 'providerUserId', 'subscriptionCreator', 'subscriptionId'],
+  'the sync context carries exactly its five keys');
 select is(private.load_booking_sync_context(pg_temp.u(41)) - 'candidateEmails',
-  pg_catalog.jsonb_build_object('providerUserId', 'https://api.calendly.com/users/USERA',
+  pg_catalog.jsonb_build_object('connectionPublicId', pg_temp.public_id(pg_temp.u(41)),
+    'providerUserId', 'https://api.calendly.com/users/USERA',
     'subscriptionId', 'https://api.calendly.com/webhook_subscriptions/SUBA',
     'subscriptionCreator', 'https://api.calendly.com/users/USERA'),
   'it names the connected user and the subscription');
