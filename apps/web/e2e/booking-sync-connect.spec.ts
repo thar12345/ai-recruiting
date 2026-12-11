@@ -32,7 +32,7 @@ async function createLink(page: Page, companySlug: string, email: string) {
   const row = page
     .locator(`[data-booking-manager="${email}"]`)
     .filter({ visible: true });
-  await expect(row.getByText(card.status.none)).toBeVisible();
+  await expect(row.getByText(card.status.none, { exact: true })).toBeVisible();
   await row.getByRole("button", { name: card.createLink, exact: true }).click();
   const link = row.getByLabel(card.linkLabel.replace("{email}", email));
   await expect(link).toBeVisible();
@@ -43,7 +43,9 @@ async function createLink(page: Page, companySlug: string, email: string) {
     "/connect/calcom/",
     "/connect/calendar/",
   );
-  await expect(row.getByText(card.status.invited)).toBeVisible();
+  await expect(
+    row.getByText(card.status.invited, { exact: true }),
+  ).toBeVisible();
   return { row, connectionUrl };
 }
 
@@ -151,7 +153,9 @@ for (const width of [1440, 320]) {
       });
 
       await page.reload();
-      await expect(row.getByText(card.status.connected)).toBeVisible();
+      await expect(
+        row.getByText(card.status.connected, { exact: true }),
+      ).toBeVisible();
       await expect(
         row.getByText(fill(card.connectionProvider, calcom)),
       ).toBeVisible();
@@ -172,7 +176,9 @@ for (const width of [1440, 320]) {
       await row
         .getByRole("button", { name: card.disconnect, exact: true })
         .click();
-      await expect(row.getByText(card.status.disconnected)).toBeVisible();
+      await expect(
+        row.getByText(card.status.disconnected, { exact: true }),
+      ).toBeVisible();
       await expect(row.getByText(mismatch)).toHaveCount(0);
       await expect(readSyntheticCalcom(fixture.email)).resolves.toMatchObject({
         status: "disconnected",
@@ -237,7 +243,9 @@ for (const width of [1440, 320]) {
     const row = page
       .locator(`[data-booking-manager="${fixture.email}"]`)
       .filter({ visible: true });
-    await expect(row.getByText(card.status.connected)).toBeVisible();
+    await expect(
+      row.getByText(card.status.connected, { exact: true }),
+    ).toBeVisible();
     await expect(
       row.getByText(
         fill(card.connectionProvider, { provider: providerNames.calendly }),
