@@ -90,8 +90,18 @@ function callResult<T>(result: CalendlyResult<T>): CalendlyCallResult<T> {
         rateLimit: rateLimitOf(result.rateLimit),
       };
     case "unauthorized":
-    case "forbidden":
       return { outcome: "unauthorized", status: result.status };
+    // A 403 is a scope or an account refusal, not a dead credential: the
+    // connection turns degraded, never revoked, so its webhook route keeps
+    // answering and Calendly keeps a subscription that still delivers.
+    case "forbidden":
+      return {
+        outcome: "failed",
+        errorCode: result.scopeMissing
+          ? "calendly_scope_missing"
+          : "calendly_access_refused",
+        retryable: false,
+      };
     case "failed":
       return {
         outcome: "failed",

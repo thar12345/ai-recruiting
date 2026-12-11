@@ -777,6 +777,20 @@ describe("Calendly booking adapter", () => {
       expect(fake.requests).toHaveLength(0);
     });
 
+    it.each([
+      ["forbid", "calendly_scope_missing"],
+      ["refuse", "calendly_access_refused"],
+    ] as const)(
+      "reports a catch-up 403 (%s) as a failure that degrades, never as a revoked credential",
+      async (refusal, errorCode) => {
+        const { fake, adapter, user, tokens } = setup();
+        fake[refusal]("scheduled_events");
+        await expect(
+          adapter.listChanges(tokens.accessToken, query(user, [candidate])),
+        ).resolves.toEqual({ outcome: "failed", errorCode, retryable: false });
+      },
+    );
+
     it("answers an empty candidate list with an empty last page", async () => {
       const { fake, adapter, user, tokens } = setup();
       await expect(

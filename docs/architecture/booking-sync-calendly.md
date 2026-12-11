@@ -171,6 +171,9 @@ The hourly reconcile run (see
    the run as reconciled: a spent allowance never marks the connection
    unhealthy, and the reserve stays for the hiring manager's other
    integrations.
+   A 401 marks the connection revoked; a 403 is a scope or account refusal and
+   marks it degraded with `calendly_scope_missing` or
+   `calendly_access_refused`, so the webhook route keeps answering.
 4. The page token is `calendly.v1.<email index>.<event offset>`: numbers only,
    so it never holds an email. Calendly's own page tokens are not kept. An
    event cut short is read again, which the booking door absorbs.
