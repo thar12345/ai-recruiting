@@ -34,7 +34,8 @@ and how bookings are received and kept. The generic outbox is in
   Calendly; `subscription_resource_id`, `subscription_expires_at`,
   `sync_token`, `sync_requested_at`, the renewal claim and the staged channel
   `pending_subscription_id` for Google; `subscription_lost_at` while a failed
-  reconnect may have removed it), every secret as an encrypted envelope, a token
+  reconnect may have removed it, or a Google channel renewal failed close to
+  expiry), every secret as an encrypted envelope, a token
   refresh lease, and the durable setup or teardown intent (`work_operation`,
   `work_status`, a claim token and attempt count).
 - Composite foreign keys on `(provider_connection_id, provider)` hold the
@@ -213,7 +214,8 @@ fenced on the claim token.
   link, while valid) marks the connection `disconnected` and retires it at once,
   through `private.request_booking_teardown`, and queues a teardown that deletes
   the webhook, revokes the tokens when the adapter offers `revokeTokens`, and
-  then clears every secret, the subscription detail and the lease. The
+  then clears every secret, the subscription detail and the lease, including a
+  Google channel a renewal staged and that renewal's claim. The
   revocation uses the connection's current refresh token, so one a refresh
   rotated during the teardown is the one revoked. A setup the worker holds at
   that moment becomes a teardown under the same claim. An API-key teardown deletes every webhook at Provena's URL; an

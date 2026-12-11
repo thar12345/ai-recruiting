@@ -3,7 +3,7 @@
 -- pings accepted on either channel while it is staged, and the live channel
 -- replaced only when the watched channel settles.
 begin;
-select plan(77);
+select plan(87);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -94,7 +94,7 @@ from (values
   (50, 'chan50', 'res-50', interval '73 hours')
 ) v(n, channel, resource, expires_in)
 join app.provider_connections c on c.id = pg_temp.u(v.n);
-insert into ids select 'pub' || v.n, public_id from (values (41), (43), (44), (46), (47), (48), (49)) v(n)
+insert into ids select 'pub' || v.n, public_id from (values (41), (43), (44), (46), (47), (48), (49), (50)) v(n)
 join app.provider_connections on id = pg_temp.u(v.n);
 
 select throws_ok($$update app.booking_accounts set renewal_claim_token = pg_temp.u(90), renewal_claimed_at = now()
@@ -365,6 +365,66 @@ set local role provena_migrator;
 select ok((select status = 'connected' and last_error_code is null
   from app.provider_connections where id = pg_temp.u(42)),
   'the next sync after the renewal marks the connection healthy again');
+
+-- 12. A reconnect that finishes between store and settle takes the renewal's
+-- claim, so the renewal stops only its own channel and flags nothing.
+set local role provena_migrator;
+update app.booking_accounts set renewal_claim_token = pg_temp.u(94), renewal_claimed_at = now()
+where provider_connection_id = pg_temp.u(50);
+set local role provena_worker;
+select is(private.store_google_calendar_channel(pg_temp.u(50), pg_temp.u(94), 'chan50b', pg_temp.envelope('token50b')),
+  '{"outcome":"stored"}'::jsonb, 'the renewal stages its channel before the reconnect');
+set local role provena_migrator;
+update app.booking_accounts set work_operation = 'setup', work_status = 'claimed', claim_token = pg_temp.u(95),
+  claimed_at = now(), next_attempt_at = null
+where provider_connection_id = pg_temp.u(50);
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(50), pg_temp.u(95), pg_catalog.jsonb_build_object(
+    'outcome', 'connected', 'accessTokenEnvelope', pg_temp.envelope('access50s'),
+    'accessTokenExpiresAt', now() + interval '1 hour', 'providerUserId', '5050',
+    'providerEmail', 'hm50@example.test', 'subscriptionId', 'chan50s',
+    'webhookSecretEnvelope', pg_temp.envelope('token50s'), 'subscriptionResourceId', 'res-50s',
+    'subscriptionExpiresAt', now() + interval '7 days')),
+  'settled', 'the reconnect settles while the renewal is watching');
+select is(private.flag_google_calendar_channel_at_risk(pg_temp.u(50), pg_temp.u(94), true, 'google_calendar_forbidden'),
+  'claim_lost', 'a renewal watch that failed under the replaced credential flags nothing');
+select is(private.settle_google_calendar_channel(pg_temp.u(50), pg_temp.u(94), 'chan50b', 'res-50b',
+  now() + interval '7 days'), '{"outcome":"claim_lost"}'::jsonb,
+  'a renewal settle after the reconnect does not replace the reconnect''s channel');
+set local role provena_migrator;
+select ok((select a.subscription_id = 'chan50s' and a.webhook_secret_envelope = pg_temp.envelope('token50s')
+    and a.subscription_resource_id = 'res-50s' and a.subscription_lost_at is null
+    and a.pending_subscription_id is null and a.pending_webhook_secret_envelope is null
+    and a.renewal_claim_token is null and a.renewal_claimed_at is null and c.status = 'connected'
+  from app.booking_accounts a join app.provider_connections c on c.id = a.provider_connection_id
+  where a.provider_connection_id = pg_temp.u(50)),
+  'the reconnect keeps its channel and clears the staged one and the renewal claim');
+set local role provena_worker;
+select is(private.load_google_calendar_channel_token(pg_temp.id('pub50'), 'chan50b'), null,
+  'pings on the channel the renewal staged no longer authenticate after the reconnect');
+select is(private.load_google_calendar_channel_token(pg_temp.id('pub50'), 'chan50s'), pg_temp.envelope('token50s'),
+  'pings on the reconnect''s channel authenticate');
+
+-- 13. A finished teardown keeps no staged channel or renewal claim.
+set local role provena_migrator;
+update app.booking_accounts set renewal_claim_token = pg_temp.u(96), renewal_claimed_at = now()
+where provider_connection_id = pg_temp.u(50);
+set local role provena_worker;
+select is(private.store_google_calendar_channel(pg_temp.u(50), pg_temp.u(96), 'chan50c', pg_temp.envelope('token50c')),
+  '{"outcome":"stored"}'::jsonb, 'a renewal stages a channel before the disconnect');
+set local role provena_migrator;
+update app.booking_accounts set work_operation = 'teardown', work_status = 'claimed', claim_token = pg_temp.u(97),
+  claimed_at = now()
+where provider_connection_id = pg_temp.u(50);
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(50), pg_temp.u(97),
+  '{"outcome":"torn_down"}'::jsonb), 'settled', 'the teardown finishes');
+set local role provena_migrator;
+select ok((select pending_subscription_id is null and pending_webhook_secret_envelope is null
+    and renewal_claim_token is null and renewal_claimed_at is null
+    and subscription_id is null and webhook_secret_envelope is null
+  from app.booking_accounts where provider_connection_id = pg_temp.u(50)),
+  'the teardown clears the staged channel, its token and the renewal claim');
 set local role provena_worker;
 select * from finish();
 rollback;

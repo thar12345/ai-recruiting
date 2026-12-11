@@ -22,11 +22,11 @@ import {
   type TriageQueryExecutor,
 } from "./triage-repository-values.ts";
 
-/** `private.booking_identifier_is_valid('google_calendar', 'subscription', …)`. */
 /** A provider error code, as the doors accept it. */
 const errorCodePattern = /^[a-z][a-z0-9_]{0,63}$/u;
 /** The renewal claim accepts between 1 and 50 connections per call. */
 const maximumClaimLimit = 50;
+/** `private.booking_identifier_is_valid('google_calendar', 'subscription', …)`. */
 const channelIdPattern = /^[A-Za-z0-9_-]{1,64}$/u;
 /** `private.booking_identifier_is_valid('google_calendar', 'booking_uid', …)`. */
 const eventIdPattern = /^[A-Za-z0-9_-]{1,1024}$/u;

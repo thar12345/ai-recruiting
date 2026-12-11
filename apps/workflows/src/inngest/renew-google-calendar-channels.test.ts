@@ -189,6 +189,11 @@ describe("renew-google-calendar-channels-v1", () => {
       connections: 2,
       outcomes: { failed: 1, renewed: 1 },
     });
+    expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { permanent: false, errorCode: "google_calendar_renewal_failed" },
+    );
   });
 
   it("retries a transient watch failure", async () => {

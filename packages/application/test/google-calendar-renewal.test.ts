@@ -411,21 +411,100 @@ describe("renewGoogleCalendarChannel", () => {
       retryable: false,
     });
     expect(r.provider.watchCalendar).not.toHaveBeenCalled();
+    expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      { permanent: true, errorCode: "google_calendar_channel_invalid" },
+    );
   });
 
-  it("fails without a retry or a stop when the door refuses the watched channel", async () => {
+  it("discards and stops the watched channel when the door refuses it, and flags it", async () => {
     const r = rig();
-    vi.mocked(r.store.settleGoogleCalendarChannel).mockResolvedValueOnce({
-      outcome: "invalid_request",
-    });
+    vi.mocked(r.store.settleGoogleCalendarChannel).mockImplementationOnce(
+      async () => {
+        r.calls.push("settle");
+        return { outcome: "invalid_request" };
+      },
+    );
     expect(
       await renewGoogleCalendarChannel(r.deps, claim, claimToken),
     ).toMatchObject({
       outcome: "failed",
       errorCode: "google_calendar_channel_invalid",
       retryable: false,
+      stopErrorCode: null,
     });
-    expect(r.provider.stopChannel).not.toHaveBeenCalled();
+    expect(r.calls).toEqual([
+      "store",
+      "watch",
+      "settle",
+      "discard",
+      "stop",
+      "flag",
+    ]);
+    expect(vi.mocked(r.provider.stopChannel).mock.calls).toEqual([
+      ["access-1", { channelId: newChannelId, resourceId: "resource-new" }],
+    ]);
+    expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      { permanent: true, errorCode: "google_calendar_channel_invalid" },
+    );
+  });
+
+  it("stops the watched channel when a settle throws and the discard proves it never went live", async () => {
+    const r = rig();
+    vi.mocked(r.store.settleGoogleCalendarChannel).mockRejectedValueOnce(
+      new Error("database_unavailable"),
+    );
+    await expect(
+      renewGoogleCalendarChannel(r.deps, claim, claimToken),
+    ).rejects.toThrow("database_unavailable");
+    expect(r.store.discardGoogleCalendarChannel).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      newChannelId,
+    );
+    expect(vi.mocked(r.provider.stopChannel).mock.calls).toEqual([
+      ["access-1", { channelId: newChannelId, resourceId: "resource-new" }],
+    ]);
+  });
+
+  it("leaves the watched channel when a thrown settle may have committed", async () => {
+    for (const discard of [
+      () => Promise.resolve("claim_lost" as const),
+      () => Promise.reject(new Error("database_unavailable")),
+    ]) {
+      const r = rig();
+      vi.mocked(r.store.settleGoogleCalendarChannel).mockRejectedValueOnce(
+        new Error("connection_reset"),
+      );
+      vi.mocked(r.store.discardGoogleCalendarChannel).mockImplementationOnce(
+        discard,
+      );
+      await expect(
+        renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      ).rejects.toThrow("connection_reset");
+      expect(r.provider.stopChannel).not.toHaveBeenCalled();
+    }
+  });
+
+  it("flags a token failure for the door to judge", async () => {
+    const r = rig("2026-12-10T03:00:30.000Z");
+    vi.mocked(r.provider.refreshTokens).mockResolvedValueOnce({
+      outcome: "failed",
+      errorCode: "google_calendar_unavailable",
+      retryable: true,
+    });
+    expect(
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+    ).toMatchObject({ outcome: "failed", retryable: true });
+    expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      { permanent: false, errorCode: "google_calendar_unavailable" },
+    );
+    expect(r.provider.watchCalendar).not.toHaveBeenCalled();
   });
 
   it("asks for a retry while another run holds the token lease", async () => {
@@ -436,7 +515,12 @@ describe("renewGoogleCalendarChannel", () => {
     expect(
       await renewGoogleCalendarChannel(r.deps, claim, claimToken),
     ).toMatchObject({ outcome: "retry", retryable: true });
-    expect(r.calls).toEqual([]);
+    expect(r.calls).toEqual(["flag"]);
+    expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      { permanent: false, errorCode: expect.any(String) },
+    );
   });
 
   it("returns no token or address", async () => {

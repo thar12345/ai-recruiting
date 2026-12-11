@@ -156,6 +156,16 @@ export async function renewGoogleCalendarChannel(
       errorCode: "google_calendar_channel_invalid",
       retryable: false,
     });
+  // Best effort, and only for a failure the next run might not fix in time:
+  // the door marks the subscription lost when the failure is permanent or the
+  // live channel has a day or less left.
+  const flag = (permanent: boolean, errorCode: string) =>
+    deps.store
+      .flagGoogleCalendarChannelAtRisk(claim.connectionId, claimToken, {
+        permanent,
+        errorCode,
+      })
+      .catch(() => undefined);
   const token = await googleCalendarUsableAccessToken(
     deps,
     claim.connectionId,
@@ -166,13 +176,17 @@ export async function renewGoogleCalendarChannel(
     return done("credential_rejected", {
       errorCode: "google_calendar_credential_rejected",
     });
-  if (token.outcome === "retry")
+  if (token.outcome === "retry") {
+    await flag(false, token.errorCode);
     return done("retry", { errorCode: token.errorCode, retryable: true });
-  if (token.outcome === "failed")
+  }
+  if (token.outcome === "failed") {
+    await flag(!token.retryable, token.errorCode);
     return done("failed", {
       errorCode: token.errorCode,
       retryable: token.retryable,
     });
+  }
 
   const channelId = deps.newChannelId();
   const channelToken = deps.newChannelToken();
@@ -183,7 +197,10 @@ export async function renewGoogleCalendarChannel(
     deps.cipher.encrypt("webhook_secret", channelToken),
   );
   if (stored === "unavailable") return done("unavailable");
-  if (stored === "invalid_request") return invalidChannel();
+  if (stored === "invalid_request") {
+    await flag(true, "google_calendar_channel_invalid");
+    return invalidChannel();
+  }
   if (stored !== "stored") return done("claim_lost");
   const watched = await deps.provider.watchCalendar(token.accessToken, {
     channelId,
@@ -199,12 +216,7 @@ export async function renewGoogleCalendarChannel(
     // A refused credential is the sync's to revoke; any other refusal that
     // will not pass on a retry, or a channel about to lapse, is surfaced.
     if (watched.outcome === "failed")
-      await deps.store
-        .flagGoogleCalendarChannelAtRisk(claim.connectionId, claimToken, {
-          permanent: !watched.retryable,
-          errorCode: watched.errorCode,
-        })
-        .catch(() => undefined);
+      await flag(!watched.retryable, watched.errorCode);
     return watched.outcome === "unauthorized"
       ? done("credential_rejected", {
           errorCode: "google_calendar_credential_rejected",
@@ -214,16 +226,6 @@ export async function renewGoogleCalendarChannel(
           retryable: watched.retryable,
         });
   }
-  const settled = await deps.store.settleGoogleCalendarChannel(
-    claim.connectionId,
-    claimToken,
-    {
-      channelId,
-      resourceId: watched.value.resourceId,
-      expiresAt: watched.value.expiresAt.toISOString(),
-    },
-  );
-  if (settled.outcome === "invalid_request") return invalidChannel();
   const stop = async (
     channel: Readonly<{ channelId: string; resourceId: string }>,
   ): Promise<string | null> => {
@@ -233,15 +235,47 @@ export async function renewGoogleCalendarChannel(
       ? "google_calendar_credential_rejected"
       : stopped.errorCode;
   };
+  const watchedChannel = { channelId, resourceId: watched.value.resourceId };
+  // The watched channel is stopped only once discarding it proves it never
+  // became live: a discard under this claim means no settle took it.
+  const abandon = async (): Promise<string | null> =>
+    (await deps.store.discardGoogleCalendarChannel(
+      claim.connectionId,
+      claimToken,
+      channelId,
+    )) === "discarded"
+      ? stop(watchedChannel)
+      : null;
+  let settled: GoogleCalendarChannelSettled;
+  try {
+    settled = await deps.store.settleGoogleCalendarChannel(
+      claim.connectionId,
+      claimToken,
+      {
+        channelId,
+        resourceId: watched.value.resourceId,
+        expiresAt: watched.value.expiresAt.toISOString(),
+      },
+    );
+  } catch (error) {
+    // A settle that may have committed releases the claim, so the discard
+    // reports claim_lost and the channel is left live.
+    await abandon().catch(() => null);
+    throw error;
+  }
+  if (settled.outcome === "invalid_request") {
+    const stopErrorCode = await abandon().catch(
+      () => "google_calendar_channel_discard_failed",
+    );
+    await flag(true, "google_calendar_channel_invalid");
+    return { ...invalidChannel(), stopErrorCode };
+  }
   // A setup or teardown, or another renewal, now owns the connection's
   // channels; the one this run opened is its own to stop, and the live one is
   // left to whoever holds the connection.
   if (settled.outcome !== "settled")
     return done(settled.outcome, {
-      stopErrorCode: await stop({
-        channelId,
-        resourceId: watched.value.resourceId,
-      }),
+      stopErrorCode: await stop(watchedChannel),
     });
   const { previousChannelId, previousResourceId } = settled;
   return done("renewed", {

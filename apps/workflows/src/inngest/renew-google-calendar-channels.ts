@@ -91,9 +91,20 @@ export function createRenewGoogleCalendarChannels(
               } catch {
                 // Run history keeps the code only: a driver error can carry
                 // values. The last attempt settles for this connection, so the
-                // run goes on to the others it claimed.
+                // run goes on to the others it claimed, and surfaces a channel
+                // with a day or less left.
                 if (attempt < renewGoogleCalendarChannelsRetries)
                   throw new Error("google_calendar_renewal_failed");
+                await deps.store
+                  .flagGoogleCalendarChannelAtRisk(
+                    claim.connectionId,
+                    claimToken,
+                    {
+                      permanent: false,
+                      errorCode: "google_calendar_renewal_failed",
+                    },
+                  )
+                  .catch(() => undefined);
                 return "failed" as const;
               }
               workflowsLogger.info(
