@@ -130,7 +130,10 @@ describe("booking connection work", () => {
       },
       null,
     );
-    expect(result).toMatchObject({ outcome: "connected", provider: "calendly" });
+    expect(result).toMatchObject({
+      outcome: "connected",
+      provider: "calendly",
+    });
     expect(calcom.obtainTokens).not.toHaveBeenCalled();
     expect(calendly.obtainTokens).toHaveBeenCalledWith({
       kind: "authorization_code",
@@ -143,7 +146,11 @@ describe("booking connection work", () => {
     const port = adapter({
       obtainTokens: vi.fn().mockResolvedValue({
         outcome: "ok",
-        value: { accessToken: "cal_live_key", refreshToken: null, expiresAt: null },
+        value: {
+          accessToken: "cal_live_key",
+          refreshToken: null,
+          expiresAt: null,
+        },
       }),
     });
     const { result, settle } = run(claim(), port);
@@ -214,7 +221,10 @@ describe("booking connection work", () => {
       }),
     });
     const again = run(
-      claim({ authKind: "oauth", credentialEnvelope: "enc:authorization_code:c" }),
+      claim({
+        authKind: "oauth",
+        credentialEnvelope: "enc:authorization_code:c",
+      }),
       failing,
     );
     await expect(again.result).resolves.toMatchObject({ outcome: "failed" });
@@ -275,7 +285,10 @@ describe("booking connection work", () => {
       errorCode: "calcom_call_failed",
     });
     const oauth = run(
-      claim({ authKind: "oauth", credentialEnvelope: "enc:authorization_code:c" }),
+      claim({
+        authKind: "oauth",
+        credentialEnvelope: "enc:authorization_code:c",
+      }),
       throwing,
     );
     await expect(oauth.result).resolves.toMatchObject({ outcome: "failed" });
@@ -357,9 +370,9 @@ describe("booking connection work", () => {
           .fn()
           .mockResolvedValue({ outcome: "unauthorized", status: 401 }),
       });
-      await expect(run(teardown(), deleteRefused).result).resolves.toMatchObject(
-        { outcome: "torn_down" },
-      );
+      await expect(
+        run(teardown(), deleteRefused).result,
+      ).resolves.toMatchObject({ outcome: "torn_down" });
     });
 
     it("retries a failed delete and fails closed without a token", async () => {

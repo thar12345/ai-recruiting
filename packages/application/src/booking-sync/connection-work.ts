@@ -89,13 +89,11 @@ async function setup(
   let credential: BookingCredential;
   if (claim.authKind === "api_key") {
     const key = cipher.decrypt("api_key", claim.credentialEnvelope);
-    if (key === null) return failure(`${provider}_credential_unreadable`, false);
+    if (key === null)
+      return failure(`${provider}_credential_unreadable`, false);
     credential = { kind: "api_key", apiKey: key };
   } else {
-    const code = cipher.decrypt(
-      "authorization_code",
-      claim.credentialEnvelope,
-    );
+    const code = cipher.decrypt("authorization_code", claim.credentialEnvelope);
     const verifier =
       claim.verifierEnvelope === null
         ? null
@@ -203,12 +201,10 @@ async function claimDue(
   deps: BookingConnectionWorkDependencies,
   connectionId: string | null,
   claimToken: string,
-): Promise<
-  Readonly<{
-    claim: BookingConnectionWorkClaim;
-    runtime: BookingProviderRuntime;
-  }> | null
-> {
+): Promise<Readonly<{
+  claim: BookingConnectionWorkClaim;
+  runtime: BookingProviderRuntime;
+}> | null> {
   for (const [provider, runtime] of Object.entries(deps.providers) as [
     BookingProvider,
     BookingProviderRuntime | undefined,

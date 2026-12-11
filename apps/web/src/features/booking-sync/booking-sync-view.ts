@@ -1,5 +1,6 @@
 import type {
   BookingConnectionList,
+  BookingHiringManager,
   PublicBookingInvitation,
 } from "@provena/application";
 import type { BookingLinkTool, BookingProvider } from "@provena/contracts";
@@ -77,6 +78,23 @@ export const otherProviderRefusalQuery = Object.freeze({
   name: "setup",
   value: "other_provider",
 });
+
+/**
+ * The hiring manager's connection while it can sync: connected, needing
+ * attention, or being set up. A disconnected, revoked or abandoned one names
+ * no tool the Roles' links could be compared with.
+ */
+export function liveBookingConnection(
+  manager: Pick<BookingHiringManager, "connection">,
+): BookingHiringManager["connection"] {
+  const connection = manager.connection;
+  if (connection === null) return null;
+  return connection.status === "connected" ||
+    connection.status === "degraded" ||
+    (connection.status === "pending" && connection.workOperation === "setup")
+    ? connection
+    : null;
+}
 
 /**
  * Whether a connection sees the bookings a Role's link makes. A Google

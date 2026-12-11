@@ -35,7 +35,9 @@ function store(
 
 describe("cal.com booking alert", () => {
   it("states the meeting in the Role's time zone and links the Role", () => {
-    expect(composeMeetingBookingAlert(content, "https://app.example.test")).toBe(
+    expect(
+      composeMeetingBookingAlert(content, "https://app.example.test"),
+    ).toBe(
       `Ada Synthetic booked a call for Engineer at Links Co: Tue, Dec 1, 10:00 AM EST. https://app.example.test/roles/${roleId}/candidates`,
     );
     expect(

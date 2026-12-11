@@ -141,10 +141,12 @@ export interface BookingConnectionPort {
   submitCalcomApiKey(
     tokenHash: string,
     keyEnvelope: string,
-  ): Promise<Exclude<
-    PublicBookingCommandResult,
-    { outcome: "already_connected_other_provider" }
-  >>;
+  ): Promise<
+    Exclude<
+      PublicBookingCommandResult,
+      { outcome: "already_connected_other_provider" }
+    >
+  >;
   beginBookingOAuth(
     provider: BookingProvider,
     command: Readonly<{
@@ -430,7 +432,11 @@ export type BookingSyncClaim = Readonly<{
 }>;
 
 export type BookingSyncResult =
-  | Readonly<{ outcome: "reconciled"; cursor: string; syncToken: string | null }>
+  | Readonly<{
+      outcome: "reconciled";
+      cursor: string;
+      syncToken: string | null;
+    }>
   | Readonly<{ outcome: "failed"; errorCode: string; revoked: boolean }>;
 
 export interface BookingSyncStore {
@@ -459,12 +465,10 @@ export interface BookingSyncStore {
  * introduced or later, for a provider whose catch-up queries per candidate.
  * Read inside the sync step and never returned from it. */
 export interface BookingSyncContextStore {
-  loadBookingSyncContext(connectionId: string): Promise<
-    Readonly<{
-      providerUserId: string;
-      candidateEmails: readonly string[];
-    }> | null
-  >;
+  loadBookingSyncContext(connectionId: string): Promise<Readonly<{
+    providerUserId: string;
+    candidateEmails: readonly string[];
+  }> | null>;
 }
 
 export type BookingInboxDelivery = Readonly<{

@@ -103,9 +103,8 @@ export async function syncBookingConnection(
     candidateEmails: readonly string[];
   }> = { providerUserId: null, candidateEmails: [] };
   if (runtime.needsCandidateEmails) {
-    const loaded = (await deps.context?.loadBookingSyncContext(
-      claim.connectionId,
-    )) ?? null;
+    const loaded =
+      (await deps.context?.loadBookingSyncContext(claim.connectionId)) ?? null;
     if (loaded === null) return failed(`${provider}_sync_context_unavailable`);
     context = loaded;
   }

@@ -138,7 +138,11 @@ describe("booking sync", () => {
     expect(store.finishBookingSync).toHaveBeenCalledWith(
       connectionId,
       claimToken,
-      { outcome: "reconciled", cursor: "2026-11-22T00:00:00Z", syncToken: null },
+      {
+        outcome: "reconciled",
+        cursor: "2026-11-22T00:00:00Z",
+        syncToken: null,
+      },
     );
     expect(store.takeBookingTokenLease).not.toHaveBeenCalled();
   });
@@ -199,7 +203,11 @@ describe("booking sync", () => {
     expect(store.finishBookingSync).toHaveBeenCalledWith(
       connectionId,
       claimToken,
-      { outcome: "failed", errorCode: "calcom_credential_rejected", revoked: true },
+      {
+        outcome: "failed",
+        errorCode: "calcom_credential_rejected",
+        revoked: true,
+      },
     );
   });
 

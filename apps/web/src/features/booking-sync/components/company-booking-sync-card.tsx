@@ -33,6 +33,7 @@ import {
   idleBookingDisconnectState,
   idleBookingInviteState,
   linkToolFitsConnection,
+  liveBookingConnection,
 } from "../booking-sync-view";
 import { AmbiguousMeetingBookings } from "./ambiguous-meeting-bookings";
 
@@ -139,10 +140,7 @@ function RoleLinks({ manager }: Readonly<{ manager: BookingHiringManager }>) {
   const t = useTranslations("Product.Company.bookingSync");
   const providers = useTranslations("Product.BookingSync.providers");
   const tools = useTranslations("Product.BookingSync.linkTools");
-  const connection =
-    manager.connection !== null && manager.connection.status !== "disconnected"
-      ? manager.connection
-      : null;
+  const connection = liveBookingConnection(manager);
   if (manager.roles.length === 0) return null;
   return (
     <ul className="flex min-w-0 flex-col gap-1.5" aria-label={t("rolesLabel")}>
@@ -214,6 +212,7 @@ function HiringManagerRow({
     idleBookingDisconnectState,
   );
   const status = bookingStatus(manager);
+  const live = liveBookingConnection(manager);
   const error =
     invite.status === "error"
       ? invite.code
@@ -240,12 +239,10 @@ function HiringManagerRow({
         </div>
         <Badge variant={badgeVariant[status]}>{t(`status.${status}`)}</Badge>
       </div>
-      {manager.connection !== null ? (
+      {live !== null ? (
         <p className="type-caption text-muted-foreground">
           {t("connectionProvider", {
-            provider: providers(
-              bookingProviderLabelKeys[manager.connection.provider],
-            ),
+            provider: providers(bookingProviderLabelKeys[live.provider]),
           })}
         </p>
       ) : null}

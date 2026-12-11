@@ -77,6 +77,30 @@ describe("booking token lease", () => {
     );
   });
 
+  it("keeps the stored refresh token when the provider does not rotate it", async () => {
+    const store = leaseStore();
+    const port = adapter({
+      refreshTokens: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: { accessToken: "fresh", refreshToken: null, expiresAt: null },
+      }),
+    });
+    await expect(use(store, port)).resolves.toEqual({
+      ok: true,
+      token: "fresh",
+    });
+    expect(store.storeBookingTokens).toHaveBeenCalledWith(
+      connectionId,
+      leaseToken,
+      {
+        previousRefreshTokenEnvelope: "enc:refresh_token:rt",
+        accessTokenEnvelope: "enc:access_token:fresh",
+        refreshTokenEnvelope: "enc:refresh_token:rt",
+        accessTokenExpiresAt: null,
+      },
+    );
+  });
+
   it("reuses tokens another run already refreshed", async () => {
     const store = leaseStore({
       takeBookingTokenLease: vi.fn().mockResolvedValue({

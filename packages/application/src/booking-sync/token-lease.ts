@@ -57,7 +57,10 @@ export async function usableBookingAccessToken(
     connection.authKind !== "oauth" ||
     !bookingTokenExpired(connection.accessTokenExpiresAt, deps.now())
   ) {
-    const token = cipher.decrypt("access_token", connection.accessTokenEnvelope);
+    const token = cipher.decrypt(
+      "access_token",
+      connection.accessTokenEnvelope,
+    );
     return token === null
       ? { ok: false, reason: "unreadable" }
       : { ok: true, token };
@@ -93,9 +96,11 @@ export async function usableBookingAccessToken(
           "access_token",
           refreshed.value.accessToken,
         ),
+        // A provider that does not rotate the refresh token omits it; the
+        // stored one stays valid and must not be erased.
         refreshTokenEnvelope:
           refreshed.value.refreshToken === null
-            ? null
+            ? lease.refreshTokenEnvelope
             : cipher.encrypt("refresh_token", refreshed.value.refreshToken),
         accessTokenExpiresAt: refreshed.value.expiresAt?.toISOString() ?? null,
       },

@@ -217,7 +217,7 @@ describe("public booking connection page", () => {
     );
   });
 
-  it("explains a callback refused for another provider, even when it cannot name it", () => {
+  it("explains a callback refused for another provider only while that provider is live", () => {
     const { unmount } = renderWithIntl(
       <PublicBookingConnection
         data={view("pending")}
@@ -225,7 +225,8 @@ describe("public booking connection page", () => {
         refusedForOtherProvider
       />,
     );
-    expect(screen.getByText(copy.otherProvider.unknownTitle)).toBeVisible();
+    // The other connection was disconnected since: the refusal no longer holds.
+    expect(screen.queryByText(copy.otherProvider.unknownTitle)).toBeNull();
     unmount();
     renderWithIntl(
       <PublicBookingConnection
@@ -408,6 +409,45 @@ describe("Company booking sync card", () => {
       container.querySelectorAll("[data-booking-link-mismatch]"),
     ).toHaveLength(0);
   });
+
+  it.each([
+    ["revoked", null],
+    ["disconnected", null],
+    ["pending", null],
+    ["pending", "setup"],
+    ["degraded", null],
+  ] as const)(
+    "names the provider and compares links only while a %s connection (%s) can sync",
+    (status, workOperation) => {
+      const live =
+        status === "degraded" ||
+        (status === "pending" && workOperation === "setup");
+      const { container } = renderWithIntl(
+        <CompanyBookingSyncCard
+          view={{
+            outcome: "loaded",
+            companyId: id,
+            hiringManagers: [
+              manager({
+                roles: [
+                  { roleId: id, title: "Engineer", linkTool: "calendly" },
+                ],
+                connection: { ...connection, status, workOperation },
+              }),
+            ],
+          }}
+        />,
+      );
+      expect(
+        screen.queryByText(
+          fill(card.connectionProvider, { provider: providerNames.calcom }),
+        ) !== null,
+      ).toBe(live);
+      expect(
+        container.querySelectorAll("[data-booking-link-mismatch]"),
+      ).toHaveLength(live ? 1 : 0);
+    },
+  );
 
   it("explains an empty Company", () => {
     renderWithIntl(

@@ -210,8 +210,8 @@ export function PublicBookingConnection({
   const heldBy: Readonly<{ provider: BookingProvider | null }> | null =
     refusal !== null
       ? { provider: refusal.provider ?? liveProvider }
-      : refusedForOtherProvider ||
-          (liveProvider !== null && openOffers.length < offers.length)
+      : liveProvider !== null &&
+          (refusedForOtherProvider || openOffers.length < offers.length)
         ? { provider: liveProvider }
         : null;
 
