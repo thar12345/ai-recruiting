@@ -124,6 +124,7 @@ function rig(
               webhookUrl: (id) =>
                 `https://workflows.example.test/api/webhooks/calcom/${id}`,
               needsCandidateEmails: false,
+              catchUp: true,
               repairsSubscription: false,
             },
           },

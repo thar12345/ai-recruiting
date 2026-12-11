@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { BookingLinkTool, BookingProvider } from "@provena/contracts";
 
 import {
+  bookingFailureReason,
   calendlyLinkNotOwned,
   linkToolFitsConnection,
+  readSignInRefusal,
+  signInRefusalFor,
 } from "./booking-sync-view";
 
 describe("a Role's link tool against the hiring manager's connection", () => {
@@ -24,6 +27,62 @@ describe("a Role's link tool against the hiring manager's connection", () => {
     [null, "calendly", true],
   ])("a %s link with a %s connection fits: %s", (tool, provider, fits) => {
     expect(linkToolFitsConnection(tool, provider)).toBe(fits);
+  });
+});
+
+describe("a worker error code as the page explains it", () => {
+  it.each([
+    ["google_calendar_scope_missing", "google_calendar", "scopeMissing"],
+    ["calendly_scope_missing", "calendly", "scopeMissing"],
+    ["google_calendar_too_many_events", "google_calendar", "tooManyEvents"],
+    [
+      "google_calendar_refresh_token_missing",
+      "google_calendar",
+      "refreshTokenMissing",
+    ],
+    ["google_calendar_oauth_rejected", "google_calendar", "oauthRejected"],
+    ["calcom_oauth_rejected", "calcom", "oauthRejected"],
+    [
+      "google_calendar_credential_rejected",
+      "google_calendar",
+      "credentialRejected",
+    ],
+    [
+      "google_calendar_credential_rejected_profile_401",
+      "google_calendar",
+      "credentialRejected",
+    ],
+  ])("reads %s", (code, provider, reason) => {
+    expect(bookingFailureReason(code)).toEqual({ provider, reason });
+  });
+
+  it.each([
+    null,
+    "webhook_unhealthy",
+    "google_calendar_id_token_invalid",
+    "google_calendar_credential_rejectedx",
+    "outlook_scope_missing",
+    "scope_missing",
+  ])("gives no reason for %s", (code) => {
+    expect(bookingFailureReason(code)).toBeNull();
+  });
+});
+
+describe("a provider's sign-in refusal", () => {
+  it.each([
+    ["access_denied", "declined"],
+    ["admin_policy_enforced", "admin_blocked"],
+    ["server_error", "failed"],
+    ["<script>", "failed"],
+  ])("maps %s to %s", (error, refusal) => {
+    expect(signInRefusalFor(error)).toBe(refusal);
+  });
+
+  it("reads only the refusals the callback writes", () => {
+    for (const value of ["declined", "admin_blocked", "failed"])
+      expect(readSignInRefusal(value)).toBe(value);
+    for (const value of [undefined, "other_provider", ["declined"], "x"])
+      expect(readSignInRefusal(value)).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   config: vi.fn(),
   create: vi.fn(),
   load: vi.fn(),
+  abandoned: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/config/web-server", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/lib/auth/require-member", () => ({
 }));
 
 import { createBookingSecretCipher } from "@provena/integrations/booking-sync/ingress";
+import { googleCalendarCallbackPath } from "@provena/integrations/google-calendar/ingress";
 
 import { bookingOAuthReturns } from "./booking-oauth-return";
 import { loadPublicBookingInvitationData } from "./booking-sync-data";
@@ -36,6 +38,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.create.mockReturnValue({
     loadBookingInvitation: mocks.load,
+    loadAbandonedBookingOAuth: mocks.abandoned,
     close: vi.fn().mockResolvedValue(undefined),
   });
 });
@@ -86,6 +89,67 @@ describe("booking provider runtimes", () => {
     );
     expect(consent.searchParams.get("code_challenge")).toBeNull();
     expect(consent.href).not.toContain("v".repeat(43));
+  });
+
+  it("offers Google Calendar only with its encryption key and its OAuth pair", () => {
+    const pair = { clientId: "google-client.test", clientSecret: "fake" };
+    for (const partial of [
+      { googleCalendarTokenEncryptionKey: key },
+      { googleCalendarOAuth: pair },
+    ]) {
+      mocks.config.mockReturnValue({ ...base, ...partial });
+      expect(loadBookingWebRuntimes()).toEqual({});
+    }
+    mocks.config.mockReturnValue({
+      ...base,
+      googleCalendarTokenEncryptionKey: "short",
+      googleCalendarOAuth: pair,
+    });
+    expect(loadBookingWebRuntimes()).toEqual({});
+    mocks.config.mockReturnValue({
+      ...base,
+      googleCalendarTokenEncryptionKey: key,
+      googleCalendarOAuth: pair,
+    });
+    const google = loadBookingWebRuntimes().google_calendar;
+    expect(google).toMatchObject({
+      provider: "google_calendar",
+      apiKey: false,
+    });
+    expect(google?.cipher.provider).toBe("google_calendar");
+    expect(google?.oauth?.redirectUri).toBe(
+      `https://app.example.test${googleCalendarCallbackPath}`,
+    );
+  });
+
+  it("sends Google the S256 challenge of the stored verifier, never the verifier", () => {
+    mocks.config.mockReturnValue({
+      ...base,
+      googleCalendarTokenEncryptionKey: key,
+      googleCalendarOAuth: {
+        clientId: "google-client.test",
+        clientSecret: "x",
+      },
+    });
+    const verifier = randomBytes(32).toString("base64url");
+    const consent = new URL(
+      loadBookingWebRuntimes().google_calendar?.oauth?.authorizationUrl(
+        "s".repeat(43),
+        verifier,
+      ) ?? "",
+    );
+    expect(consent.origin).toBe("https://accounts.google.com");
+    expect(consent.searchParams.get("code_challenge")).toBe(
+      createHash("sha256").update(verifier).digest("base64url"),
+    );
+    expect(consent.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(consent.searchParams.get("state")).toBe("s".repeat(43));
+    expect(consent.searchParams.get("client_id")).toBe("google-client.test");
+    expect(consent.searchParams.get("redirect_uri")).toBe(
+      `https://app.example.test${googleCalendarCallbackPath}`,
+    );
+    expect(consent.href).not.toContain(verifier);
+    expect(consent.href).not.toContain("client_secret");
   });
 
   it("encrypts under the provider's own key", () => {
@@ -201,6 +265,20 @@ describe("booking provider runtimes", () => {
     expect(both.calendly?.cipher.decrypt("pkce_verifier", envelope)).toBe(
       "v".repeat(43),
     );
+    mocks.config.mockReturnValue({
+      ...base,
+      googleCalendarTokenEncryptionKey: key,
+      googleCalendarOAuth: {
+        clientId: "google-client.test",
+        clientSecret: "x",
+      },
+      calcomTokenEncryptionKey: key,
+    });
+    expect(
+      offeredBookingProviders(loadBookingWebRuntimes()).map(
+        (runtime) => runtime.provider,
+      ),
+    ).toEqual(["calcom", "google_calendar"]);
   });
 });
 
@@ -214,6 +292,22 @@ describe("the hiring manager's link data", () => {
         providers: [{ provider: "calcom", oauth: false, apiKey: true }],
       },
     );
+    mocks.config.mockReturnValue({
+      ...base,
+      googleCalendarTokenEncryptionKey: key,
+      googleCalendarOAuth: {
+        clientId: "google-client.test",
+        clientSecret: "x",
+      },
+    });
+    await expect(loadPublicBookingInvitationData(token)).resolves.toMatchObject(
+      {
+        status: "ready",
+        providers: [
+          { provider: "google_calendar", oauth: true, apiKey: false },
+        ],
+      },
+    );
     mocks.config.mockReturnValue(base);
     await expect(loadPublicBookingInvitationData(token)).resolves.toEqual({
       status: "unavailable",
@@ -221,6 +315,41 @@ describe("the hiring manager's link data", () => {
     await expect(loadPublicBookingInvitationData("short")).resolves.toEqual({
       status: "unavailable",
     });
-    expect(mocks.load).toHaveBeenCalledTimes(1);
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads an abandoned sign-in only while the link can still connect", async () => {
+    mocks.config.mockReturnValue({
+      ...base,
+      googleCalendarTokenEncryptionKey: key,
+      googleCalendarOAuth: {
+        clientId: "google-client.test",
+        clientSecret: "x",
+      },
+    });
+    mocks.abandoned.mockResolvedValue("google_calendar");
+    for (const status of ["pending", "failed"]) {
+      mocks.load.mockResolvedValueOnce({ outcome: "loaded", status });
+      await expect(
+        loadPublicBookingInvitationData(token),
+      ).resolves.toMatchObject({
+        status: "ready",
+        oauthAbandonedProvider: "google_calendar",
+      });
+    }
+    expect(mocks.abandoned).toHaveBeenCalledTimes(2);
+    expect(mocks.abandoned).toHaveBeenCalledWith(mocks.load.mock.calls[0]?.[0]);
+    for (const status of ["connecting", "connected", "disconnected"]) {
+      mocks.load.mockResolvedValueOnce({ outcome: "loaded", status });
+      await expect(
+        loadPublicBookingInvitationData(token),
+      ).resolves.toMatchObject({ oauthAbandonedProvider: null });
+    }
+    expect(mocks.abandoned).toHaveBeenCalledTimes(2);
+    mocks.load.mockResolvedValueOnce({ outcome: "loaded", status: "pending" });
+    mocks.abandoned.mockRejectedValueOnce(new Error("database_unavailable"));
+    await expect(loadPublicBookingInvitationData(token)).resolves.toMatchObject(
+      { status: "ready", oauthAbandonedProvider: null },
+    );
   });
 });

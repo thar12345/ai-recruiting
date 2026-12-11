@@ -437,6 +437,11 @@ async function main() {
       },
       {
         allowed: true,
+        name: "Google Calendar connect ingress",
+        source: 'import "@provena/integrations/google-calendar/ingress";',
+      },
+      {
+        allowed: true,
         name: "Slack interactive replies",
         source: 'import "@provena/integrations/slack/interactive";',
       },
@@ -558,6 +563,11 @@ async function main() {
         allowed: false,
         name: "Calendly provider execution",
         source: 'import "@provena/integrations/calendly/execution";',
+      },
+      {
+        allowed: false,
+        name: "Google Calendar provider execution",
+        source: 'import "@provena/integrations/google-calendar/execution";',
       },
       {
         allowed: false,

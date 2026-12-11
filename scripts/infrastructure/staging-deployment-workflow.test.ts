@@ -449,8 +449,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 129/u);
-  assert.match(canonical, /[.]function_count == 129/u);
+  assert.match(candidate, /[.]function_count == 131/u);
+  assert.match(canonical, /[.]function_count == 131/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -978,6 +978,9 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "CONTACT_ENRICHMENT_ENABLED",
     "CRUSTDATA_API_KEY",
     "EXA_API_KEY",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_ID",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET",
+    "GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY",
     "HEALTHCHECK_TOKEN",
     "HEYREACH_API_KEY",
     "HEYREACH_CONNECTION_ENABLED",
@@ -1147,6 +1150,9 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "CALENDLY_TOKEN_ENCRYPTION_KEY",
     "DATABASE_URL",
     "EXA_SEARCH_AVAILABLE",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_ID",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET",
+    "GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY",
     "HEALTHCHECK_TOKEN",
     "HEYREACH_API_KEY",
     "HEYREACH_CONNECTION_ENABLED",
@@ -1274,14 +1280,14 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.doesNotMatch(workflow, /X-Inngest-Env/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 129/u);
+  assert.match(sync, /\.data[.]functionCount == 131/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
   assert.match(
     sync,
     /read-inngest-functions\.sh provena-workflows "\$\{functions_file\}"/u,
   );
   assert.doesNotMatch(sync, /functions\?limit=/u);
-  assert.match(sync, /\([.]data \| length\) == 129/u);
+  assert.match(sync, /\([.]data \| length\) == 131/u);
   assert.match(sync, /app_verified=false/u);
   assert.match(sync, /test "\$\{app_verified\}" = true/u);
   assert.match(sync, /functions_verified=false/u);
@@ -1300,10 +1306,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     /\(\[[.]data\[\][.]id\] \| sort\) == \[([\s\S]*?)\n\s+\] and/u,
   )?.[1];
   assert.ok(expectedFunctionIds);
-  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 129);
+  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 131);
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"admit-linkedin-candidates-v1",\s*"advance-autonomous-sourcing-personas-v1",\s*"advance-autonomous-sourcing-v1",\s*"backfill-market-headcount-v1",\s*"backfill-market-headcount-v1-failure",\s*"build-autonomous-sourcing-target-list-v1",\s*"build-autonomous-sourcing-target-list-v1-failure",\s*"build-context-brain-v1",\s*"build-context-brain-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"compute-tenure-baselines-v1",\s*"confirm-autonomous-sourcing-target-company-v1",\s*"confirm-autonomous-sourcing-target-company-v1-failure",\s*"connect-client-mailboxes-v1",\s*"deliver-linkedin-actions-v1",\s*"derive-person-career-facts-v1",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"draw-sourcing-label-samples-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enqueue-market-data-refresh-v1",\s*"enqueue-market-news-research-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"enrol-autonomous-sourcing-roles-v1",\s*"estimate-candidate-compensation-v1",\s*"estimate-candidate-compensation-v1-failure",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"extract-context-item-v1",\s*"extract-context-item-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"import-linkedin-profiles-v1",\s*"import-linkedin-profiles-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"notify-calcom-booking-v1",\s*"notify-interested-reply-v1",\s*"notify-interested-reply-v1-failure",\s*"notify-landing-search-request-v1",\s*"observe-linkedin-delivery-v1",\s*"poll-linkedin-inbox-v1",\s*"post-submission-card-v1",\s*"prepare-linkedin-stage-v1",\s*"process-calcom-inbox-v1",\s*"process-linkedin-controls-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"project-outcome-events-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"raise-unbooked-candidate-tasks-v1",\s*"rank-role-target-companies-v1",\s*"reconcile-calcom-bookings-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-agent-transcripts-v1",\s*"redact-context-items-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"refresh-market-company-enrichment-v1",\s*"refresh-market-company-v1",\s*"refresh-market-company-v1-failure",\s*"refresh-person-profile-v1",\s*"refresh-talent-pool-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"replay-autonomous-sourcing-fit-judgement-v1",\s*"replay-autonomous-sourcing-fit-judgement-v1-failure",\s*"replay-autonomous-sourcing-judgement-v1",\s*"replay-autonomous-sourcing-judgement-v1-failure",\s*"request-linkedin-enrollment-stage-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"research-market-news-v1",\s*"research-market-news-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"run-autonomous-sourcing-cycle-v1",\s*"run-autonomous-sourcing-cycle-v1-failure",\s*"run-autonomous-sourcing-persona-cycle-v1",\s*"run-autonomous-sourcing-persona-cycle-v1-failure",\s*"run-market-refresh-request-v1",\s*"run-market-refresh-request-v1-failure",\s*"run-role-talent-study-v1",\s*"send-linkedin-reply-v1",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"setup-calcom-connection-v1",\s*"stop-enrollment-v1",\s*"sweep-context-requests-v1",\s*"sweep-linkedin-replies-v1",\s*"sweep-talent-intelligence-v1",\s*"sync-slack-threads-v1",\s*"track-market-company-v1",\s*"track-market-company-v1-failure",\s*"update-autonomous-sourcing-learnings-v1",\s*"update-autonomous-sourcing-learnings-v1-failure",\s*"update-submission-card-v1",\s*"write-autonomous-sourcing-personas-v1",\s*"write-autonomous-sourcing-personas-v1-failure"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"admit-linkedin-candidates-v1",\s*"advance-autonomous-sourcing-personas-v1",\s*"advance-autonomous-sourcing-v1",\s*"backfill-market-headcount-v1",\s*"backfill-market-headcount-v1-failure",\s*"build-autonomous-sourcing-target-list-v1",\s*"build-autonomous-sourcing-target-list-v1-failure",\s*"build-context-brain-v1",\s*"build-context-brain-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"compute-tenure-baselines-v1",\s*"confirm-autonomous-sourcing-target-company-v1",\s*"confirm-autonomous-sourcing-target-company-v1-failure",\s*"connect-client-mailboxes-v1",\s*"deliver-linkedin-actions-v1",\s*"derive-person-career-facts-v1",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"draw-sourcing-label-samples-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enqueue-market-data-refresh-v1",\s*"enqueue-market-news-research-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"enrol-autonomous-sourcing-roles-v1",\s*"estimate-candidate-compensation-v1",\s*"estimate-candidate-compensation-v1-failure",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"extract-context-item-v1",\s*"extract-context-item-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"import-linkedin-profiles-v1",\s*"import-linkedin-profiles-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"notify-calcom-booking-v1",\s*"notify-interested-reply-v1",\s*"notify-interested-reply-v1-failure",\s*"notify-landing-search-request-v1",\s*"observe-linkedin-delivery-v1",\s*"poll-linkedin-inbox-v1",\s*"post-submission-card-v1",\s*"prepare-linkedin-stage-v1",\s*"process-calcom-inbox-v1",\s*"process-linkedin-controls-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"project-outcome-events-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"raise-unbooked-candidate-tasks-v1",\s*"rank-role-target-companies-v1",\s*"reconcile-calcom-bookings-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-agent-transcripts-v1",\s*"redact-context-items-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"refresh-market-company-enrichment-v1",\s*"refresh-market-company-v1",\s*"refresh-market-company-v1-failure",\s*"refresh-person-profile-v1",\s*"refresh-talent-pool-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"replay-autonomous-sourcing-fit-judgement-v1",\s*"replay-autonomous-sourcing-fit-judgement-v1-failure",\s*"replay-autonomous-sourcing-judgement-v1",\s*"replay-autonomous-sourcing-judgement-v1-failure",\s*"request-linkedin-enrollment-stage-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"research-market-news-v1",\s*"research-market-news-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"run-autonomous-sourcing-cycle-v1",\s*"run-autonomous-sourcing-cycle-v1-failure",\s*"run-autonomous-sourcing-persona-cycle-v1",\s*"run-autonomous-sourcing-persona-cycle-v1-failure",\s*"run-market-refresh-request-v1",\s*"run-market-refresh-request-v1-failure",\s*"run-role-talent-study-v1",\s*"send-linkedin-reply-v1",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"setup-calcom-connection-v1",\s*"stop-enrollment-v1",\s*"sweep-context-requests-v1",\s*"sweep-google-calendar-syncs-v1",\s*"sweep-linkedin-replies-v1",\s*"sweep-talent-intelligence-v1",\s*"sync-google-calendar-v1",\s*"sync-slack-threads-v1",\s*"track-market-company-v1",\s*"track-market-company-v1-failure",\s*"update-autonomous-sourcing-learnings-v1",\s*"update-autonomous-sourcing-learnings-v1-failure",\s*"update-submission-card-v1",\s*"write-autonomous-sourcing-personas-v1",\s*"write-autonomous-sourcing-personas-v1-failure"\s*\]/u,
   );
   assert.match(sync, /\["advance-autonomous-sourcing-personas-v1", 2\]/u);
   assert.match(sync, /\["advance-autonomous-sourcing-v1", 1\]/u);
@@ -1356,6 +1362,8 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["launch-campaign-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1-failure", 1\]/u);
   assert.match(sync, /\["setup-calcom-connection-v1", 2\]/u);
+  assert.match(sync, /\["sync-google-calendar-v1", 1\]/u);
+  assert.match(sync, /\["sweep-google-calendar-syncs-v1", 1\]/u);
   assert.match(sync, /\["process-calcom-inbox-v1", 2\]/u);
   assert.match(sync, /\["reconcile-calcom-bookings-v1", 1\]/u);
   assert.match(sync, /\["notify-calcom-booking-v1", 2\]/u);

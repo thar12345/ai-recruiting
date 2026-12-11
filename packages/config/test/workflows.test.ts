@@ -456,6 +456,52 @@ describe("workflows environment", () => {
     ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
   });
 
+  it("reads the Google Calendar key and OAuth pair, and refuses half a pair or a short key", () => {
+    const key = Buffer.alloc(32, 9).toString("base64");
+    const unset = parseWorkflowsEnv(hostedWorkflowsEnv);
+    expect(unset.googleCalendarTokenEncryptionKey).toBeUndefined();
+    expect(unset.googleCalendarOAuth).toBeUndefined();
+    const configured = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+      GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+      GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.googleCalendarTokenEncryptionKey).toBe(key);
+    expect(configured.googleCalendarOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    expect(Object.isFrozen(configured.googleCalendarOAuth)).toBe(true);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: "c2hvcnQ=",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_OAUTH_CLIENT_ID/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+        GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY/u);
+  });
+
   it("parses only the exact three distinct internal Slack user IDs", () => {
     const config = parseWorkflowsEnv({
       ...hostedWorkflowsEnv,

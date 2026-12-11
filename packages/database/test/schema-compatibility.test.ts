@@ -1435,7 +1435,12 @@ describe("schema compatibility", () => {
     // links would read as unknown. The worker minimum moves with the head too, so such a database
     // fails worker readiness instead. load_booking_connections keeps its exact shape for deployed
     // web builds and the settle door keeps its signature and outcomes, so the ledger floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261211021508");
+    // Google Calendar sync adds a nullable column, worker doors and two web sign-in doors, and
+    // replaces the booking door with the same signature and result keys; only Google bookings see
+    // its new rule. Nothing an older web or worker calls changes, so the ledger floor stays. Both
+    // runtime minimums move to the sync revision: this web reads an abandoned sign-in and closes a
+    // refused one, and this worker runs the Google sync, through doors no older head has.
+    expect(MAX_SCHEMA_REVISION).toBe("20261211022300");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1644,6 +1649,18 @@ describe("schema compatibility", () => {
       ).toBe("compatible");
     }
   });
+  it("refuses a web or worker build against a database without the Google Calendar doors", () => {
+    const before = {
+      currentRevision: "20261211011906",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+  });
   it("refuses a web build against a database that lacks the v3 sending-state read", () => {
     // The web reads Sending progress only through load_campaign_sending_state_v3, which the
     // provider status readback revision adds.
@@ -1671,12 +1688,6 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
-    expect(
-      evaluateSchemaCompatibility(
-        { ...before, currentRevision: "20261211021508" },
-        WORKER_MIN_SCHEMA_REVISION,
-      ).status,
-    ).toBe("compatible");
   });
   it("refuses a worker build against a database without the Calendly booking doors", () => {
     // The worker calls load_booking_webhook_target and load_booking_sync_context and sends
@@ -1703,7 +1714,11 @@ describe("schema compatibility", () => {
   });
   it("refuses web and worker builds against a database without the Calendly link ownership revision", () => {
     // The web's Company card reads load_booking_connections_v2, and the worker's setup sends
-    // providerSchedulingUrl, which an older settle door silently drops.
+    // providerSchedulingUrl, which an older settle door silently drops. Later revisions move both
+    // minimums on, so the revision these reads need is named here and the minimums stay at least it.
+    const linkOwnershipRevision = "20261211021508";
+    expect(WEB_MIN_SCHEMA_REVISION >= linkOwnershipRevision).toBe(true);
+    expect(WORKER_MIN_SCHEMA_REVISION >= linkOwnershipRevision).toBe(true);
     const before = {
       currentRevision: "20261211021505",
       minimumRuntimeRevision: "20261130133859",
@@ -1714,13 +1729,26 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
-    const linkOwnership = { ...before, currentRevision: "20261211021508" };
+  });
+  it("refuses web and worker builds against a database without the Google Calendar sync revision", () => {
+    // The web reads an abandoned sign-in and closes a refused one, and the worker runs the Google
+    // sync, through doors the Google Calendar sync revision adds.
+    const before = {
+      currentRevision: "20261211021508",
+      minimumRuntimeRevision: "20261130133859",
+    };
     expect(
-      evaluateSchemaCompatibility(linkOwnership, WEB_MIN_SCHEMA_REVISION)
-        .status,
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    const googleSync = { ...before, currentRevision: "20261211022300" };
+    expect(
+      evaluateSchemaCompatibility(googleSync, WEB_MIN_SCHEMA_REVISION).status,
     ).toBe("compatible");
     expect(
-      evaluateSchemaCompatibility(linkOwnership, WORKER_MIN_SCHEMA_REVISION)
+      evaluateSchemaCompatibility(googleSync, WORKER_MIN_SCHEMA_REVISION)
         .status,
     ).toBe("compatible");
   });
@@ -1734,8 +1762,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261211021508");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211021508");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261211022300");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211022300");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

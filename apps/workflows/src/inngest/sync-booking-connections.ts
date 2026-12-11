@@ -20,7 +20,8 @@ export const syncBookingConnectionsPerProvider = 10;
 
 /**
  * Catches bookings a lost webhook missed: for each provider this worker can
- * reach, up to ten live connections each have their bookings changed since
+ * reach whose runtime sets `catchUp` (Google Calendar syncs in its own
+ * function), up to ten live connections each have their bookings changed since
  * their cursor replayed through `private.apply_meeting_booking`, the same door
  * webhooks use, so the drop rule holds for both paths. A Calendly connection
  * resumes its paced catch-up where the last run stopped, and has a disabled or
@@ -68,6 +69,7 @@ export function createSyncBookingConnections(
             for (const provider of Object.keys(
               deps.providers,
             ) as BookingProvider[]) {
+              if (deps.providers[provider]?.catchUp !== true) continue;
               const claimed = await deps.store.claimBookingSync(
                 provider,
                 token,

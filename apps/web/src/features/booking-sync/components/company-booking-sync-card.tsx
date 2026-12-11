@@ -28,6 +28,7 @@ import {
   inviteBookingAction,
 } from "../booking-sync-actions";
 import {
+  bookingFailureReason,
   bookingLinkToolLabelKeys,
   bookingProviderLabelKeys,
   calendlyLinkNotOwned,
@@ -228,6 +229,10 @@ function HiringManagerRow({
   );
   const status = bookingStatus(manager);
   const live = liveBookingConnection(manager);
+  const failure =
+    status === "failed" || status === "revoked" || status === "attention"
+      ? bookingFailureReason(manager.connection?.lastErrorCode ?? null)
+      : null;
   const error =
     invite.status === "error"
       ? invite.code
@@ -258,6 +263,16 @@ function HiringManagerRow({
         <p className="type-caption text-muted-foreground">
           {t("connectionProvider", {
             provider: providers(bookingProviderLabelKeys[live.provider]),
+          })}
+        </p>
+      ) : null}
+      {failure !== null ? (
+        <p
+          className="text-sm text-muted-foreground"
+          data-booking-failure={failure.reason}
+        >
+          {t(`failure.${failure.reason}`, {
+            provider: providers(bookingProviderLabelKeys[failure.provider]),
           })}
         </p>
       ) : null}

@@ -1,5 +1,6 @@
 import type {
   BookingAuthKind,
+  BookingProviderAdapter,
   BookingProviderResult,
   BookingProviderRuntime,
   BookingTokenLeaseStore,
@@ -48,7 +49,8 @@ export type UsableAccessToken =
 export async function usableBookingAccessToken(
   deps: Readonly<{
     store: BookingTokenLeaseStore;
-    provider: BookingProviderRuntime;
+    provider: Pick<BookingProviderRuntime, "cipher"> &
+      Readonly<{ adapter: Pick<BookingProviderAdapter, "refreshTokens"> }>;
     newLeaseToken: () => string;
     now: () => Date;
   }>,

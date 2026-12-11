@@ -29,11 +29,13 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 
 import {
+  bookingFailureReason,
   bookingProviderLabelKeys,
   idlePublicBookingState,
   type OfferedBookingProvider,
   type PublicBookingInvitationData,
   type PublicBookingState,
+  type SignInRefusal,
 } from "../booking-sync-view";
 import {
   disconnectBookingPublicAction,
@@ -47,29 +49,84 @@ type NoteKey =
   | "calcom.revokeHelp"
   | "calendly.privacyRead"
   | "calendly.privacyWebhook"
-  | "calendly.revokeHelp";
+  | "calendly.revokeHelp"
+  | "google.privacyRead"
+  | "google.privacyKeep"
+  | "google.privacyNotify"
+  | "google.disconnectHelp"
+  | "google.revokeHelp";
+
+type ProviderNotes = Readonly<{
+  read: string;
+  /** What is kept, when the shared line does not say it precisely enough. */
+  keep: string | null;
+  subscription: string;
+  /** How to disconnect, said before the hiring manager connects. */
+  disconnect: string | null;
+  revoke: string;
+}>;
 
 /** Provider-specific notes; a provider without them shows only the shared ones. */
 function providerNotes(
   t: (key: NoteKey) => string,
   provider: BookingProvider,
-): Readonly<{ read: string; subscription: string; revoke: string }> | null {
+): ProviderNotes | null {
   switch (provider) {
     case "calcom":
       return {
         read: t("calcom.privacyRead"),
+        keep: null,
         subscription: t("calcom.privacyWebhook"),
+        disconnect: null,
         revoke: t("calcom.revokeHelp"),
       };
     case "calendly":
       return {
         read: t("calendly.privacyRead"),
+        keep: null,
         subscription: t("calendly.privacyWebhook"),
+        disconnect: null,
         revoke: t("calendly.revokeHelp"),
+      };
+    // Google's verification requires this disclosure before consent: what is
+    // read, what is kept, who is told, the privacy policy and how to leave.
+    case "google_calendar":
+      return {
+        read: t("google.privacyRead"),
+        keep: t("google.privacyKeep"),
+        subscription: t("google.privacyNotify"),
+        disconnect: t("google.disconnectHelp"),
+        revoke: t("google.revokeHelp"),
       };
     default:
       return null;
   }
+}
+
+/** How to set up Google Calendar so a candidate's booking reaches the
+ * calendar Provena reads (primary calendar only). */
+function GoogleCalendarGuidance() {
+  const t = useTranslations("Product.BookingConnection.google");
+  const headingId = useId();
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-2 rounded-xl border bg-muted/40 p-4"
+      data-booking-guidance="google_calendar"
+    >
+      <h3
+        id={headingId}
+        className="flex items-center gap-2 type-label font-semibold"
+      >
+        <InfoIcon className="size-4" aria-hidden="true" />
+        {t("guidanceTitle")}
+      </h3>
+      <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-muted-foreground">
+        <li>{t("guidancePrimary")}</li>
+        <li>{t("guidanceInvitations")}</li>
+      </ul>
+    </section>
+  );
 }
 
 function refusedProvider(
@@ -122,6 +179,7 @@ function ProviderOptions({
       <h2 id={headingId} className="type-section-title font-semibold">
         {name}
       </h2>
+      {offer.provider === "google_calendar" ? <GoogleCalendarGuidance /> : null}
       {offer.oauth ? (
         <form action={oauthAction}>
           <input type="hidden" name="token" value={token} />
@@ -179,11 +237,14 @@ export function PublicBookingConnection({
   data,
   token,
   refusedForOtherProvider = false,
+  signInRefusal = null,
 }: Readonly<{
   data: PublicBookingInvitationData;
   token: string;
   /** The sign-in callback was refused because another provider is live. */
   refusedForOtherProvider?: boolean;
+  /** The provider sent the hiring manager back with a refusal. */
+  signInRefusal?: SignInRefusal | null;
 }>) {
   const t = useTranslations("Product.BookingConnection");
   const providers = useTranslations("Product.BookingSync.providers");
@@ -204,6 +265,8 @@ export function PublicBookingConnection({
   );
   const view = data.status === "ready" ? data.view : null;
   const offers = data.status === "ready" ? data.providers : [];
+  const abandonedProvider =
+    data.status === "ready" ? data.oauthAbandonedProvider : null;
   const connecting =
     view?.status === "connecting" ||
     (keyState.status === "pending" && view?.status !== "connected");
@@ -254,14 +317,115 @@ export function PublicBookingConnection({
     shownProvider === null
       ? t("anyProvider")
       : providers(bookingProviderLabelKeys[shownProvider]);
-  const notedProviders =
-    view?.provider != null
-      ? [view.provider]
-      : openOffers.map((offer) => offer.provider);
+  // Every provider still on offer is noted, so a link whose last setup
+  // failed on one provider still discloses another before its consent.
+  const notedProviders = [
+    ...new Set([
+      ...(view?.provider != null ? [view.provider] : []),
+      ...openOffers.map((offer) => offer.provider),
+    ]),
+  ];
   const notes = notedProviders.flatMap((provider) => {
     const note = providerNotes(t, provider);
-    return note === null ? [] : [note];
+    return note === null ? [] : [{ provider, ...note }];
   });
+  const sharedKeep =
+    notes.length === 0 || notes.some((note) => note.keep === null);
+  const failure =
+    view?.status === "failed" ? bookingFailureReason(view.errorCode) : null;
+  // Google can stop on its own error page when a Workspace admin blocks the
+  // app, so a sign-in that never came back is the only sign of it.
+  const googleOffered = openOffers.some(
+    (offer) => offer.provider === "google_calendar" && offer.oauth,
+  );
+  const adminBlocked =
+    googleOffered &&
+    (signInRefusal === "admin_blocked" ||
+      (signInRefusal === null && abandonedProvider === "google_calendar"));
+
+  const privacy = (
+    <section
+      aria-labelledby={privacyId}
+      className="flex flex-col gap-2 rounded-xl border p-4"
+      data-booking-privacy=""
+    >
+      <h2
+        id={privacyId}
+        className="flex items-center gap-2 type-section-title font-semibold"
+      >
+        <ShieldCheckIcon className="size-4" aria-hidden="true" />
+        {t("privacyTitle")}
+      </h2>
+      <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-muted-foreground">
+        {notes.length > 1 ? (
+          // Each tool reads something different, so with a choice on offer
+          // each one's lines are grouped under its name.
+          notes.map((note) => (
+            <li
+              key={note.provider}
+              data-booking-privacy-provider={note.provider}
+            >
+              <span className="font-medium text-foreground">
+                {t("privacyFor", {
+                  provider: providers(bookingProviderLabelKeys[note.provider]),
+                })}
+              </span>
+              <ul className="mt-1 flex list-[circle] flex-col gap-1 pl-5">
+                <li>{note.read}</li>
+                <li>{note.keep ?? t("privacyKeep")}</li>
+                <li>{note.subscription}</li>
+                {view?.status === "connected" ||
+                note.disconnect === null ? null : (
+                  <li>{note.disconnect}</li>
+                )}
+              </ul>
+            </li>
+          ))
+        ) : (
+          <>
+            {notes.map((note) => (
+              <li key={note.read}>{note.read}</li>
+            ))}
+            {notes.map((note) =>
+              note.keep === null ? null : <li key={note.keep}>{note.keep}</li>,
+            )}
+            {sharedKeep ? <li>{t("privacyKeep")}</li> : null}
+            {notes.map((note) => (
+              <li key={note.subscription}>{note.subscription}</li>
+            ))}
+            {view?.status === "connected"
+              ? null
+              : notes.map((note) =>
+                  note.disconnect === null ? null : (
+                    <li key={note.disconnect}>{note.disconnect}</li>
+                  ),
+                )}
+          </>
+        )}
+        <li>{t("noLogin")}</li>
+        {notedProviders.includes("google_calendar") ? (
+          <li>
+            {t.rich("privacyPolicy", {
+              link: (chunks) => (
+                <a
+                  href="/privacy"
+                  className="font-medium text-foreground underline underline-offset-4"
+                >
+                  {chunks}
+                </a>
+              ),
+            })}
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  );
+  // Before connecting, the disclosure sits above every sign-in button.
+  const ready =
+    !disconnected &&
+    view?.status !== "connected" &&
+    !connecting &&
+    view !== null;
 
   return (
     <main className="min-h-svh bg-background px-4 py-8 text-foreground sm:py-12">
@@ -442,18 +606,53 @@ export function PublicBookingConnection({
                           {t("failedTitle", { provider: providerName })}
                         </AlertTitle>
                         <AlertDescription>
+                          {/* Calendly's own words for its two refusals come
+                              before the shared failure reasons. */}
                           {view.errorCode === "calendly_scope_missing"
                             ? t("calendly.scopeMissing")
                             : view.errorCode === "calendly_access_refused"
                               ? t("calendly.accessRefused")
-                              : shownProvider === "calendly"
-                                ? t("calendly.failedDescription")
-                                : t("failedDescription", {
-                                    provider: providerName,
+                              : failure === null
+                                ? shownProvider === "calendly"
+                                  ? t("calendly.failedDescription")
+                                  : t("failedDescription", {
+                                      provider: providerName,
+                                    })
+                                : t(`failure.${failure.reason}`, {
+                                    provider: providers(
+                                      bookingProviderLabelKeys[
+                                        failure.provider
+                                      ],
+                                    ),
                                   })}
                         </AlertDescription>
                       </Alert>
                     ) : null}
+                    {adminBlocked ? (
+                      <Alert data-booking-connection="admin_blocked">
+                        <TriangleAlertIcon aria-hidden="true" />
+                        <AlertTitle>{t("signIn.adminBlockedTitle")}</AlertTitle>
+                        <AlertDescription>
+                          {t("signIn.adminBlockedDescription")}
+                        </AlertDescription>
+                      </Alert>
+                    ) : signInRefusal === "declined" ||
+                      signInRefusal === "failed" ? (
+                      <Alert data-booking-sign-in={signInRefusal}>
+                        <TriangleAlertIcon aria-hidden="true" />
+                        <AlertTitle>
+                          {signInRefusal === "declined"
+                            ? t("signIn.declinedTitle")
+                            : t("signIn.failedTitle")}
+                        </AlertTitle>
+                        <AlertDescription>
+                          {signInRefusal === "declined"
+                            ? t("signIn.declinedDescription")
+                            : t("signIn.failedDescription")}
+                        </AlertDescription>
+                      </Alert>
+                    ) : null}
+                    {privacy}
                     {openOffers.map((offer) => (
                       <ProviderOptions
                         key={offer.provider}
@@ -470,28 +669,7 @@ export function PublicBookingConnection({
                   </div>
                 )}
 
-                <section
-                  aria-labelledby={privacyId}
-                  className="flex flex-col gap-2 rounded-xl border p-4"
-                >
-                  <h2
-                    id={privacyId}
-                    className="flex items-center gap-2 type-section-title font-semibold"
-                  >
-                    <ShieldCheckIcon className="size-4" aria-hidden="true" />
-                    {t("privacyTitle")}
-                  </h2>
-                  <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-muted-foreground">
-                    {notes.map((note) => (
-                      <li key={note.read}>{note.read}</li>
-                    ))}
-                    <li>{t("privacyKeep")}</li>
-                    {notes.map((note) => (
-                      <li key={note.subscription}>{note.subscription}</li>
-                    ))}
-                    <li>{t("noLogin")}</li>
-                  </ul>
-                </section>
+                {ready ? null : privacy}
               </>
             )}
           </CardContent>

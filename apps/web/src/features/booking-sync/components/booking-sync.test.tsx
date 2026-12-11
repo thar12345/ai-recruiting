@@ -67,6 +67,7 @@ function view(
       liveProvider: status === "connected" ? ("calcom" as const) : null,
       ...overrides,
     },
+    oauthAbandonedProvider: null as BookingProvider | null,
   };
 }
 
@@ -93,6 +94,8 @@ describe("public booking connection page", () => {
     ).toBeNull();
     expect(screen.getByText(copy.privacyKeep)).toBeVisible();
     expect(screen.getByText(copy.calcom.privacyRead)).toBeVisible();
+    // The privacy policy link belongs to Google's disclosure only.
+    expect(screen.queryByRole("link", { name: /privacy policy/iu })).toBeNull();
   });
 
   it("offers OAuth first when it is configured, naming the provider", () => {
@@ -474,6 +477,228 @@ describe("public booking connection page", () => {
   });
 });
 
+function googleView(
+  status: "pending" | "connected" | "failed",
+  overrides: Partial<
+    Extract<PublicBookingInvitation, { outcome: "loaded" }>
+  > = {},
+) {
+  const base = view(status, {
+    provider: status === "pending" ? null : "google_calendar",
+    liveProvider: status === "connected" ? "google_calendar" : null,
+    ...overrides,
+  });
+  return {
+    ...base,
+    providers: [
+      { provider: "google_calendar" as const, oauth: true, apiKey: false },
+    ],
+  };
+}
+
+describe("public booking connection page for Google Calendar", () => {
+  const google = { provider: providerNames.google_calendar };
+  const connectGoogle = () =>
+    screen.getByRole("button", { name: fill(copy.connectOAuth, google) });
+  const follows = (first: Element, second: Element) =>
+    (first.compareDocumentPosition(second) &
+      Node.DOCUMENT_POSITION_FOLLOWING) !==
+    0;
+
+  it("discloses what Provena reads, keeps and tells, with the policy and how to leave, above the button", () => {
+    const { container } = renderWithIntl(
+      <PublicBookingConnection data={googleView("pending")} token={token} />,
+    );
+    const privacy = screen.getByRole("region", { name: copy.privacyTitle });
+    for (const line of [
+      copy.google.privacyRead,
+      copy.google.privacyKeep,
+      copy.google.privacyNotify,
+      copy.google.disconnectHelp,
+      copy.noLogin,
+    ])
+      expect(within(privacy).getByText(line)).toBeVisible();
+    // Google's own keep line says what is kept and dropped; the cal.com
+    // wording about bookings is not repeated.
+    expect(within(privacy).queryByText(copy.privacyKeep)).toBeNull();
+    const policy = within(privacy).getByRole("link", {
+      name: /privacy policy/iu,
+    });
+    expect(policy).toHaveAttribute("href", "/privacy");
+    expect(policy.closest("li")).toHaveTextContent(
+      copy.privacyPolicy.replace(/<\/?link>/gu, ""),
+    );
+    expect(follows(within(privacy).getByText(copy.noLogin), policy)).toBe(true);
+    expect(follows(privacy, connectGoogle())).toBe(true);
+    expect(container.querySelector('input[name="provider"]')).toHaveAttribute(
+      "value",
+      "google_calendar",
+    );
+    expect(screen.queryByLabelText(copy.calcom.apiKeyLabel)).toBeNull();
+  });
+
+  it("still discloses Google before its consent when the link's last setup failed on cal.com", () => {
+    const data = googleView("failed", {
+      provider: "calcom",
+      errorCode: "calcom_credential_rejected",
+    });
+    renderWithIntl(
+      <PublicBookingConnection
+        data={{
+          ...data,
+          providers: [
+            { provider: "calcom" as const, oauth: false, apiKey: true },
+            ...data.providers,
+          ],
+        }}
+        token={token}
+      />,
+    );
+    const privacy = screen.getByRole("region", { name: copy.privacyTitle });
+    for (const line of [
+      copy.google.privacyRead,
+      copy.google.privacyKeep,
+      copy.google.privacyNotify,
+      copy.google.disconnectHelp,
+    ])
+      expect(within(privacy).getByText(line)).toBeVisible();
+    expect(follows(privacy, connectGoogle())).toBe(true);
+    // cal.com's line says it never reads a calendar, so each tool's lines sit
+    // under its own name rather than in one list.
+    const groups = privacy.querySelectorAll("[data-booking-privacy-provider]");
+    expect(
+      Array.from(groups, (group) =>
+        group.getAttribute("data-booking-privacy-provider"),
+      ),
+    ).toEqual(["calcom", "google_calendar"]);
+    const [calcom, googleGroup] = Array.from(groups) as HTMLElement[];
+    if (calcom === undefined || googleGroup === undefined)
+      throw new Error("missing provider groups");
+    expect(within(calcom).getByText(copy.calcom.privacyRead)).toBeVisible();
+    expect(within(calcom).queryByText(copy.google.privacyRead)).toBeNull();
+    expect(
+      within(googleGroup).getByText(fill(copy.privacyFor, google)),
+    ).toBeVisible();
+    expect(
+      within(googleGroup).getByText(copy.google.privacyRead),
+    ).toBeVisible();
+  });
+
+  it("tells the hiring manager to book onto the primary calendar and accept every invitation", () => {
+    renderWithIntl(
+      <PublicBookingConnection data={googleView("pending")} token={token} />,
+    );
+    const guidance = screen.getByRole("region", {
+      name: copy.google.guidanceTitle,
+    });
+    expect(
+      within(guidance).getByText(copy.google.guidancePrimary),
+    ).toBeVisible();
+    expect(
+      within(guidance).getByText(copy.google.guidanceInvitations),
+    ).toBeVisible();
+    expect(follows(guidance, connectGoogle())).toBe(true);
+  });
+
+  it("says a Workspace admin may need to allow Provena after a sign-in that never came back, and offers a retry", () => {
+    const { unmount } = renderWithIntl(
+      <PublicBookingConnection
+        data={{
+          ...googleView("pending"),
+          oauthAbandonedProvider: "google_calendar",
+        }}
+        token={token}
+      />,
+    );
+    expect(screen.getByText(copy.signIn.adminBlockedTitle)).toBeVisible();
+    expect(screen.getByText(copy.signIn.adminBlockedDescription)).toBeVisible();
+    expect(connectGoogle()).toBeEnabled();
+    unmount();
+    const fromCallback = renderWithIntl(
+      <PublicBookingConnection
+        data={googleView("pending")}
+        token={token}
+        signInRefusal="admin_blocked"
+      />,
+    );
+    expect(screen.getByText(copy.signIn.adminBlockedTitle)).toBeVisible();
+    fromCallback.unmount();
+    // cal.com alone offers no Google retry, so the guidance would mislead.
+    renderWithIntl(
+      <PublicBookingConnection
+        data={{
+          ...view("pending"),
+          oauthAbandonedProvider: "google_calendar",
+        }}
+        token={token}
+      />,
+    );
+    expect(screen.queryByText(copy.signIn.adminBlockedTitle)).toBeNull();
+  });
+
+  it("explains a declined or failed sign-in", () => {
+    const { unmount } = renderWithIntl(
+      <PublicBookingConnection
+        data={googleView("pending")}
+        token={token}
+        signInRefusal="declined"
+      />,
+    );
+    expect(screen.getByText(copy.signIn.declinedTitle)).toBeVisible();
+    expect(screen.getByText(copy.signIn.declinedDescription)).toBeVisible();
+    expect(screen.queryByText(copy.signIn.adminBlockedTitle)).toBeNull();
+    unmount();
+    renderWithIntl(
+      <PublicBookingConnection
+        data={{
+          ...googleView("pending"),
+          oauthAbandonedProvider: "google_calendar",
+        }}
+        token={token}
+        signInRefusal="failed"
+      />,
+    );
+    expect(screen.getByText(copy.signIn.failedTitle)).toBeVisible();
+    expect(screen.queryByText(copy.signIn.adminBlockedTitle)).toBeNull();
+  });
+
+  it.each([
+    ["google_calendar_scope_missing", copy.failure.scopeMissing],
+    ["google_calendar_too_many_events", copy.failure.tooManyEvents],
+    ["google_calendar_refresh_token_missing", copy.failure.refreshTokenMissing],
+    ["google_calendar_oauth_rejected", copy.failure.oauthRejected],
+    [
+      "google_calendar_credential_rejected_profile_401",
+      copy.failure.credentialRejected,
+    ],
+    ["google_calendar_id_token_invalid", copy.failedDescription],
+  ])("explains a setup that stopped with %s", (errorCode, template) => {
+    renderWithIntl(
+      <PublicBookingConnection
+        data={googleView("failed", { errorCode })}
+        token={token}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(fill(copy.failedTitle, google));
+    expect(alert).toHaveTextContent(fill(template, google));
+    expect(connectGoogle()).toBeEnabled();
+  });
+
+  it("shows how to revoke once connected, without the disconnect note twice", () => {
+    renderWithIntl(
+      <PublicBookingConnection data={googleView("connected")} token={token} />,
+    );
+    expect(screen.getByText(fill(copy.completeTitle, google))).toBeVisible();
+    expect(screen.getByText(copy.google.revokeHelp)).toBeVisible();
+    expect(screen.queryByText(copy.google.disconnectHelp)).toBeNull();
+    expect(screen.getByText(copy.google.privacyKeep)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: fill(copy.disconnect, google) }),
+    ).toBeVisible();
+  });
+});
+
 function manager(
   overrides: Partial<BookingHiringManager> = {},
 ): BookingHiringManager {
@@ -707,6 +932,89 @@ describe("Company booking sync card", () => {
       ).toHaveLength(live ? 1 : 0);
     },
   );
+  it("explains why a Google Calendar connection stopped", () => {
+    renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{
+          outcome: "loaded",
+          companyId: id,
+          hiringManagers: [
+            manager({
+              connection: {
+                ...connection,
+                provider: "google_calendar",
+                status: "revoked",
+                lastErrorCode: "google_calendar_credential_rejected",
+              },
+            }),
+          ],
+        }}
+      />,
+    );
+    const google = { provider: providerNames.google_calendar };
+    expect(
+      screen.getByText(fill(card.failure.credentialRejected, google)),
+    ).toBeVisible();
+    expect(screen.getByText(card.status.revoked)).toBeVisible();
+  });
+
+  it("says nothing extra for a healthy connection or an unknown code", () => {
+    const { container } = renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{
+          outcome: "loaded",
+          companyId: id,
+          hiringManagers: [
+            manager({
+              connection: {
+                ...connection,
+                lastErrorCode: "google_calendar_scope_missing",
+              },
+            }),
+            manager({
+              email: "other@example.test",
+              connection: {
+                ...connection,
+                status: "degraded",
+                lastErrorCode: "webhook_unhealthy",
+              },
+            }),
+          ],
+        }}
+      />,
+    );
+    expect(container.querySelectorAll("[data-booking-failure]")).toHaveLength(
+      0,
+    );
+  });
+
+  it("explains a degraded connection with a known code", () => {
+    renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{
+          outcome: "loaded",
+          companyId: id,
+          hiringManagers: [
+            manager({
+              connection: {
+                ...connection,
+                provider: "google_calendar",
+                status: "degraded",
+                lastErrorCode: "google_calendar_too_many_events",
+              },
+            }),
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        fill(card.failure.tooManyEvents, {
+          provider: providerNames.google_calendar,
+        }),
+      ),
+    ).toBeVisible();
+  });
 
   const own = "https://calendly.com/lee";
   const team = "https://calendly.com/acme-team/round-robin";

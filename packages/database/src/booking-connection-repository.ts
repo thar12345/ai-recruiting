@@ -294,12 +294,29 @@ export function createBookingConnectionRepository(
           ),
         ),
       ),
+    loadAbandonedBookingOAuth: (tokenHash) =>
+      run(async () =>
+        readNullableBookingProvider(
+          document(
+            await execute`select private.load_abandoned_booking_oauth(${hash(tokenHash)}::text) as value`,
+          ),
+        ),
+      ),
     submitCalcomApiKey: (tokenHash, keyEnvelope) =>
       run(async () =>
         publicCommand(
           document(
             await execute`select private.submit_calcom_api_key(${hash(tokenHash)}::text, ${envelope(keyEnvelope)}::text) as value`,
           ),
+        ),
+      ),
+    closeBookingOAuth: (provider, stateHash) =>
+      run(async () =>
+        readMember(
+          document(
+            await execute`select private.close_booking_oauth(${providerArgument(provider)}::text, ${hash(stateHash)}::text) as value`,
+          ),
+          ["closed", "unavailable"] as const,
         ),
       ),
     beginBookingOAuth: (provider, command) =>

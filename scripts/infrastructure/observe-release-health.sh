@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 129 and
+      .data.functionCount == 131 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -72,7 +72,7 @@ functions_verified=false
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if bash scripts/infrastructure/read-inngest-functions.sh provena-workflows "${functions_file}" && \
     jq --exit-status '
-      (.data | length) == 129 and
+      (.data | length) == 131 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -197,8 +197,10 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "setup-calcom-connection-v1",
     "stop-enrollment-v1",
     "sweep-context-requests-v1",
+    "sweep-google-calendar-syncs-v1",
     "sweep-linkedin-replies-v1",
     "sweep-talent-intelligence-v1",
+    "sync-google-calendar-v1",
     "sync-slack-threads-v1",
     "track-market-company-v1",
     "track-market-company-v1-failure",
@@ -328,8 +330,10 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["setup-calcom-connection-v1", 2],
     ["stop-enrollment-v1", 2],
     ["sweep-context-requests-v1", 1],
+    ["sweep-google-calendar-syncs-v1", 1],
     ["sweep-linkedin-replies-v1", 1],
     ["sweep-talent-intelligence-v1", 1],
+    ["sync-google-calendar-v1", 1],
     ["sync-slack-threads-v1", 1],
     ["track-market-company-v1", 1],
     ["track-market-company-v1-failure", 1],

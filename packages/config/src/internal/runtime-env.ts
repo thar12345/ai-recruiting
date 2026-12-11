@@ -70,6 +70,9 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "CALENDLY_TOKEN_ENCRYPTION_KEY",
   "CALENDLY_OAUTH_CLIENT_ID",
   "CALENDLY_OAUTH_CLIENT_SECRET",
+  "GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY",
+  "GOOGLE_CALENDAR_OAUTH_CLIENT_ID",
+  "GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -132,6 +135,9 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "CALENDLY_TOKEN_ENCRYPTION_KEY",
   "CALENDLY_OAUTH_CLIENT_ID",
   "CALENDLY_OAUTH_CLIENT_SECRET",
+  "GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY",
+  "GOOGLE_CALENDAR_OAUTH_CLIENT_ID",
+  "GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -183,6 +189,9 @@ const webServerSchema = z.object({
   CALENDLY_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
   CALENDLY_OAUTH_CLIENT_ID: optionalStringSchema,
   CALENDLY_OAUTH_CLIENT_SECRET: optionalStringSchema,
+  GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
+  GOOGLE_CALENDAR_OAUTH_CLIENT_ID: optionalStringSchema,
+  GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -247,6 +256,9 @@ const workflowsSchema = z.object({
   CALENDLY_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
   CALENDLY_OAUTH_CLIENT_ID: optionalStringSchema,
   CALENDLY_OAUTH_CLIENT_SECRET: optionalStringSchema,
+  GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: optionalStringSchema,
+  GOOGLE_CALENDAR_OAUTH_CLIENT_ID: optionalStringSchema,
+  GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -354,6 +366,21 @@ export interface WebServerConfig {
    * so without them Calendly is not offered.
    */
   readonly calendlyOAuth?: Readonly<{ clientId: string; clientSecret: string }>;
+  /**
+   * `GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM
+   * key for every stored Google Calendar token and channel token. Unset,
+   * Google Calendar connections are not offered and the worker syncs nothing.
+   */
+  readonly googleCalendarTokenEncryptionKey?: string;
+  /**
+   * `GOOGLE_CALENDAR_OAUTH_CLIENT_ID` and `GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET`,
+   * always set together. Without them the connect page does not offer Google
+   * Calendar.
+   */
+  readonly googleCalendarOAuth?: Readonly<{
+    clientId: string;
+    clientSecret: string;
+  }>;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -513,6 +540,21 @@ export interface WorkflowsConfig
    * so without them Calendly is not offered.
    */
   readonly calendlyOAuth?: Readonly<{ clientId: string; clientSecret: string }>;
+  /**
+   * `GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY`: 32 bytes in base64, the AES-256-GCM
+   * key for every stored Google Calendar token and channel token. Unset,
+   * Google Calendar connections are not offered and the worker syncs nothing.
+   */
+  readonly googleCalendarTokenEncryptionKey?: string;
+  /**
+   * `GOOGLE_CALENDAR_OAUTH_CLIENT_ID` and `GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET`,
+   * always set together. Without them the connect page does not offer Google
+   * Calendar.
+   */
+  readonly googleCalendarOAuth?: Readonly<{
+    clientId: string;
+    clientSecret: string;
+  }>;
 
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
@@ -648,6 +690,12 @@ type CalendlyEnvironment = Readonly<{
 }>;
 
 type BookingOAuth = Readonly<{ clientId: string; clientSecret: string }>;
+
+type GoogleCalendarEnvironment = Readonly<{
+  GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY?: string | undefined;
+  GOOGLE_CALENDAR_OAUTH_CLIENT_ID?: string | undefined;
+  GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET?: string | undefined;
+}>;
 
 /** 32 bytes of standard base64; the same check the cal.com cipher applies. */
 function isTokenEncryptionKey(value: string): boolean {
@@ -879,6 +927,45 @@ function calendlyConfig(parsed: CalendlyEnvironment): Readonly<{
   };
 }
 
+function validateGoogleCalendar(
+  parsed: GoogleCalendarEnvironment,
+  issues: ConfigIssue[],
+): void {
+  validateBookingProvider(
+    {
+      provider: "Google Calendar",
+      key: "GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY",
+      clientId: "GOOGLE_CALENDAR_OAUTH_CLIENT_ID",
+      clientSecret: "GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET",
+    },
+    {
+      key: parsed.GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY,
+      clientId: parsed.GOOGLE_CALENDAR_OAUTH_CLIENT_ID,
+      clientSecret: parsed.GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET,
+    },
+    issues,
+  );
+}
+
+function googleCalendarConfig(parsed: GoogleCalendarEnvironment): Readonly<{
+  googleCalendarTokenEncryptionKey?: string;
+  googleCalendarOAuth?: BookingOAuth;
+}> {
+  const oauth = bookingOAuth(
+    parsed.GOOGLE_CALENDAR_OAUTH_CLIENT_ID,
+    parsed.GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET,
+  );
+  return {
+    ...(parsed.GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY === undefined
+      ? {}
+      : {
+          googleCalendarTokenEncryptionKey:
+            parsed.GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY,
+        }),
+    ...(oauth === undefined ? {} : { googleCalendarOAuth: oauth }),
+  };
+}
+
 export function parseWebServerEnv(environment: Environment): WebServerConfig {
   const scope = "web server";
   const publicConfig = parseWebPublicEnv(environment);
@@ -916,6 +1003,12 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     CALENDLY_TOKEN_ENCRYPTION_KEY: environment.CALENDLY_TOKEN_ENCRYPTION_KEY,
     CALENDLY_OAUTH_CLIENT_ID: environment.CALENDLY_OAUTH_CLIENT_ID,
     CALENDLY_OAUTH_CLIENT_SECRET: environment.CALENDLY_OAUTH_CLIENT_SECRET,
+    GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY:
+      environment.GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY,
+    GOOGLE_CALENDAR_OAUTH_CLIENT_ID:
+      environment.GOOGLE_CALENDAR_OAUTH_CLIENT_ID,
+    GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET:
+      environment.GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -1043,6 +1136,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
   );
   validateCalcom(parsed, issues);
   validateCalendly(parsed, issues);
+  validateGoogleCalendar(parsed, issues);
   throwForIssues(scope, issues);
 
   return Object.freeze({
@@ -1092,6 +1186,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
       : { openAiApiKey: parsed.OPENAI_API_KEY }),
     ...calcomConfig(parsed),
     ...calendlyConfig(parsed),
+    ...googleCalendarConfig(parsed),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
@@ -1169,6 +1264,12 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     CALENDLY_TOKEN_ENCRYPTION_KEY: environment.CALENDLY_TOKEN_ENCRYPTION_KEY,
     CALENDLY_OAUTH_CLIENT_ID: environment.CALENDLY_OAUTH_CLIENT_ID,
     CALENDLY_OAUTH_CLIENT_SECRET: environment.CALENDLY_OAUTH_CLIENT_SECRET,
+    GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY:
+      environment.GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY,
+    GOOGLE_CALENDAR_OAUTH_CLIENT_ID:
+      environment.GOOGLE_CALENDAR_OAUTH_CLIENT_ID,
+    GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET:
+      environment.GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -1391,6 +1492,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
   );
   validateCalcom(parsed, issues);
   validateCalendly(parsed, issues);
+  validateGoogleCalendar(parsed, issues);
   const mcpConnect = parseMcpConnect(parsed, issues);
   throwForIssues(scope, issues);
 
@@ -1417,6 +1519,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       : { openAiApiKey: parsed.OPENAI_API_KEY }),
     ...calcomConfig(parsed),
     ...calendlyConfig(parsed),
+    ...googleCalendarConfig(parsed),
     snd06InactiveCampaignEnabled:
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",

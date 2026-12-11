@@ -140,6 +140,16 @@ export interface BookingConnectionPort {
     command: Readonly<{ connectionId: string; correlationId: string }>,
   ): Promise<BookingDisconnectResult>;
   loadBookingInvitation(tokenHash: string): Promise<PublicBookingInvitation>;
+  /** The provider of the link's latest sign-in when it expired without
+   * coming back, else null. Google can stop on its own error page when a
+   * Workspace admin blocks the app, so this is the only sign of it. */
+  loadAbandonedBookingOAuth(tokenHash: string): Promise<BookingProvider | null>;
+  /** Closes a sign-in the provider refused, so it neither completes later
+   * nor reads as abandoned. */
+  closeBookingOAuth(
+    provider: BookingProvider,
+    stateHash: string,
+  ): Promise<"closed" | "unavailable">;
   /** cal.com only: no other provider takes a pasted key. While another
    * provider is live the door answers `unavailable`. */
   submitCalcomApiKey(
@@ -466,6 +476,10 @@ export type BookingProviderRuntime = Readonly<{
   /** The catch-up queries per candidate (Calendly), so it needs the
    * connected user and the Company's candidate emails. */
   needsCandidateEmails: boolean;
+  /** Whether the shared hourly catch-up claims this provider's connections.
+   * Google Calendar syncs in its own function, page by page, and sets it
+   * false. */
+  catchUp: boolean;
   /** The provider can stop delivering without telling Provena (Calendly
    * disables a subscription after a day of failed deliveries), so the hourly
    * catch-up reads the subscription and re-creates a missing one. */

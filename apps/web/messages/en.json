@@ -3132,6 +3132,13 @@
         "disconnect": "Disconnect",
         "disconnecting": "Disconnecting…",
         "emailMismatch": "The connected {provider} account uses a different email from the one on the Role.",
+        "failure": {
+          "scopeMissing": "The hiring manager did not give {provider} every permission. Send a new link and ask them to leave every box ticked.",
+          "tooManyEvents": "The hiring manager's {provider} has too many events for Provena to read when it connects.",
+          "refreshTokenMissing": "{provider} did not let Provena keep its access. Send a new link and ask the hiring manager to connect again.",
+          "oauthRejected": "{provider} did not accept the hiring manager's sign-in. Send a new link and ask them to connect again.",
+          "credentialRejected": "{provider} no longer accepts Provena's access. The hiring manager may have removed it. Send a new link to reconnect."
+        },
         "errors": {
           "invalid": "Check the details and try again.",
           "forbidden": "You no longer have access.",
@@ -7524,8 +7531,10 @@
       "expires": "This link expires {date}.",
       "anyProvider": "booking tool",
       "privacyTitle": "What Provena can see",
+      "privacyFor": "If you connect {provider}:",
       "privacyKeep": "Bookings with people Provena did not introduce are ignored and never stored.",
       "noLogin": "You do not need a Provena account.",
+      "privacyPolicy": "Read <link>Provena's privacy policy</link>.",
       "connectOAuth": "Connect with {provider}",
       "reconnect": "Reconnect {provider}",
       "submitting": "Connecting…",
@@ -7542,6 +7551,21 @@
       "liveProvider": {
         "title": "You are connected with {provider}",
         "description": "To use a different booking tool, disconnect {provider} first, with the link you connected it through or by asking your Provena contact."
+      },
+      "failure": {
+        "scopeMissing": "{provider} did not give Provena every permission it asked for. Connect again and leave every box ticked, including access to your calendar events.",
+        "tooManyEvents": "Your {provider} has more events than Provena can read when it connects. Ask your Provena contact for help.",
+        "refreshTokenMissing": "{provider} did not let Provena keep its access. Connect again and approve every step.",
+        "oauthRejected": "{provider} did not accept the sign-in, which can happen when it takes too long. Connect again.",
+        "credentialRejected": "{provider} no longer accepts Provena's access. It may have been removed. Connect again to restore it."
+      },
+      "signIn": {
+        "declinedTitle": "Nothing was connected",
+        "declinedDescription": "You chose not to connect. You can try again below.",
+        "failedTitle": "The sign-in did not finish",
+        "failedDescription": "Nothing was connected. Try again in a moment, or ask your Provena contact for help.",
+        "adminBlockedTitle": "Your Google Workspace admin may need to allow Provena",
+        "adminBlockedDescription": "Google did not bring you back to Provena, which usually means your organization's admin has not allowed Provena yet. Try again below. If Google stops again, ask your Google Workspace admin to allow Provena, or ask your Provena contact for help."
       },
       "otherProvider": {
         "title": "{provider} is already connected",
@@ -7570,6 +7594,16 @@
         "scopeMissing": "Calendly did not grant every permission Provena needs. Connect again and leave every permission selected.",
         "accessRefused": "Calendly did not let Provena add a booking notification to your account. Check with your Calendly administrator that your account can use webhooks, then connect again.",
         "failedDescription": "Calendly did not accept the connection. Try again in a moment."
+      },
+      "google": {
+        "privacyRead": "Provena reads the events on your primary Google calendar, read-only. It never changes, adds or deletes an event.",
+        "privacyKeep": "For a meeting with a candidate Provena introduced to your company, Provena keeps only its time, its status and the candidate's email. Every other event is dropped and never stored.",
+        "privacyNotify": "When a candidate books or cancels, Provena tells your Provena team and posts an internal notice in Provena's Slack.",
+        "disconnectHelp": "To disconnect, use this page while the link is valid, or remove Provena in your Google Account under Security, then Third-party connections.",
+        "revokeHelp": "You can also remove Provena's access at any time in your Google Account under Security, then Third-party connections.",
+        "guidanceTitle": "Before you connect",
+        "guidancePrimary": "Book candidates onto your primary calendar. Provena does not see appointment schedules that book onto another calendar.",
+        "guidanceInvitations": "In Google Calendar settings, set “Add invitations to my calendar” to “From everyone”, so an invitation from a new candidate reaches your calendar."
       }
     },
     "Privacy": {

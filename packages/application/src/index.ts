@@ -4511,6 +4511,20 @@ export {
   type CalendlyCallResult,
 } from "./booking-sync/calendly-catch-up.ts";
 export {
+  googleCalendarFirstSyncDays,
+  googleCalendarFirstSyncPageCap,
+  googleCalendarUsableAccessToken,
+  syncGoogleCalendarPage,
+  type GoogleCalendarAccessToken,
+  type GoogleCalendarSyncDependencies,
+  type GoogleCalendarSyncFilter,
+  type GoogleCalendarSyncPageInput,
+  type GoogleCalendarSyncPageResult,
+  type GoogleCalendarSyncProvider,
+  type GoogleCalendarSyncStore,
+  type GoogleCalendarTokenDependencies,
+} from "./booking-sync/google-calendar-sync.ts";
+export {
   calendlyLinkOwnership,
   type CalendlyLinkOwnership,
 } from "./booking-sync/calendly-link-ownership.ts";

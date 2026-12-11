@@ -117,17 +117,21 @@ Schedules are in each function definition.
 
 ## Booking sync
 
-See [booking-sync.md](booking-sync.md) and
-[booking-sync-calendly.md](booking-sync-calendly.md). The function ids, step ids
-and event names keep their cal.com names whatever the provider.
+See [booking-sync.md](booking-sync.md),
+[booking-sync-calendly.md](booking-sync-calendly.md) and
+[booking-sync-google-calendar.md](booking-sync-google-calendar.md). The shared
+function ids, step ids and event names keep their cal.com names whatever the
+provider.
 
-| Id                                  | Trigger                                      | Purpose                                                                                                                                                                   |
-| ----------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setup-calcom-connection-v1`        | `calcom.connection.setup.requested.v1`, cron | Hand each claimed setup or teardown to its provider's adapter: check the credential, create or remove Provena's subscription, revoke tokens where the provider offers it. |
-| `process-calcom-inbox-v1`           | `webhook.process.requested.v1`, cron         | Apply booking deliveries from the webhook inbox; drop and redact the rest.                                                                                                |
-| `reconcile-calcom-bookings-v1`      | cron, hourly                                 | Redact old dismissals; for each reachable provider, refresh tokens under the lease, replay changed bookings and re-create a lost Calendly subscription.                   |
-| `notify-calcom-booking-v1`          | `calcom.booking.alert.requested.v1`, cron    | Post a booked or cancelled alert to the internal channel.                                                                                                                 |
-| `raise-unbooked-candidate-tasks-v1` | cron, hourly                                 | Open or close the task for introduced candidates who have not booked.                                                                                                     |
+| Id                                  | Trigger                                                        | Purpose                                                                                                                                                                                  |
+| ----------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup-calcom-connection-v1`        | `calcom.connection.setup.requested.v1`, cron                   | Hand each claimed setup or teardown to its provider's adapter: check the credential, create or remove Provena's subscription, revoke tokens where the provider offers it.                |
+| `process-calcom-inbox-v1`           | `webhook.process.requested.v1`, cron                           | Apply booking deliveries from the webhook inbox; drop and redact the rest.                                                                                                               |
+| `reconcile-calcom-bookings-v1`      | cron, hourly                                                   | Redact old dismissals; for each reachable provider with `catchUp` on, refresh tokens under the lease, replay changed bookings and re-create a lost Calendly subscription.                |
+| `sync-google-calendar-v1`           | `provena/booking.sync.requested.v1` (debounced per connection) | Claim the requested Google Calendar connection and read its changes one page per step from the sync token, or 30 days back on a first sync.                                              |
+| `sweep-google-calendar-syncs-v1`    | cron every five minutes                                        | Request a sync, one outbox row each, for up to 50 due Google Calendar connections: never synced, reconnected, a lapsed claim, past their hourly spread, or a request pending 15 minutes. |
+| `notify-calcom-booking-v1`          | `calcom.booking.alert.requested.v1`, cron                      | Post a booked or cancelled alert to the internal channel.                                                                                                                                |
+| `raise-unbooked-candidate-tasks-v1` | cron, hourly                                                   | Open or close the task for introduced candidates who have not booked.                                                                                                                    |
 
 ## Client context
 

@@ -245,6 +245,65 @@ describe("booking connection database boundary", () => {
       ).rejects.toThrow("database_unavailable");
   });
 
+  it("reads the provider of an abandoned sign-in strictly", async () => {
+    for (const value of [null, "calcom", "calendly", "google_calendar"]) {
+      const execute = rows(value);
+      await expect(
+        createBookingConnectionRepository(
+          execute,
+          error,
+        ).loadAbandonedBookingOAuth(hash),
+      ).resolves.toBe(value);
+      expect(call(execute).text).toContain(
+        "private.load_abandoned_booking_oauth(",
+      );
+      expect(call(execute).values).toEqual([hash]);
+    }
+    for (const malformed of ["outlook", "", 1, { provider: "calcom" }])
+      await expect(
+        createBookingConnectionRepository(
+          rows(malformed),
+          error,
+        ).loadAbandonedBookingOAuth(hash),
+      ).rejects.toThrow("database_unavailable");
+    const execute = vi.fn();
+    await expect(
+      createBookingConnectionRepository(
+        execute,
+        error,
+      ).loadAbandonedBookingOAuth("nope"),
+    ).rejects.toThrow("database_unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("closes a refused sign-in by provider and state", async () => {
+    for (const value of ["closed", "unavailable"]) {
+      const execute = rows(value);
+      await expect(
+        createBookingConnectionRepository(execute, error).closeBookingOAuth(
+          "google_calendar",
+          hash,
+        ),
+      ).resolves.toBe(value);
+      expect(call(execute).text).toContain("private.close_booking_oauth(");
+      expect(call(execute).values).toEqual(["google_calendar", hash]);
+    }
+    await expect(
+      createBookingConnectionRepository(
+        rows("completed"),
+        error,
+      ).closeBookingOAuth("google_calendar", hash),
+    ).rejects.toThrow("database_unavailable");
+    const execute = vi.fn();
+    await expect(
+      createBookingConnectionRepository(execute, error).closeBookingOAuth(
+        "google_calendar",
+        "nope",
+      ),
+    ).rejects.toThrow("database_unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("sends the provider to the sign-in doors and reads another provider's hold", async () => {
     const begin = rows({ outcome: "already_connected_other_provider" });
     await expect(

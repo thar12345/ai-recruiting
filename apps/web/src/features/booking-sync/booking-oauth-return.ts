@@ -27,6 +27,11 @@ export const bookingOAuthReturns: Readonly<
     cookie: "provena_calendly_connect",
     legacyCookiePaths: Object.freeze([]),
   }),
+  google_calendar: Object.freeze({
+    callbackPath: "/connect/google-calendar/callback",
+    cookie: "provena_google_calendar_connect",
+    legacyCookiePaths: Object.freeze([]),
+  }),
 });
 
 /** The hiring manager's page for a private link. */

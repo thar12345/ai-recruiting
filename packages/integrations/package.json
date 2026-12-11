@@ -19,6 +19,8 @@
     "./calcom/ingress": "./src/calcom/ingress.ts",
     "./calendly/execution": "./src/calendly/execution.ts",
     "./calendly/ingress": "./src/calendly/ingress.ts",
+    "./google-calendar/execution": "./src/google-calendar/execution.ts",
+    "./google-calendar/ingress": "./src/google-calendar/ingress.ts",
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",

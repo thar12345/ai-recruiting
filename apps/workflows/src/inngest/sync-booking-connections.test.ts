@@ -104,6 +104,7 @@ function rig(claimOverrides: Partial<BookingSyncClaim> = {}) {
           cipher,
           webhookUrl: () => "https://workflows.example.test",
           needsCandidateEmails: false,
+          catchUp: true,
           repairsSubscription: false,
         },
       },
@@ -166,6 +167,38 @@ describe("reconcile-calcom-bookings-v1", () => {
     );
     expect(r.store.takeBookingTokenLease).not.toHaveBeenCalled();
     expect(JSON.stringify(run.result)).not.toContain("example.test");
+  });
+
+  it("never claims a provider that syncs in its own function", async () => {
+    const r = rig();
+    const sync = r.runtime.sync;
+    if (sync === null) throw new Error("rig has no sync dependencies");
+    const calcom = sync.providers.calcom;
+    if (calcom === undefined) throw new Error("rig has no cal.com runtime");
+    const fn = createSyncBookingConnections(
+      new Inngest({ id: "t", isDev: true }),
+      {
+        ...r.runtime,
+        sync: {
+          ...sync,
+          providers: {
+            google_calendar: { ...calcom, catchUp: false },
+            calcom,
+          },
+        },
+      },
+      { redactDismissedMeetingBookings: vi.fn().mockResolvedValue(0) },
+    );
+    await new InngestTestEngine({ function: fn }).execute({
+      events: [timer],
+      transformCtx: mockCtx,
+    });
+    expect(r.store.claimBookingSync).toHaveBeenCalledTimes(1);
+    expect(r.store.claimBookingSync).toHaveBeenCalledWith(
+      "calcom",
+      expect.any(String),
+      10,
+    );
   });
 
   it("refreshes an expiring token only under the lease and waits while it is held", async () => {
@@ -433,6 +466,7 @@ async function calendlyRig(
           webhookUrl: (id) =>
             `https://workflows.example.test/api/webhooks/calendly/${id}`,
           needsCandidateEmails: true,
+          catchUp: true,
           repairsSubscription: true,
         },
       },

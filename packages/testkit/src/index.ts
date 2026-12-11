@@ -370,3 +370,12 @@ export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";
 export { FakeLinkedInInboundReducer } from "./linkedin-inbound-reducer-fake.ts";
 
 export { FakeCompensationEstimator } from "./compensation-fakes.ts";
+export {
+  FakeGoogleCalendarApi,
+  googleCalendarEventFixtures,
+  googleCalendarFixtureEmails,
+  type GoogleCalendarFakeCall,
+  type GoogleCalendarFakeEndpoint,
+  type GoogleCalendarFakeEventsPage,
+  type GoogleCalendarFakeResponse,
+} from "./google-calendar-fakes.ts";
