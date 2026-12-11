@@ -361,9 +361,11 @@ export type BookingChangePage = Readonly<{
   rateLimit?: BookingRateLimit | null;
   /** Candidates the catch-up skipped for a fault in their own data. */
   skippedCandidates?: number;
-  /** The provider refused for rate before any request of this page
-   * succeeded, so the page says nothing about the connection's health. */
-  rateLimitedBeforeReading?: boolean;
+  /** At least one provider request made for this page was answered; false
+   * when none was, or none was made (no candidate to ask about). A
+   * provider whose health the run judges from its subscription check sets
+   * it, so a run in which the provider answered nothing leaves health alone. */
+  answered?: boolean;
   /** The catch-up stopped on this failure after keeping what it read: the run
    * replays `changes`, then settles degraded with this code, storing
    * `nextCursor` so the next run resumes there. */

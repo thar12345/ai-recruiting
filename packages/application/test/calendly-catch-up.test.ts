@@ -346,7 +346,7 @@ describe("listCalendlyChanges", () => {
         nextCursor: startToken,
         rateLimit: null,
         skippedCandidates: 0,
-        rateLimitedBeforeReading: false,
+        answered: false,
         failure: null,
       },
     });
@@ -623,7 +623,7 @@ describe("listCalendlyChanges", () => {
         nextCursor: "calendly.v1.0.1",
         rateLimit: { remaining: 0, resetAt },
         skippedCandidates: 0,
-        rateLimitedBeforeReading: true,
+        answered: false,
         failure: null,
       },
     });
@@ -646,7 +646,7 @@ describe("listCalendlyChanges", () => {
       nextCursor: "calendly.v1.0.0",
       rateLimit: { remaining: 0, resetAt: null },
       skippedCandidates: 0,
-      rateLimitedBeforeReading: true,
+      answered: false,
       failure: null,
     });
     expect(sleeps).toEqual([]);
@@ -1091,6 +1091,30 @@ describe("listCalendlyChanges", () => {
     );
     expect(second.failure).toEqual({ errorCode: "calendly_response_invalid" });
     expect(second.nextCursor).toBe("calendly.v1.0.0");
+  });
+
+  it("reports whether Calendly answered any request of the run", async () => {
+    const failing = account({ "ada@example.test": 1, "bo@example.test": 1 });
+    failing.interrupts.set(1, {
+      outcome: "failed",
+      errorCode: "calendly_http_400",
+      retryable: false,
+    });
+    failing.interrupts.set(2, {
+      outcome: "failed",
+      errorCode: "calendly_unavailable",
+      retryable: true,
+    });
+    const none = okPage(
+      await list(failing, query(["ada@example.test", "bo@example.test"])),
+    );
+    expect(none.failure).toBeNull();
+    expect(none.skippedCandidates).toBe(2);
+    expect(none.answered).toBe(false);
+
+    const reading = account({ "ada@example.test": 1 });
+    const some = okPage(await list(reading, query(["ada@example.test"])));
+    expect(some.answered).toBe(true);
   });
 
   it("keeps a streak broken by a candidate read to the end from stopping the run", async () => {

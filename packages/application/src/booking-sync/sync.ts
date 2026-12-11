@@ -246,9 +246,9 @@ export async function syncBookingConnection(
       : { providerUserId: null, candidateEmails: [] };
   let repairFailure: ProviderFailure | null = null;
   let subscriptionMissing = false;
-  // Whether the subscription check answered; a provider without the check
-  // learns nothing about health from it either way.
-  let repairReadNothing = true;
+  // The subscription check was refused for rate, so it said nothing about
+  // the connection's health.
+  let checkUnanswered = false;
   if (runtime.repairsSubscription && context !== null) {
     const repair = await repairSubscription(
       deps,
@@ -265,16 +265,13 @@ export async function syncBookingConnection(
     if (repair.outcome === "failed") repairFailure = repair.failure;
     subscriptionMissing = repair.outcome === "deferred";
     subscriptionRepaired = repair.outcome === "repaired";
-    repairReadNothing = repair.outcome === "skipped";
+    checkUnanswered = repair.outcome === "skipped";
   }
   let cursor = claim.cursor;
   let providerCursor = claim.syncToken;
   let nextCursor: string | null = null;
   let pageToken: string | null = null;
   let catchUpFailure: Readonly<{ errorCode: string }> | null = null;
-  // Every page the provider answered was refused for rate before anything
-  // was read; false until a page arrives.
-  let catchUpReadNothing = false;
   let catchUpAnswered = false;
   for (let page = 0; page < bookingSyncPageLimit; page += 1) {
     // The window stays fixed while paging; only the stored cursor advances.
@@ -310,12 +307,7 @@ export async function syncBookingConnection(
     skippedCandidates += listed.value.skippedCandidates ?? 0;
     pageToken = listed.value.nextPageToken;
     catchUpFailure = listed.value.failure ?? null;
-    if (listed.value.rateLimitedBeforeReading === true)
-      catchUpReadNothing = !catchUpAnswered;
-    else {
-      catchUpAnswered = true;
-      catchUpReadNothing = false;
-    }
+    if (listed.value.answered === true) catchUpAnswered = true;
     if (pageToken === null || catchUpFailure !== null) {
       nextCursor = listed.value.nextCursor;
       break;
@@ -345,10 +337,12 @@ export async function syncBookingConnection(
       revoked: false,
       syncToken: nextCursor,
     });
-  // A run the provider refused for rate before anything answered learned
-  // nothing about the connection: marking it healthy would close an unhealthy
-  // task raised for a reason that still holds, such as a dead subscription.
-  if (repairReadNothing && catchUpReadNothing)
+  // A run in which the provider answered no request (its subscription check
+  // refused for rate, and the catch-up asked nothing or got no answer)
+  // learned nothing about the connection: marking it healthy would close an
+  // unhealthy task raised for a reason that still holds, such as a dead
+  // subscription. A provider without the check keeps today's settlement.
+  if (runtime.repairsSubscription && checkUnanswered && !catchUpAnswered)
     return finish({ outcome: "deferred", cursor, syncToken: nextCursor });
   return finish({ outcome: "reconciled", cursor, syncToken: nextCursor });
 }

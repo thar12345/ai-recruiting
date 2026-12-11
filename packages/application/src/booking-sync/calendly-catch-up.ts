@@ -256,7 +256,6 @@ export async function listCalendlyChanges<
    * on a failure that should mark the connection unhealthy, that failure. */
   const page = (
     failure: Readonly<{ errorCode: string }> | null = null,
-    stoppedForRate = false,
   ): BookingProviderResult<BookingChangePage> => ({
     outcome: "ok",
     value: {
@@ -267,7 +266,7 @@ export async function listCalendlyChanges<
       ),
       rateLimit,
       skippedCandidates,
-      rateLimitedBeforeReading: stoppedForRate && !answered,
+      answered,
       failure,
     },
   });
@@ -281,7 +280,7 @@ export async function listCalendlyChanges<
     }
     if (result.outcome === "refused") return failed(result.errorCode, false);
     rateLimit = { remaining: 0, resetAt: result.rateLimit?.resetAt ?? null };
-    return page(null, true);
+    return page();
   };
 
   // Any other failure of one candidate's request, retryable or not, skips

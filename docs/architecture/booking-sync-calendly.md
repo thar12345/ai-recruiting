@@ -181,12 +181,14 @@ the adapter's `listChanges` and
    is per user, so the reserve stays for the hiring manager's other
    integrations.
 4. Stopping is never a failure. The run ends as reconciled with what it read,
-   so a spent allowance never marks the connection unhealthy. When Calendly
-   refused for rate before anything answered, both the subscription check and
-   the catch-up's first request, the run settles `deferred` instead: it keeps
-   its position but leaves the connection's health as it was, so a connection
+   so a spent allowance never marks the connection unhealthy. A run in which
+   Calendly answered no request (the subscription check refused for rate, and
+   the catch-up stopped on a 429, had no candidate to ask about, or met only
+   failures that form no streak) settles `deferred` instead: it keeps its
+   position but leaves the connection's health as it was, so a connection
    degraded for a dead subscription is not marked healthy and its task not
-   closed by an hour that read nothing. A 401 marks the
+   closed by an hour that learned nothing. A run whose check answered judges
+   health as usual, even with no candidate to ask about. A 401 marks the
    connection revoked; a 403 is a scope or account refusal and marks it
    degraded with `calendly_scope_missing` or `calendly_access_refused`, so the
    webhook route keeps answering. Any other failure of one candidate's request,

@@ -700,6 +700,25 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     expect(r.state.status).toBe("connected");
   });
 
+  it.each([
+    ["refused for rate", "deferred", "degraded"],
+    ["answered", "reconciled", "connected"],
+  ] as const)(
+    "with no candidate to ask about and the subscription check %s, settles %s",
+    async (check, outcome, status) => {
+      const r = await calendlyRig(0);
+      r.state.status = "degraded";
+      r.state.errorCode = "calendly_subscription_missing";
+      if (check === "refused for rate")
+        r.fake.rateLimitNext("webhook_subscription_get", 120);
+
+      const result = await r.hour();
+      expect(result).toMatchObject({ outcomes: { [outcome]: 1 } });
+      expect(r.state.status).toBe(status);
+      expect(r.requests("scheduled_events")).toEqual([]);
+    },
+  );
+
   it("waits once for a short reset and carries on", async () => {
     const r = await calendlyRig(3);
     r.fake.rateLimitNext("scheduled_events", 10);
