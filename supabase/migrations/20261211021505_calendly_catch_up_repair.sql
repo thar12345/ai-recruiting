@@ -172,6 +172,9 @@ begin
 end
 $function$;
 
+comment on column app.booking_accounts.subscription_lost_at is
+  'When a reconnect that removes the old subscription before creating its own failed after a delete that may have worked, so the subscription the row names may be gone. While set, a catch-up never reports the connection healthy unless its check read the stored subscription active. A successful setup, a teardown, a subscription repair, or such a check clears it.';
+
 comment on function private.replace_booking_subscription(uuid, uuid, jsonb) is
   'Worker door. Fenced on a catch-up claim no older than ten minutes: stores a re-created cal.com or Calendly subscription id, its creator and the envelope of its new signing secret, and clears any lost-subscription mark, for a live connection with no setup or teardown pending. Returns replaced, or claim_lost for a lost claim or a connection that is no longer live. A malformed replacement raises. Worker only.';
 
