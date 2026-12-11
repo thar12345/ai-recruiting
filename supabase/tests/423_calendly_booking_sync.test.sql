@@ -4,7 +4,7 @@
 -- and a sync context with the candidate emails a booking could match. A
 -- reconnect that may have removed the live subscription leaves it degraded.
 begin;
-select plan(130);
+select plan(132);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42300000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -627,6 +627,16 @@ set local role provena_migrator;
 select is((select pg_catalog.jsonb_build_object('status', status, 'error', last_error_code)
   from app.provider_connections where id = pg_temp.u(42)),
   '{"status":"connected","error":null}'::jsonb, 'and a degraded cal.com connection is healthy again');
+-- A teardown clears the mark along with the subscription it names.
+update app.booking_accounts set subscription_lost_at = now(), work_operation = 'teardown', work_status = 'claimed',
+  claim_token = pg_temp.u(90), claimed_at = now(), attempt_count = 1
+where provider_connection_id = pg_temp.u(41);
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(41), pg_temp.u(90), '{"outcome":"torn_down"}'),
+  'settled', 'a teardown of a connection whose subscription is marked lost settles');
+set local role provena_migrator;
+select ok((select subscription_lost_at is null and subscription_id is null from app.booking_accounts
+  where provider_connection_id = pg_temp.u(41)), 'and clears the mark with the subscription');
 
 select pg_temp.claim_setup(pg_temp.u(45), pg_temp.u(83));
 set local role provena_worker;

@@ -106,11 +106,9 @@ connected connection degraded, which raises the `booking_connection_unhealthy`
 task, and drops any catch-up claim still held. While the mark is set,
 `private.finish_booking_sync` advances the cursor of a catch-up that read
 bookings but leaves the connection degraded with its error, so the task stays
-open until a successful setup (or a teardown) clears the mark; the hourly
-subscription repair (PRO-829) clears it too when it re-creates the
-subscription. A reconnect of a degraded connection reads pending while it runs,
-as one after a disconnect does, so its failure leaves it pending. cal.com never
-sets the mark.
+open until a successful setup (or a teardown) clears the mark. A reconnect of a
+degraded connection reads pending while it runs, as one after a disconnect
+does, so its failure leaves it pending. cal.com never sets the mark.
 
 Teardown deletes the stored subscription, then calls the adapter's
 `revokeTokens`, which revokes the refresh token and then the access token at the
