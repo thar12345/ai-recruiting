@@ -3104,6 +3104,7 @@
         "roleNoLink": "{title} · no booking link",
         "connectionProvider": "Connected through {provider}",
         "linkToolMismatch": "{title}'s booking link is on {tool}, but this hiring manager connected {provider}. Meetings booked through that link will not sync.",
+        "calendlyLinkNotOwned": "{title}'s Calendly link is not this hiring manager's own Calendly page, so Provena will not hear about meetings booked through it. Team, round-robin and coordinator pages send nothing for them. Put their own Calendly link on the Role.",
         "unavailable": {
           "title": "Booking sync is unavailable",
           "description": "Try again in a moment."

@@ -55,6 +55,8 @@ class MemoryStore
     candidacyId: null,
   });
   finishBookingSync = async () => "settled" as const;
+  replaceBookingSubscription = async () => "claim_lost" as const;
+  bookingSyncClaimIsLive = async () => false;
   takeBookingTokenLease = async () => ({ outcome: "unavailable" as const });
   storeBookingTokens = async () => "lease_lost" as const;
   releaseBookingTokenLease = async () => "not_held" as const;
@@ -122,6 +124,7 @@ function rig(
               webhookUrl: (id) =>
                 `https://workflows.example.test/api/webhooks/calcom/${id}`,
               needsCandidateEmails: false,
+              repairsSubscription: false,
             },
           },
           newClaimToken: () => ids.claim,
@@ -348,6 +351,10 @@ describe("booking sync runtime", () => {
     expect(calendly?.cipher.provider).toBe("calendly");
     expect(calendly?.needsCandidateEmails).toBe(true);
     expect(runtime.connectionWork?.providers.calcom?.needsCandidateEmails).toBe(
+      false,
+    );
+    expect(calendly?.repairsSubscription).toBe(true);
+    expect(runtime.connectionWork?.providers.calcom?.repairsSubscription).toBe(
       false,
     );
     expect(calendly?.webhookUrl(ids.publicId)).toBe(

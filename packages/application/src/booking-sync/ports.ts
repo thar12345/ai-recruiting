@@ -37,6 +37,8 @@ export type BookingRole = Readonly<{
   roleId: string;
   title: string;
   linkTool: BookingLinkTool | null;
+  /** The Role's booking link as stored. */
+  schedulingUrl: string | null;
 }>;
 
 export type BookingHiringManager = Readonly<{
@@ -50,6 +52,9 @@ export type BookingHiringManager = Readonly<{
     lastErrorCode: string | null;
     connectedAt: string | null;
     emailMismatch: boolean;
+    /** The connected user's own scheduling page where the provider has one
+     * (Calendly) and setup recorded it. */
+    schedulingUrl: string | null;
   }> | null;
   invitation: Readonly<{
     id: string;
@@ -197,6 +202,8 @@ export type BookingConnectionSettlement =
       accessTokenExpiresAt: string | null;
       providerUserId: string;
       providerEmail: string | null;
+      /** Calendly only: the connected user's own scheduling page. */
+      providerSchedulingUrl: string | null;
       subscriptionId: string;
       webhookSecretEnvelope: string;
       subscriptionCreator: string | null;
@@ -305,11 +312,13 @@ export type BookingTokens = Readonly<{
 }>;
 
 /** The connected account: a cal.com user id, a Calendly user URI or Google's
- * `sub`, with its organization where the provider has one (Calendly). */
+ * `sub`, with its organization and own scheduling page where the provider
+ * has them (Calendly). */
 export type BookingProviderProfile = Readonly<{
   id: string;
   email: string | null;
   organizationId?: string | null;
+  schedulingUrl?: string | null;
 }>;
 
 /** What setup gives the provider to know where and how to deliver changes. */
@@ -340,10 +349,11 @@ export type StoredBookingSubscription = Readonly<{
 
 /**
  * What a catch-up reads from. `cursor` is the provider's own sync position
- * (Google's sync token), null before the first sync or for a provider that has
- * none; `windowStart` is the earliest change or start time to read without
- * one. `providerUserId` and `candidateEmails` are filled only for a provider
- * whose runtime sets `needsCandidateEmails`.
+ * (Google's sync token, or where Calendly's paced catch-up stopped), null
+ * before the first sync or for a provider that has none; `windowStart` is the
+ * earliest change or start time to read without one. `providerUserId` and
+ * `candidateEmails` are filled only for a provider whose runtime sets
+ * `needsCandidateEmails`.
  */
 export type BookingChangeQuery = Readonly<{
   cursor: string | null;
@@ -351,6 +361,10 @@ export type BookingChangeQuery = Readonly<{
   pageToken: string | null;
   providerUserId: string | null;
   candidateEmails: readonly string[];
+  /** Requests this run already sent the provider for this connection (the
+   * subscription check and repair), which the catch-up counts against its
+   * own cap and, without rate-limit headers, against the assumed allowance. */
+  requestsSpent?: number;
 }>;
 
 export type BookingChangePage = Readonly<{
@@ -361,6 +375,12 @@ export type BookingChangePage = Readonly<{
   nextCursor: string | null;
   /** The allowance after this page, for a provider that paces on one. */
   rateLimit?: BookingRateLimit | null;
+  /** Candidates the catch-up skipped for a fault in their own data. */
+  skippedCandidates?: number;
+  /** The catch-up stopped on this failure after keeping what it read: the run
+   * replays `changes`, then settles degraded with this code, storing
+   * `nextCursor` so the next run resumes there. */
+  failure?: Readonly<{ errorCode: string }> | null;
 }>;
 
 /** The provider no longer accepts the stored cursor (Google's 410): the
@@ -390,8 +410,11 @@ export interface BookingProviderAdapter {
   refreshTokens(
     refreshToken: string,
   ): Promise<BookingProviderResult<BookingTokens>>;
+  /** At setup it also checks the credential can use what Provena needs;
+   * `verifyAccess: false` reads only the connected account, for a repair. */
   readProfile(
     accessToken: string,
+    options?: Readonly<{ verifyAccess?: boolean }>,
   ): Promise<BookingProviderResult<BookingProviderProfile>>;
   /** True when createSubscription removes Provena's earlier subscription
    * before it creates the new one, so a setup that fails there after sending
@@ -405,8 +428,10 @@ export interface BookingProviderAdapter {
     accessToken: string,
     request: BookingSubscriptionRequest,
   ): Promise<BookingProviderResult<BookingSubscription>>;
-  /** `unknown` when the credential cannot read subscriptions. First called by
-   * Calendly's subscription repair (PRO-829) and Google's renewal (PRO-831). */
+  /** `unknown` when the credential cannot read subscriptions, or the read
+   * cannot be matched to the stored one (Calendly: no creator to compare);
+   * `missing` also covers one that no longer matches it. The hourly catch-up
+   * reads it for a provider whose runtime sets `repairsSubscription`. */
   checkSubscription(
     accessToken: string,
     subscription: StoredBookingSubscription,
@@ -441,6 +466,10 @@ export type BookingProviderRuntime = Readonly<{
   /** The catch-up queries per candidate (Calendly), so it needs the
    * connected user and the Company's candidate emails. */
   needsCandidateEmails: boolean;
+  /** The provider can stop delivering without telling Provena (Calendly
+   * disables a subscription after a day of failed deliveries), so the hourly
+   * catch-up reads the subscription and re-creates a missing one. */
+  repairsSubscription: boolean;
 }>;
 
 export type BookingProviderRuntimes = Readonly<
@@ -476,8 +505,27 @@ export type BookingSyncResult =
       outcome: "reconciled";
       cursor: string;
       syncToken: string | null;
+      /** The run read the stored subscription active, which clears a mark
+       * that a failed reconnect may have removed it. */
+      subscriptionConfirmed?: boolean;
     }>
-  | Readonly<{ outcome: "failed"; errorCode: string; revoked: boolean }>;
+  /** The provider refused the subscription check for rate, so the run never
+   * verified the subscription: what the catch-up read and its position are
+   * kept, and the connection's health is left as it was. */
+  | Readonly<{
+      outcome: "deferred";
+      cursor: string;
+      syncToken: string | null;
+    }>
+  | Readonly<{
+      outcome: "failed";
+      errorCode: string;
+      revoked: boolean;
+      /** The position a catch-up that finished before a later step failed
+       * reached, so a failing subscription repair cannot pin the next run to
+       * the same candidates. */
+      syncToken?: string | null;
+    }>;
 
 export interface BookingSyncStore {
   claimBookingSync(
@@ -499,16 +547,46 @@ export interface BookingSyncStore {
     claimToken: string,
     result: BookingSyncResult,
   ): Promise<"settled" | "claim_lost">;
+  /** Stores a re-created subscription and its new signing secret, fenced on
+   * the catch-up claim; `claim_lost` also when the connection is no longer
+   * live or a setup or teardown now owns it. */
+  replaceBookingSubscription(
+    connectionId: string,
+    claimToken: string,
+    replacement: BookingSubscriptionReplacement,
+  ): Promise<"replaced" | "claim_lost">;
+  /** Whether the catch-up claim is still held and fresh on a live connection
+   * with no setup or teardown pending: the test the replacement door applies,
+   * asked before a subscription is created at the provider. */
+  bookingSyncClaimIsLive(
+    connectionId: string,
+    claimToken: string,
+  ): Promise<boolean>;
 }
 
-/** The connected user and the email addresses of the Company's candidacies
- * introduced or later, for a provider whose catch-up queries per candidate.
- * Read inside the sync step and never returned from it. */
+export type BookingSubscriptionReplacement = Readonly<{
+  subscriptionId: string;
+  subscriptionCreator: string | null;
+  webhookSecretEnvelope: string;
+}>;
+
+/** A live connection as the catch-up needs it beyond its claim: the connected
+ * user, the connection's public id and stored subscription for the webhook
+ * check, and the email addresses of the Company's candidacies introduced or
+ * later for a provider whose catch-up queries per candidate. Read inside the
+ * sync step and never returned from it. */
+export type BookingSyncContext = Readonly<{
+  providerUserId: string;
+  connectionPublicId: string;
+  subscriptionId: string | null;
+  subscriptionCreator: string | null;
+  candidateEmails: readonly string[];
+}>;
+
 export interface BookingSyncContextStore {
-  loadBookingSyncContext(connectionId: string): Promise<Readonly<{
-    providerUserId: string;
-    candidateEmails: readonly string[];
-  }> | null>;
+  loadBookingSyncContext(
+    connectionId: string,
+  ): Promise<BookingSyncContext | null>;
 }
 
 export type BookingInboxDelivery = Readonly<{

@@ -14,14 +14,18 @@ export const syncBookingConnectionsSchedule = "17 * * * *";
 /** One retry covers a database error around the claim; each connection's
  * lease expires after ten minutes, so a retried run cannot double-apply. */
 export const syncBookingConnectionsRetries = 1;
-const connectionLimit = 10;
+/** Claimed per provider, so connections of one provider can never take every
+ * slot from another's. */
+export const syncBookingConnectionsPerProvider = 10;
 
 /**
  * Catches bookings a lost webhook missed: for each provider this worker can
- * reach, each live connection's bookings changed since its cursor are
- * replayed through `private.apply_meeting_booking`, the same door webhooks
- * use, so the drop rule holds for both paths. A token close to expiry is
- * refreshed under the connection's token lease and stored before the replay.
+ * reach, up to ten live connections each have their bookings changed since
+ * their cursor replayed through `private.apply_meeting_booking`, the same door
+ * webhooks use, so the drop rule holds for both paths. A Calendly connection
+ * resumes its paced catch-up where the last run stopped, and has a disabled or
+ * missing subscription re-created. A token close to expiry is refreshed under
+ * the connection's token lease and stored before the replay.
  * The id and step names keep their cal.com names until the wrappers are
  * dropped. Steps return identifiers and counts only. One run at a time.
  */
@@ -64,12 +68,10 @@ export function createSyncBookingConnections(
             for (const provider of Object.keys(
               deps.providers,
             ) as BookingProvider[]) {
-              const remaining = connectionLimit - connectionIds.length;
-              if (remaining <= 0) break;
               const claimed = await deps.store.claimBookingSync(
                 provider,
                 token,
-                remaining,
+                syncBookingConnectionsPerProvider,
               );
               connectionIds.push(...claimed.map((claim) => claim.connectionId));
             }
@@ -80,29 +82,50 @@ export function createSyncBookingConnections(
         },
       );
       const outcomes: Record<string, number> = {};
+      let subscriptionsRepaired = 0;
+      let subscriptionCleanupsFailed = 0;
+      let skippedCandidates = 0;
       for (const connectionId of claims) {
-        const outcome = await step.run(
-          `reconcile-${connectionId}`,
-          async () => {
-            try {
-              const claim = await deps.store.loadBookingSyncClaim(
-                connectionId,
-                claimToken,
-              );
-              if (claim === null) return "claim_lost";
-              return (await syncBookingConnection(deps, claim, claimToken))
-                .outcome;
-            } catch {
-              throw new Error("booking_sync_failed");
-            }
-          },
-        );
-        outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+        const result = await step.run(`reconcile-${connectionId}`, async () => {
+          try {
+            const claim = await deps.store.loadBookingSyncClaim(
+              connectionId,
+              claimToken,
+            );
+            if (claim === null)
+              return {
+                outcome: "claim_lost",
+                subscriptionRepaired: false,
+                subscriptionCleanupFailed: false,
+                skippedCandidates: 0,
+              };
+            const summary = await syncBookingConnection(
+              deps,
+              claim,
+              claimToken,
+            );
+            return {
+              outcome: summary.outcome,
+              subscriptionRepaired: summary.subscriptionRepaired,
+              subscriptionCleanupFailed: summary.subscriptionCleanupFailed,
+              skippedCandidates: summary.skippedCandidates,
+            };
+          } catch {
+            throw new Error("booking_sync_failed");
+          }
+        });
+        outcomes[result.outcome] = (outcomes[result.outcome] ?? 0) + 1;
+        if (result.subscriptionRepaired) subscriptionsRepaired += 1;
+        if (result.subscriptionCleanupFailed) subscriptionCleanupsFailed += 1;
+        skippedCandidates += result.skippedCandidates;
       }
       return {
         available: true,
         connections: claims.length,
         outcomes,
+        subscriptionsRepaired,
+        subscriptionCleanupsFailed,
+        skippedCandidates,
         redacted,
       };
     },

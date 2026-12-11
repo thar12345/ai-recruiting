@@ -63,3 +63,5 @@ d4d4b63ede3552c88fca64d1da8545795e3c4528:scripts/database/provision-hosted-datab
 94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:19
 94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:59
 94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:65
+# Reviewed synthetic Calendly catch-up position in the sync token pgTAP, not a credential.
+4a991d8a509b6ac9877f3c29d4e07a481abefd97:supabase/tests/424_calendly_catch_up_repair.test.sql:generic-api-key:139

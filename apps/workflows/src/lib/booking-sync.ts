@@ -76,6 +76,7 @@ export function createBookingSyncRuntime(
             webhookUrl: (publicId: string) =>
               `${workflowsOrigin}/api/webhooks/calcom/${publicId}`,
             needsCandidateEmails: false,
+            repairsSubscription: false,
           }),
         }),
     // Calendly takes OAuth only, so it is reachable only with the client pair.
@@ -100,11 +101,13 @@ export function createBookingSyncRuntime(
             webhookUrl: (publicId: string) =>
               `${workflowsOrigin}/api/webhooks/calendly/${publicId}`,
             needsCandidateEmails: true,
+            repairsSubscription: true,
           }),
         }),
   };
   if (Object.keys(providers).length === 0) return unavailable;
   const frozen = Object.freeze(providers);
+  const newWebhookSecret = () => randomBytes(32).toString("base64url");
   return Object.freeze({
     available: true,
     connectionWork: Object.freeze({
@@ -112,7 +115,7 @@ export function createBookingSyncRuntime(
       providers: frozen,
       newClaimToken: randomUUID,
       newLeaseToken: randomUUID,
-      newWebhookSecret: () => randomBytes(32).toString("base64url"),
+      newWebhookSecret,
       now: () => new Date(),
     }),
     sync: Object.freeze({
@@ -121,6 +124,7 @@ export function createBookingSyncRuntime(
       context: store,
       newCorrelationId: randomUUID,
       newLeaseToken: randomUUID,
+      newWebhookSecret,
       now: () => new Date(),
     }),
   });
