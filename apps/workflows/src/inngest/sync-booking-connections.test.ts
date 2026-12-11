@@ -715,6 +715,8 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     expect(r.state).toMatchObject({
       status: "degraded",
       errorCode: "calendly_subscription_missing",
+      // A full cycle was read, so the position is stored at the start.
+      syncToken: "calendly.v1.0.0",
     });
   });
 

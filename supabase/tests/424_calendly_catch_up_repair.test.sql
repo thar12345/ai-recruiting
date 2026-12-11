@@ -173,7 +173,7 @@ select is(pg_temp.account(pg_temp.u(41))->>'syncToken', 'calendly.v1.5.2',
   'and leaves the stored position untouched');
 set local role provena_migrator;
 select pg_temp.claim(pg_temp.u(41), pg_temp.u(71));
--- A run refused for rate before anything answered defers: it keeps its
+-- A run whose subscription check was refused for rate defers: it keeps its
 -- position but leaves the connection's health, and its open task, alone.
 create function pg_temp.deferred(p_position text) returns jsonb language sql immutable as $fn$
   select pg_catalog.jsonb_build_object('outcome', 'deferred', 'cursor', '2026-12-01T00:00:00Z',

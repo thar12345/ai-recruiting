@@ -301,8 +301,8 @@ the catch-up.
    leaves the repair to the next run. When the subscription was already known
    missing, webhooks are not arriving, so the run still settles `degraded`
    with `calendly_subscription_missing`, keeping the catch-up's position; a
-   check that was itself refused for rate leaves the connection as the
-   catch-up finds it. Any other failure does not stop the
+   check that was itself refused for rate settles the run `deferred`, leaving
+   the connection's health as it was. Any other failure does not stop the
    catch-up: the run then settles `revoked` for a rejected credential and
    `degraded` otherwise, keeping the position the catch-up reached. A claim
    lost when the re-created subscription is stored ends the run before the

@@ -92,10 +92,10 @@ begin
     where id = p_connection_id and status in ('connected', 'degraded');
     return 'settled';
   end if;
-  -- A run the provider refused for rate before any read succeeded learned
-  -- nothing about the connection's health: it keeps its position and is due
-  -- again next hour, but leaves the connection's status, error code and any
-  -- open unhealthy task as they were.
+  -- A run whose subscription check the provider refused for rate never
+  -- verified the subscription: it keeps its position and is due again next
+  -- hour, but leaves the connection's status, error code and any open
+  -- unhealthy task as they were, whatever its catch-up read.
   if p_result->>'outcome' = 'deferred' then
     update app.booking_accounts set reconcile_claim_token = null, reconcile_claimed_at = null,
       reconciled_at = now_value,
@@ -119,7 +119,7 @@ begin
 end
 $function$;
 comment on function private.finish_booking_sync(uuid, uuid, jsonb) is
-  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy unless its subscription is marked lost and the run did not read it active (which clears the mark), or marks it degraded or revoked, keeping any position the failed run still reached; a deferred run, refused for rate before any read succeeded, stores its position and leaves the connection''s status and error code as they were. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
+  'Worker door. Fenced on the catch-up claim: advances the cursor and the provider''s sync position (a Google sync token or a Calendly catch-up position) and marks the connection healthy unless its subscription is marked lost and the run did not read it active (which clears the mark), or marks it degraded or revoked, keeping any position the failed run still reached; a deferred run, whose subscription check was refused for rate, stores its position and leaves the connection''s status and error code as they were. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
 
 -- Calendly disables a subscription after a day of failed deliveries, and a
 -- reconnect whose create failed leaves none. The catch-up re-creates it with a

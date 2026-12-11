@@ -509,7 +509,8 @@ export type BookingSyncResult =
        * that a failed reconnect may have removed it. */
       subscriptionConfirmed?: boolean;
     }>
-  /** The provider refused for rate before any read succeeded: the position is
+  /** The provider refused the subscription check for rate, so the run never
+   * verified the subscription: what the catch-up read and its position are
    * kept, and the connection's health is left as it was. */
   | Readonly<{
       outcome: "deferred";

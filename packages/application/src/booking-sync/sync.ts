@@ -33,7 +33,8 @@ export const bookingSyncPageLimit = 5;
 export type BookingSyncSummary = Readonly<{
   /** `busy`: another run held the token lease; the claim lapses and the
    * connection is due again next run, unchanged. `deferred`: the provider
-   * refused for rate before any read succeeded; the position is kept and the
+   * refused the subscription check for rate, so the run never verified the
+   * subscription; what the catch-up read is kept, with its position, and the
    * connection's health left as it was. */
   outcome: "reconciled" | "deferred" | "failed" | "claim_lost" | "busy";
   connectionId: string;
@@ -75,8 +76,8 @@ type SubscriptionRepair =
  * disabled Calendly subscription included), creates a new one with a new
  * secret and stores both through the claim fence. A refusal for rate, with or
  * without telling when to retry, leaves the repair to the next run: refusing
- * the check itself is `skipped` and leaves the connection as the catch-up
- * finds it, while refusing the profile read or the create of a subscription
+ * the check itself is `skipped`, and the run then settles `deferred`, leaving
+ * the connection's health as it was, while refusing the profile read or the create of a subscription
  * already known missing is `deferred`, and the run then settles degraded as
  * `<provider>_subscription_missing`, since no webhooks are arriving. A
  * subscription created for a claim that was lost meanwhile is deleted again,
