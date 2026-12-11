@@ -20,13 +20,13 @@ describe("booking secret cipher", () => {
       { version: 1, key: key() },
     ]);
     expect(cipher.provider).toBe("calcom");
-    const envelope = cipher.encrypt("api_key", "cal_live_0123456789abcdef");
+    const envelope = cipher.encrypt("api_key", "synthetic-api-key-plaintext");
     expect(envelope).toMatch(
       /^v1\.1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,8192}$/u,
     );
-    expect(envelope).not.toContain("0123456789abcdef");
+    expect(envelope).not.toContain("synthetic");
     expect(cipher.decrypt("api_key", envelope)).toBe(
-      "cal_live_0123456789abcdef",
+      "synthetic-api-key-plaintext",
     );
     expect(cipher.encrypt("api_key", "same")).not.toBe(
       cipher.encrypt("api_key", "same"),

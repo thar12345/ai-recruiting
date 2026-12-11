@@ -103,9 +103,9 @@ function syncResultJson(result: BookingSyncResult): string {
 
 /**
  * The two doors a booking webhook route uses, before and after its signature
- * check. cal.com deliveries keep the cal.com projection so the inbox rows
- * stay readable by every deployed worker; other providers store the common
- * booking shape.
+ * check. Routes store the common booking shape their adapter projects; the
+ * apply door also reads the cal.com projection earlier builds stored, so inbox
+ * rows stay processable by workers on either side of a release.
  */
 export type BookingWebhookIntakeStore = Readonly<{
   loadBookingWebhookSecret(
