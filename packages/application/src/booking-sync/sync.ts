@@ -55,9 +55,14 @@ type ProviderFailure = Exclude<
   { outcome: "ok" }
 >;
 
-/** `skipped`: refused for rate before the subscription was known missing;
- * `deferred`: known missing, but the re-create was refused for rate. */
-/** `confirmed`: the stored subscription read active. */
+/** What createSubscription is counted as against the run's request budget:
+ * a list, a delete of the stale subscription and a create, sent again on a
+ * 409. */
+const subscriptionCreateRequests = 6;
+
+/** `confirmed`: the stored subscription read active; `skipped`: refused for
+ * rate before the subscription was known missing; `deferred`: known missing,
+ * but the re-create was refused for rate. */
 type SubscriptionRepair =
   | Readonly<{
       outcome: "confirmed" | "healthy" | "repaired" | "skipped" | "deferred";
@@ -95,6 +100,7 @@ async function repairSubscription(
   claimToken: string,
   accessToken: string,
   context: BookingSyncContext,
+  spend: (requests: number) => void,
 ): Promise<SubscriptionRepair> {
   const { adapter, cipher } = runtime;
   const stored: StoredBookingSubscription = {
@@ -113,11 +119,15 @@ async function repairSubscription(
       ? { outcome: missing ? "deferred" : "skipped" }
       : { outcome: "failed", failure: result };
 
+  spend(1);
   const checked = await adapter.checkSubscription(accessToken, stored);
   if (checked.outcome !== "ok") return failure(checked, false);
   if (checked.value === "active") return { outcome: "confirmed" };
   if (checked.value !== "missing") return { outcome: "healthy" };
-  const profile = await adapter.readProfile(accessToken);
+  spend(1);
+  const profile = await adapter.readProfile(accessToken, {
+    verifyAccess: false,
+  });
   if (profile.outcome !== "ok") return failure(profile, true);
   // Fails closed before the provider side effect: a hiring manager who
   // disconnected mid-run, or a reconnect that took over, must not be handed a
@@ -129,6 +139,7 @@ async function repairSubscription(
   );
   if (!live) return { outcome: "claim_lost", cleanupFailed: false };
   const secret = deps.newWebhookSecret();
+  spend(subscriptionCreateRequests);
   const created = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
     callbackUrl: stored.callbackUrl,
@@ -254,6 +265,7 @@ export async function syncBookingConnection(
   // the connection's health.
   let checkUnanswered = false;
   let subscriptionConfirmed = false;
+  let requestsSpent = 0;
   if (runtime.repairsSubscription && context !== null) {
     const repair = await repairSubscription(
       deps,
@@ -262,6 +274,9 @@ export async function syncBookingConnection(
       claimToken,
       access.token,
       context,
+      (requests) => {
+        requestsSpent += requests;
+      },
     );
     if (repair.outcome === "claim_lost") {
       subscriptionCleanupFailed = repair.cleanupFailed;
@@ -278,7 +293,6 @@ export async function syncBookingConnection(
   let nextCursor: string | null = null;
   let pageToken: string | null = null;
   let catchUpFailure: Readonly<{ errorCode: string }> | null = null;
-  let catchUpAnswered = false;
   for (let page = 0; page < bookingSyncPageLimit; page += 1) {
     // The window stays fixed while paging; only the stored cursor advances.
     const listed = await runtime.adapter.listChanges(access.token, {
@@ -286,6 +300,7 @@ export async function syncBookingConnection(
       windowStart: claim.cursor,
       pageToken,
       ...candidates,
+      ...(requestsSpent > 0 ? { requestsSpent } : {}),
     });
     if (listed.outcome === "cursor_invalid") {
       if (providerCursor === null) return failed(`${provider}_cursor_invalid`);
@@ -313,7 +328,6 @@ export async function syncBookingConnection(
     skippedCandidates += listed.value.skippedCandidates ?? 0;
     pageToken = listed.value.nextPageToken;
     catchUpFailure = listed.value.failure ?? null;
-    if (listed.value.answered === true) catchUpAnswered = true;
     if (pageToken === null || catchUpFailure !== null) {
       nextCursor = listed.value.nextCursor;
       break;
@@ -343,12 +357,11 @@ export async function syncBookingConnection(
       revoked: false,
       syncToken: nextCursor,
     });
-  // A run in which the provider answered no request (its subscription check
-  // refused for rate, and the catch-up asked nothing or got no answer)
-  // learned nothing about the connection: marking it healthy would close an
-  // unhealthy task raised for a reason that still holds, such as a dead
+  // A run whose subscription check was refused for rate never verified the
+  // subscription, whatever the catch-up read: marking it healthy would close
+  // an unhealthy task raised for a reason that may still hold, such as a dead
   // subscription. A provider without the check keeps today's settlement.
-  if (runtime.repairsSubscription && checkUnanswered && !catchUpAnswered)
+  if (runtime.repairsSubscription && checkUnanswered)
     return finish({ outcome: "deferred", cursor, syncToken: nextCursor });
   return finish({
     outcome: "reconciled",

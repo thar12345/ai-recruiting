@@ -361,6 +361,10 @@ export type BookingChangeQuery = Readonly<{
   pageToken: string | null;
   providerUserId: string | null;
   candidateEmails: readonly string[];
+  /** Requests this run already sent the provider for this connection (the
+   * subscription check and repair), which the catch-up counts against its
+   * own cap and, without rate-limit headers, against the assumed allowance. */
+  requestsSpent?: number;
 }>;
 
 export type BookingChangePage = Readonly<{
@@ -373,11 +377,6 @@ export type BookingChangePage = Readonly<{
   rateLimit?: BookingRateLimit | null;
   /** Candidates the catch-up skipped for a fault in their own data. */
   skippedCandidates?: number;
-  /** At least one provider request made for this page was answered; false
-   * when none was, or none was made (no candidate to ask about). A
-   * provider whose health the run judges from its subscription check sets
-   * it, so a run in which the provider answered nothing leaves health alone. */
-  answered?: boolean;
   /** The catch-up stopped on this failure after keeping what it read: the run
    * replays `changes`, then settles degraded with this code, storing
    * `nextCursor` so the next run resumes there. */
@@ -411,8 +410,11 @@ export interface BookingProviderAdapter {
   refreshTokens(
     refreshToken: string,
   ): Promise<BookingProviderResult<BookingTokens>>;
+  /** At setup it also checks the credential can use what Provena needs;
+   * `verifyAccess: false` reads only the connected account, for a repair. */
   readProfile(
     accessToken: string,
+    options?: Readonly<{ verifyAccess?: boolean }>,
   ): Promise<BookingProviderResult<BookingProviderProfile>>;
   /** True when createSubscription removes Provena's earlier subscription
    * before it creates the new one, so a setup that fails there after sending

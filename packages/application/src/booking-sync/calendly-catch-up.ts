@@ -219,11 +219,11 @@ export async function listCalendlyChanges<
   let eventOffset = resumeAt.eventOffset;
   /** Candidates this run has finished with, read to the end or skipped. */
   let visited = 0;
-  let requests = 0;
+  // The run's subscription check and repair share the cap and the allowance.
+  let requests = query.requestsSpent ?? 0;
   let waited = false;
   let rateLimit: BookingRateLimit | null = null;
   let skippedCandidates = 0;
-  let answered = false;
   let faultStreak: Readonly<{
     errorCode: string;
     candidates: number;
@@ -240,11 +240,6 @@ export async function listCalendlyChanges<
       ? requests < limits.assumedAllowance - limits.reserve
       : hasRequestRoom(rateLimit, limits.reserve));
 
-  /** Notes whether Calendly has answered any request of this run. */
-  const answer = <T>(result: CalendlyCallResult<T>): CalendlyCallResult<T> => {
-    if (result.outcome === "ok") answered = true;
-    return result;
-  };
   /** Sends one request, and once per run sends it again after a short wait
    * for Calendly's window to reset. */
   const send = async <T>(
@@ -252,13 +247,13 @@ export async function listCalendlyChanges<
   ): Promise<CalendlyCallResult<T>> => {
     requests += 1;
     const result = await request();
-    if (result.outcome !== "rate_limited" || waited) return answer(result);
+    if (result.outcome !== "rate_limited" || waited) return result;
     const seconds = secondsUntilReset(result.rateLimit, options.now());
     if (seconds === null || seconds > limits.maxWaitSeconds) return result;
     waited = true;
     await options.sleep(seconds * 1000);
     requests += 1;
-    return answer(await request());
+    return request();
   };
 
   /** What was read, the position to resume from and, when the run stopped
@@ -275,7 +270,6 @@ export async function listCalendlyChanges<
       ),
       rateLimit,
       skippedCandidates,
-      answered,
       failure,
     },
   });

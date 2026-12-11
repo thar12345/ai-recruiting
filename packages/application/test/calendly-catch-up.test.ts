@@ -346,7 +346,6 @@ describe("listCalendlyChanges", () => {
         nextCursor: startToken,
         rateLimit: null,
         skippedCandidates: 0,
-        answered: false,
         failure: null,
       },
     });
@@ -640,7 +639,6 @@ describe("listCalendlyChanges", () => {
         nextCursor: "calendly.v1.0.1",
         rateLimit: { remaining: 0, resetAt },
         skippedCandidates: 0,
-        answered: false,
         failure: null,
       },
     });
@@ -663,7 +661,6 @@ describe("listCalendlyChanges", () => {
       nextCursor: "calendly.v1.0.0",
       rateLimit: { remaining: 0, resetAt: null },
       skippedCandidates: 0,
-      answered: false,
       failure: null,
     });
     expect(sleeps).toEqual([]);
@@ -1111,28 +1108,26 @@ describe("listCalendlyChanges", () => {
     expect(second.nextCursor).toBe("calendly.v1.0.0");
   });
 
-  it("reports whether Calendly answered any request of the run", async () => {
-    const failing = account({ "ada@example.test": 1, "bo@example.test": 1 });
-    failing.interrupts.set(1, {
-      outcome: "failed",
-      errorCode: "calendly_http_400",
-      retryable: false,
-    });
-    failing.interrupts.set(2, {
-      outcome: "failed",
-      errorCode: "calendly_unavailable",
-      retryable: true,
-    });
-    const none = okPage(
-      await list(failing, query(["ada@example.test", "bo@example.test"])),
-    );
-    expect(none.failure).toBeNull();
-    expect(none.skippedCandidates).toBe(2);
-    expect(none.answered).toBe(false);
+  it("counts the run's subscription requests against its cap and the assumed allowance", async () => {
+    const shape: Record<string, number> = {};
+    for (let index = 0; index < 30; index += 1)
+      shape[`c${String(index).padStart(2, "0")}@example.test`] = 1;
+    const capped = account(shape);
+    await list(capped, { ...query(Object.keys(shape)), requestsSpent: 8 });
+    expect(capped.calls).toHaveLength(32);
 
-    const reading = account({ "ada@example.test": 1 });
-    const some = okPage(await list(reading, query(["ada@example.test"])));
-    expect(some.answered).toBe(true);
+    const headerless = account(
+      { "ada@example.test": 60 },
+      { eventPageSize: 1, inviteePageSize: 100, limit: null },
+    );
+    const page = okPage(
+      await list(headerless, {
+        ...query(["ada@example.test"], "calendly.v1.0.50"),
+        requestsSpent: 8,
+      }),
+    );
+    expect(headerless.calls).toHaveLength(37);
+    expect(page.nextCursor).toBe("calendly.v1.0.50");
   });
 
   it("keeps a streak broken by a candidate read to the end from stopping the run", async () => {

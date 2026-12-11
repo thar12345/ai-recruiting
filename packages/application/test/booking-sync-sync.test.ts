@@ -530,7 +530,6 @@ describe("booking sync subscription repair", () => {
           nextPageToken: null,
           nextCursor: "calendly.v1.2.0",
           rateLimit: null,
-          answered: true,
         },
       }),
       ...overrides,
@@ -556,6 +555,16 @@ describe("booking sync subscription repair", () => {
       resourceId: null,
     };
     expect(port.checkSubscription).toHaveBeenCalledWith("at", stored);
+    // The repair reads only the connected account: setup's probe would list
+    // one of the hiring manager's meetings.
+    expect(port.readProfile).toHaveBeenCalledWith("at", {
+      verifyAccess: false,
+    });
+    // The catch-up counts the check, the profile read and the create.
+    expect(port.listChanges).toHaveBeenCalledWith(
+      "at",
+      expect.objectContaining({ requestsSpent: 8 }),
+    );
     expect(port.createSubscription).toHaveBeenCalledWith("at", {
       authKind: "oauth",
       callbackUrl: stored.callbackUrl,
@@ -719,15 +728,15 @@ describe("booking sync subscription repair", () => {
     },
   );
 
-  it("leaves the repair to the next run, healthy, when Calendly refuses the check itself for rate", async () => {
+  it("leaves the repair and the connection's health to the next run when Calendly refuses the check itself for rate", async () => {
     const port = missing({ checkSubscription: rateRefusal() });
     const { result, store } = calendlyRun(port);
     await expect(result).resolves.toMatchObject({
-      outcome: "reconciled",
+      outcome: "deferred",
       subscriptionRepaired: false,
     });
     expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
-      outcome: "reconciled",
+      outcome: "deferred",
     });
     expect(port.readProfile).not.toHaveBeenCalled();
   });
@@ -891,11 +900,8 @@ describe("booking sync subscription repair", () => {
     });
   });
 
-  describe("a run in which Calendly answered no request", () => {
-    const catchUp = (
-      answered: boolean,
-      extra: Readonly<Record<string, unknown>> = {},
-    ) =>
+  describe("a run whose subscription check went unanswered", () => {
+    const catchUp = (extra: Readonly<Record<string, unknown>> = {}) =>
       vi.fn().mockResolvedValue({
         outcome: "ok",
         value: {
@@ -904,7 +910,6 @@ describe("booking sync subscription repair", () => {
           nextCursor: "calendly.v1.4.0",
           rateLimit: null,
           skippedCandidates: 0,
-          answered,
           failure: null,
           ...extra,
         },
@@ -913,12 +918,16 @@ describe("booking sync subscription repair", () => {
     it.each([
       [
         "the catch-up stopped on a 429",
-        catchUp(false, { rateLimit: { remaining: 0, resetAt: null } }),
+        catchUp({ rateLimit: { remaining: 0, resetAt: null } }),
       ],
-      ["the Company has no candidate to ask about", catchUp(false)],
+      ["the Company has no candidate to ask about", catchUp()],
       [
         "every candidate failed with codes that form no streak",
-        catchUp(false, { skippedCandidates: 2 }),
+        catchUp({ skippedCandidates: 2 }),
+      ],
+      [
+        "the catch-up waited out a short reset and read bookings",
+        catchUp({ rateLimit: { remaining: 40, resetAt: null } }),
       ],
     ] as const)(
       "defers when the check was refused for rate and %s, leaving the connection's health as it was",
@@ -941,26 +950,12 @@ describe("booking sync subscription repair", () => {
       },
     );
 
-    it.each([
-      [
-        "the subscription check answered, even with no candidate",
-        { listChanges: catchUp(false) },
-      ],
-      [
-        "one catch-up request answered",
-        {
-          checkSubscription: rateRefusal(),
-          listChanges: catchUp(true, {
-            rateLimit: { remaining: 0, resetAt: null },
-          }),
-        },
-      ],
-    ] as const)("still judges health when %s", async (_case, overrides) => {
+    it("judges health when the subscription check answered, even with no candidate", async () => {
       const port = missing({
         checkSubscription: vi
           .fn()
           .mockResolvedValue({ outcome: "ok", value: "active" }),
-        ...overrides,
+        listChanges: catchUp(),
       });
       const { result } = calendlyRun(port);
       await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
@@ -969,7 +964,7 @@ describe("booking sync subscription repair", () => {
     it("keeps a degrade ahead of the deferral", async () => {
       const port = missing({
         checkSubscription: rateRefusal(),
-        listChanges: catchUp(false, {
+        listChanges: catchUp({
           failure: { errorCode: "calendly_response_invalid" },
         }),
       });
@@ -981,7 +976,7 @@ describe("booking sync subscription repair", () => {
     });
 
     it("never defers a provider without a subscription check", async () => {
-      const port = missing({ listChanges: catchUp(false) });
+      const port = missing({ listChanges: catchUp() });
       await expect(run(claim(), port).result).resolves.toMatchObject({
         outcome: "reconciled",
       });

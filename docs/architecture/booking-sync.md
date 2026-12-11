@@ -240,10 +240,10 @@ fenced on the claim token.
    again. A rejected credential turns the connection `revoked`; any other
    failure `degraded`. `private.finish_booking_sync` advances the cursor and
    stores the provider's next position as `sync_token`. For a provider
-   that checks its subscription (Calendly), a run in which the provider
-   answered no request settles `deferred`: it stores the position and leaves
-   the connection's status, error code and any open unhealthy task as they
-   were, since it learned nothing about its health.
+   that checks its subscription (Calendly), a run whose check was refused for
+   rate settles `deferred`: it stores the position and leaves the
+   connection's status, error code and any open unhealthy task as they were,
+   since it never verified the subscription.
 
 ## Personal booking links
 

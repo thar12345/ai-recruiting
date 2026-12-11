@@ -623,19 +623,20 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
       skippedCandidates: 0,
       redacted: 0,
     });
-    expect(r.state.syncToken).toBe("calendly.v1.20.0");
-    expect(r.applied).toEqual(r.invitees.slice(0, 20));
+    // The subscription check counts toward the run's 40 requests.
+    expect(r.state.syncToken).toBe("calendly.v1.19.0");
+    expect(r.applied).toEqual(r.invitees.slice(0, 19));
     expect(
       r.requests("scheduled_events").length +
         r.requests("event_invitees").length,
-    ).toBe(40);
+    ).toBe(39);
 
     await r.hour();
-    expect(r.state.syncToken).toBe("calendly.v1.10.0");
+    expect(r.state.syncToken).toBe("calendly.v1.8.0");
     expect(r.appliedSet()).toEqual(new Set(r.invitees));
 
     await r.hour();
-    expect(r.state.syncToken).toBe("calendly.v1.0.0");
+    expect(r.state.syncToken).toBe("calendly.v1.27.0");
     expect(r.state.status).toBe("connected");
     expect(JSON.stringify(first)).not.toContain("example.test");
     for (const request of r.requests("scheduled_events"))
@@ -698,6 +699,23 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     // The next hour Calendly answers, and the run judges health again.
     await r.hour();
     expect(r.state.status).toBe("connected");
+  });
+
+  it("keeps a degraded connection degraded when its check is refused for rate, even though the catch-up reads bookings", async () => {
+    const r = await calendlyRig(3);
+    r.state.status = "degraded";
+    r.state.errorCode = "calendly_subscription_missing";
+    r.fake.rateLimitNext("webhook_subscription_get", 120);
+    r.fake.rateLimitNext("scheduled_events", 10);
+
+    const result = await r.hour();
+    expect(result).toMatchObject({ outcomes: { deferred: 1 } });
+    expect(r.sleeps).toEqual([10_000]);
+    expect(r.applied).toEqual(r.invitees);
+    expect(r.state).toMatchObject({
+      status: "degraded",
+      errorCode: "calendly_subscription_missing",
+    });
   });
 
   it.each([
@@ -806,13 +824,14 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     await r.hour();
     expect(r.state.status).toBe("degraded");
     expect(r.state.errorCode).not.toBeNull();
-    expect(r.state.syncToken).toBe("calendly.v1.20.0");
+    // The check, the profile read and the create count toward the cap.
+    expect(r.state.syncToken).toBe("calendly.v1.16.0");
     expect(r.store.replaceBookingSubscription).not.toHaveBeenCalled();
 
     await r.hour();
     expect(r.appliedSet()).toEqual(new Set(r.invitees));
     expect(r.state.status).toBe("connected");
-    expect(r.state.syncToken).toBe("calendly.v1.10.0");
+    expect(r.state.syncToken).toBe("calendly.v1.2.0");
   });
 
   it("re-creates a disabled subscription in the first run of a Free-plan cycle whose catch-up then spends the rest of the minute", async () => {
@@ -830,8 +849,8 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     expect(r.fake.subscriptions().map((item) => item.state)).toEqual([
       "active",
     ]);
-    // The repair's seven requests come first; the catch-up then stops at the
-    // reserve partway through the candidates.
+    // The repair's five requests come first, then the catch-up, whose cap
+    // counts the repair as eight, partway through the candidates.
     const createdAt = r.fake.requests.findIndex(
       (request) => request.endpoint === "webhook_subscription_create",
     );
@@ -841,10 +860,10 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
         request.query.invitee_email !== undefined,
     );
     expect(createdAt).toBeLessThan(firstEvents);
-    expect(r.fake.requests).toHaveLength(45);
-    const resumeFrom = "calendly.v1.19.0";
+    expect(r.fake.requests).toHaveLength(37);
+    const resumeFrom = "calendly.v1.16.0";
     expect(r.state.syncToken).toBe(resumeFrom);
-    expect(r.applied).toHaveLength(19);
+    expect(r.applied).toHaveLength(16);
 
     const second = await r.hour();
     expect(second).toMatchObject({ subscriptionsRepaired: 0 });

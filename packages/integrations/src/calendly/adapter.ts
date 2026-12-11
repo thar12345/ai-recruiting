@@ -3,6 +3,7 @@ import "server-only";
 import {
   listCalendlyChanges,
   type BookingProviderAdapter,
+  type BookingProviderProfile,
   type BookingProviderResult,
   type BookingRateLimit,
   type BookingSubscription,
@@ -245,9 +246,18 @@ export function createCalendlyBookingAdapterFromClient(
 
     // The token's `scope` field is not reliable and a user can untick scopes,
     // so setup probes one endpoint of each scope it needs.
-    async readProfile(accessToken) {
+    async readProfile(accessToken, options) {
       const user = await client.getCurrentUser(accessToken);
       if (user.outcome !== "ok") return setupRefusal(user, "profile");
+      const profile: BookingProviderProfile = {
+        id: user.value.uri,
+        email: user.value.email,
+        organizationId: user.value.currentOrganization,
+        schedulingUrl: ownSchedulingUrl(user.value.schedulingUrl),
+      };
+      // The probe lists one of the user's meetings, so only setup sends it.
+      if (options?.verifyAccess === false)
+        return { outcome: "ok", value: profile };
       const events = await client.listScheduledEvents(accessToken, {
         user: user.value.uri,
         count: 1,
@@ -262,15 +272,7 @@ export function createCalendlyBookingAdapterFromClient(
       });
       if (subscriptions.outcome !== "ok")
         return setupRefusal(subscriptions, "list_subscriptions");
-      return {
-        outcome: "ok",
-        value: {
-          id: user.value.uri,
-          email: user.value.email,
-          organizationId: user.value.currentOrganization,
-          schedulingUrl: ownSchedulingUrl(user.value.schedulingUrl),
-        },
-      };
+      return { outcome: "ok", value: profile };
     },
 
     async createSubscription(accessToken, request) {

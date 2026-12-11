@@ -207,24 +207,25 @@ the adapter's `listChanges` and
    status filter, then that invitee on each event. It never asks for an
    unrelated meeting.
 3. One `listChanges` call is one bounded unit of work and returns no page
-   token. It makes at most 40 requests once it has moved past the stored
-   position, and stops when Calendly's reported allowance is at five or fewer.
-   Without rate-limit headers, as on the free sandbox, it counts its own
-   requests against the Free plan's 50 a minute and stops at 45, including any
-   it spends re-reading pages to reach the stored position.
+   token. A run makes at most 40 requests once it has moved past the stored
+   position, counting the subscription check and repair before it
+   (`requestsSpent`: one for the check, one for the profile read and six for a
+   create), and stops when Calendly's reported allowance is at five or fewer.
+   Without rate-limit headers, as on the free sandbox, it counts those and its
+   own requests against the Free plan's 50 a minute and stops at 45, including
+   any it spends re-reading pages to reach the stored position.
    On a 429 it waits once per run for a reset no more than 15 seconds away and
    sends the request again; a longer or unknown wait stops it. Calendly's limit
    is per user, so the reserve stays for the hiring manager's other
    integrations.
 4. Stopping is never a failure. The run ends as reconciled with what it read,
-   so a spent allowance never marks the connection unhealthy. A run in which
-   Calendly answered no request (the subscription check refused for rate, and
-   the catch-up stopped on a 429, had no candidate to ask about, or met only
-   failures that form no streak) settles `deferred` instead: it keeps its
-   position but leaves the connection's health as it was, so a connection
-   degraded for a dead subscription is not marked healthy and its task not
-   closed by an hour that learned nothing. A run whose check answered judges
-   health as usual, even with no candidate to ask about. A 401 marks the
+   so a spent allowance never marks the connection unhealthy. A run whose
+   subscription check was refused for rate settles `deferred` instead, whatever
+   the catch-up read: it keeps its position but leaves the connection's health
+   as it was, so a connection degraded for a dead subscription is not marked
+   healthy and its task not closed by an hour that never verified the
+   subscription. A run whose check answered judges health as usual, even with
+   no candidate to ask about. A 401 marks the
    connection revoked; a 403 is a scope or account refusal and marks it
    degraded with `calendly_scope_missing` or `calendly_access_refused`, so the
    webhook route keeps answering. Any other failure of one candidate's request,
@@ -270,9 +271,9 @@ the catch-up.
 
 1. The repair runs first, while the minute's allowance is fresh. A catch-up
    that spends its whole budget every run, as a large Company's does over a
-   multi-run cycle on Calendly's Free plan, therefore never holds it back. It
-   makes at most about ten requests, and the catch-up then paces on what is
-   left, stopping at its reserve. The sync context names the connection's
+   multi-run cycle on Calendly's Free plan, therefore never holds it back. Its
+   requests count toward the run's cap and, without headers, the assumed
+   allowance, so the catch-up paces on what is left. The sync context names the connection's
    public id, from which the worker builds the callback URL, and the stored
    subscription.
 2. `checkSubscription` reads the stored subscription. A deleted or disabled one
@@ -280,7 +281,8 @@ the catch-up.
    since every delivery is checked against it. A 403, or a creator either side
    does not name, is `unknown` and left alone. One that reads `active` confirms
    the subscription.
-3. For a missing one the worker reads the profile, then asks
+3. For a missing one the worker reads the connected user (`/users/me` only:
+   setup's access probe would list one of their meetings), then asks
    `private.booking_sync_claim_is_live` whether its catch-up claim is still held
    and fresh on a connected or degraded, unrevoked, unretired connection with no
    setup or teardown pending, and only then creates a subscription with a new

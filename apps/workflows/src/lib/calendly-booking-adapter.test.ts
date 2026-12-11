@@ -199,6 +199,16 @@ describe("Calendly booking adapter", () => {
       ]);
     });
 
+    it("reads only the user for a repair, never one of their meetings", async () => {
+      const { fake, adapter, user, tokens } = setup();
+      await expect(
+        adapter.readProfile(tokens.accessToken, { verifyAccess: false }),
+      ).resolves.toMatchObject({ outcome: "ok", value: { id: user } });
+      expect(fake.requests.map((request) => request.endpoint)).toEqual([
+        "users_me",
+      ]);
+    });
+
     it("keeps no scheduling page the database would refuse, and still connects", async () => {
       const fake = new FakeCalendlyApi({
         clientId,
@@ -837,7 +847,6 @@ describe("Calendly booking adapter", () => {
           nextCursor: "calendly.v1.0.0",
           rateLimit: { remaining: 0, resetAt: "2026-12-10T12:00:30.000Z" },
           skippedCandidates: 0,
-          answered: false,
           failure: null,
         },
       });
@@ -996,7 +1005,6 @@ describe("Calendly booking adapter", () => {
           nextCursor: "calendly.v1.0.0",
           rateLimit: null,
           skippedCandidates: 0,
-          answered: false,
           failure: null,
         },
       });
