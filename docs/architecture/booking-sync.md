@@ -183,11 +183,12 @@ fenced on the claim token.
    connections only), decrypts it and checks `x-cal-signature-256`, the
    HMAC-SHA256 of the raw bytes, before it parses anything. A ping or a trigger
    Provena did not subscribe to is acknowledged and stored nowhere.
-2. `projectCalcomWebhook` (`packages/contracts/src/calcom-webhooks.ts`) keeps
-   only the uid, the uid it reschedules, status, start and end, event type,
-   attendee emails, `metadata.provena_ref` and the update time. Names, notes,
-   responses and locations never leave the request.
-3. `private.accept_booking_webhook` stores that projection in `app.webhook_inbox`
+2. `projectCalcomWebhook` (`packages/contracts/src/calcom-webhooks.ts`) reads
+   the trigger and keeps only the uid, the uid it reschedules, status, start
+   and end, event type, attendee emails, `metadata.provena_ref` and the update
+   time. Names, notes, responses and locations never leave the request. The
+   cal.com adapter's `projectPayload` turns that into the common booking shape.
+3. `private.accept_booking_webhook` stores the common shape in `app.webhook_inbox`
    with `webhook.process.requested.v1`, deduplicated on trigger, uid and update
    time, and answers 202. It admits the three cal.com triggers and Calendly's
    `invitee.created` and `invitee.canceled`.
@@ -195,8 +196,9 @@ fenced on the claim token.
    claims the rows of each provider whose deliveries reach the inbox, which is
    `calcom` alone, and calls `private.process_booking_webhook`. That door
    applies, finalizes and, unless the booking was kept, redacts the stored
-   projection in one transaction. The inbox row keeps cal.com's projection
-   shape. `private.claim_webhook_deliveries` also admits `calendly`.
+   booking in one transaction. Rows stored by earlier builds hold cal.com's
+   own projection instead; the door reads both.
+   `private.claim_webhook_deliveries` also admits `calendly`.
 5. `reconcile-calcom-bookings-v1` (`apps/workflows/src/inngest/sync-booking-connections.ts`)
    runs hourly, one run at a time. It claims at most ten live connections across
    the providers the worker can reach through `private.claim_booking_sync`,
@@ -233,9 +235,10 @@ fenced on the claim token.
 `private.apply_meeting_booking` takes one booking in the common shape (`uid`,
 `previousUid`, `status`, `startAt`, `endAt`, `eventTypeRef`, `attendeeEmails`,
 `provenaRef`, `providerUpdatedAt`) or a tombstone (`uid` and `status` `cancelled`
-only, which cancels a stored uid and is otherwise dropped). The cal.com inbox
-projection names its event type `eventTypeId`, which
-`private.process_booking_webhook` passes on as `eventTypeRef`. The door decides
+only, which cancels a stored uid and is otherwise dropped). `declinedAttendeeEmails`
+rides along and is not read yet. A cal.com inbox row from an earlier build names
+its event type `eventTypeId`, which `private.process_booking_webhook` passes on as
+`eventTypeRef`. The door decides
 before any write:
 
 - A booking already stored (by uid, or by the uid it reschedules) is updated: the

@@ -41,7 +41,6 @@ export type BookingRole = Readonly<{
 
 export type BookingHiringManager = Readonly<{
   email: string;
-  roleTitles: readonly string[];
   roles: readonly BookingRole[];
   connection: Readonly<{
     id: string;
@@ -373,7 +372,8 @@ export interface BookingProviderAdapter {
     accessToken: string,
     request: BookingSubscriptionRequest,
   ): Promise<BookingProviderResult<BookingSubscription>>;
-  /** `unknown` when the credential cannot read subscriptions. */
+  /** `unknown` when the credential cannot read subscriptions. First called by
+   * Calendly's subscription repair (PRO-829) and Google's renewal (PRO-831). */
   checkSubscription(
     accessToken: string,
     subscription: StoredBookingSubscription,
@@ -399,7 +399,8 @@ export type BookingProviderRuntime = Readonly<{
   cipher: BookingSecretCipher;
   webhookUrl: (publicId: string) => string;
   /** The catch-up queries per candidate (Calendly), so it needs the
-   * connected user and the Company's candidate emails. */
+   * connected user and the Company's candidate emails. cal.com leaves it off;
+   * Calendly (PRO-829) is the first provider to set it. */
   needsCandidateEmails: boolean;
 }>;
 
@@ -463,7 +464,8 @@ export interface BookingSyncStore {
 
 /** The connected user and the email addresses of the Company's candidacies
  * introduced or later, for a provider whose catch-up queries per candidate.
- * Read inside the sync step and never returned from it. */
+ * Read inside the sync step and never returned from it. Its database door
+ * arrives with Calendly's catch-up (PRO-829). */
 export interface BookingSyncContextStore {
   loadBookingSyncContext(connectionId: string): Promise<Readonly<{
     providerUserId: string;

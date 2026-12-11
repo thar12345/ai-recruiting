@@ -118,7 +118,6 @@ function hiringManager(value: unknown): BookingHiringManager {
   }
   return {
     email: readString(row.email),
-    roleTitles: row.roleTitles.map(readString),
     roles: row.roles.map((role: unknown) => {
       const item = readRecord(role, ["roleId", "title", "linkTool"]);
       return {

@@ -248,7 +248,6 @@ function manager(
 ): BookingHiringManager {
   return {
     email: "manager@example.test",
-    roleTitles: ["Engineer"],
     roles: [{ roleId: id, title: "Engineer", linkTool: null }],
     connection: null,
     invitation: null,

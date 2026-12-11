@@ -98,6 +98,10 @@ describe("cal.com webhook route", () => {
       eventType: "BOOKING_CREATED",
       booking: { uid: "booking-1", attendeeEmails: ["ada@example.test"] },
     });
+    // Stored in the common shape the adapter projects to.
+    expect(input.booking).toHaveProperty("declinedAttendeeEmails", []);
+    expect(input.booking).toHaveProperty("eventTypeRef");
+    expect(input.booking).not.toHaveProperty("eventTypeId");
     expect(input.dedupeKey).toMatch(/^[a-f0-9]{64}$/u);
     expect(JSON.stringify(input)).not.toContain("private note");
     expect(JSON.stringify(input)).not.toContain("Ada Synthetic");

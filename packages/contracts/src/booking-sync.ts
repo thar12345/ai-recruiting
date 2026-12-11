@@ -35,10 +35,19 @@ export const meetingBookingSchema = z
   .object({
     uid: bookingUidSchema,
     previousUid: bookingUidSchema.nullable(),
-    status: z.enum(["accepted", "pending", "cancelled", "rejected", "rescheduled"]),
+    status: z.enum([
+      "accepted",
+      "pending",
+      "cancelled",
+      "rejected",
+      "rescheduled",
+    ]),
     startAt: timestampSchema,
     endAt: timestampSchema,
-    eventTypeRef: z.string().regex(/^[\x21-\x7e]{1,512}$/u).nullable(),
+    eventTypeRef: z
+      .string()
+      .regex(/^[\x21-\x7e]{1,512}$/u)
+      .nullable(),
     attendeeEmails: emailListSchema,
     declinedAttendeeEmails: emailListSchema,
     provenaRef: provenaBookingRefSchema.nullable(),
@@ -47,7 +56,8 @@ export const meetingBookingSchema = z
   .strict();
 export type MeetingBooking = z.infer<typeof meetingBookingSchema>;
 
-/** A deletion: it cancels a stored booking with this uid and is otherwise dropped. */
+/** A deletion: it cancels a stored booking with this uid and is otherwise
+ * dropped. cal.com never sends one; Google's deleted events do (PRO-830). */
 export const meetingBookingTombstoneSchema = z
   .object({ uid: bookingUidSchema, status: z.literal("cancelled") })
   .strict();

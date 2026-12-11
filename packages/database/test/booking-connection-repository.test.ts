@@ -136,7 +136,11 @@ describe("booking connection database boundary", () => {
         actor,
         id,
       ),
-    ).resolves.toEqual(value);
+    ).resolves.toEqual({
+      ...value,
+      // The door still returns roleTitles for older builds; nothing reads it.
+      hiringManagers: [{ ...manager, roleTitles: undefined }],
+    });
     expect(call(execute).text).toContain("private.load_booking_connections(");
     for (const malformed of [
       { ...manager, extra: 1 },
