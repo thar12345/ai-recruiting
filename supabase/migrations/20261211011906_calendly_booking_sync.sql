@@ -5,7 +5,7 @@
 -- context read for the Calendly catch-up. A reconnect that fails after it may
 -- have removed the live subscription leaves that connection degraded and
 -- marks the subscription lost, which keeps a catch-up from reporting it healthy
--- until a setup or repair replaces it. A Calendly connection is never settled
+-- until a setup replaces it. A Calendly connection is never settled
 -- without its subscription's creator.
 begin;
 
@@ -33,7 +33,7 @@ $check$;
 alter table app.booking_accounts add column subscription_lost_at timestamptz;
 
 comment on column app.booking_accounts.subscription_lost_at is
-  'When a reconnect that removes the old subscription before creating its own failed, so the subscription the row names may be gone. While set, a catch-up never reports the connection healthy. A successful setup, a teardown or a subscription repair clears it.';
+  'When a reconnect that removes the old subscription before creating its own failed, so the subscription the row names may be gone. While set, a catch-up never reports the connection healthy. A successful setup or a teardown clears it.';
 
 -- Calendly cancels the original invitee of a reschedule and names the new
 -- one. A stored row moves onto the successor's uid at once, keeping its time
@@ -572,7 +572,7 @@ begin
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     -- Reading bookings says nothing of the subscription: one marked lost keeps
-    -- the connection degraded with its error until a setup or repair replaces it.
+    -- the connection degraded with its error until a setup replaces it.
     update app.provider_connections set
       status = case when account.subscription_lost_at is null then 'connected'::app.connection_status
         else status end,
