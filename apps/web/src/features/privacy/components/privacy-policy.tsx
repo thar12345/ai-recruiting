@@ -113,6 +113,15 @@ export function PrivacyPolicy() {
 
           <Separator />
 
+          {/*
+            Google's OAuth verification reviews this section before the Google
+            Calendar connector ships, so it states that connector's contract:
+            primary calendar only, a 30-day first read, unmatched events dropped
+            before any write, no event content in Slack or any AI model, and
+            channel stop plus token revocation on disconnect. PRO-830 and
+            PRO-831 carry these as acceptance criteria; change this copy with
+            them if any of them changes.
+          */}
           <PolicySection title={t("google.title")}>
             <Paragraph>{t("google.intro")}</Paragraph>
             <div className="flex flex-col gap-5 pt-2">
