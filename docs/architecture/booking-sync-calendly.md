@@ -96,14 +96,16 @@ the live connection's subscription before creating the new one. The adapter
 says so with `setupRemovesSubscription`. A reconnect that then fails at the
 subscription step, or an OAuth setup retried after an interruption (its code
 is spent and the earlier attempt may have got that far), settles with
-`subscriptionAtRisk`. That leaves a connected connection degraded, which raises
-the `booking_connection_unhealthy` task, and drops any catch-up claim taken
-before the subscription was removed. A reconnect of a degraded connection reads
-pending while it runs, as one after a disconnect does, so its failure leaves it
-pending.
-The catch-up reads bookings, not the subscription, so the next hourly run
-reports the connection healthy again; the hourly subscription check and repair
-(PRO-829) is what notices the subscription is gone and re-creates it.
+`subscriptionAtRisk`. That sets `booking_accounts.subscription_lost_at`, leaves
+a connected connection degraded, which raises the `booking_connection_unhealthy`
+task, and drops any catch-up claim still held. While the mark is set,
+`private.finish_booking_sync` advances the cursor of a catch-up that read
+bookings but leaves the connection degraded with its error, so the task stays
+open until a successful setup (or a teardown) clears the mark; the hourly
+subscription repair (PRO-829) clears it too when it re-creates the
+subscription. A reconnect of a degraded connection reads pending while it runs,
+as one after a disconnect does, so its failure leaves it pending. cal.com never
+sets the mark.
 
 Teardown deletes the stored subscription, then calls the adapter's
 `revokeTokens`, which revokes the refresh token and then the access token at the

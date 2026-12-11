@@ -25,7 +25,8 @@ cal.com as the worked provider. What is specific to Calendly is in
   subscription Provena created (`subscription_id`: a cal.com webhook id, a
   Calendly subscription URI or a Google channel id; `subscription_creator` for
   Calendly; `subscription_resource_id`, `subscription_expires_at` and
-  `sync_token` for Google), every secret as an encrypted envelope, a token
+  `sync_token` for Google; `subscription_lost_at` while a failed reconnect may
+  have removed it), every secret as an encrypted envelope, a token
   refresh lease, and the durable setup or teardown intent (`work_operation`,
   `work_status`, a claim token and attempt count).
 - Composite foreign keys on `(provider_connection_id, provider)` hold the

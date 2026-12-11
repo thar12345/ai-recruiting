@@ -554,6 +554,22 @@ describe("booking connection work", () => {
       });
     });
 
+    it("marks a subscription returned without its creator as at risk, whether or not its cleanup worked", async () => {
+      const port = removing({
+        createSubscription: vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_subscription_creator_missing",
+          retryable: false,
+        }),
+      });
+      const { settle } = run(oauthClaim(), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toMatchObject({
+        errorCode: "calendly_subscription_creator_missing",
+        subscriptionAtRisk: true,
+      });
+    });
+
     it("marks a setup that threw at the subscription as at risk", async () => {
       const port = removing({
         createSubscription: vi.fn().mockRejectedValue(new Error("network")),
