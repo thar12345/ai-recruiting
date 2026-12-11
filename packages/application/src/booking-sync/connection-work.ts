@@ -79,8 +79,11 @@ function fromProvider(
 
 /** What a run learned besides its settlement. */
 type WorkProgress = {
-  /** Setup called createSubscription, which may remove the old subscription. */
-  reachedSubscription: boolean;
+  /** createSubscription was called and has not answered, so whether it
+   * removed the old subscription is unknown. */
+  subscriptionUnanswered: boolean;
+  /** createSubscription failed after sending a delete of the old one. */
+  subscriptionRemoved: boolean;
 };
 
 async function setup(
@@ -131,15 +134,18 @@ async function setup(
         )
       : failure(profile.errorCode, profile.retryable, false, consumed);
   const secret = deps.newWebhookSecret();
-  progress.reachedSubscription = true;
+  progress.subscriptionUnanswered = true;
   const subscription = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
     callbackUrl: runtime.webhookUrl(claim.publicId),
     secret,
     profile: profile.value,
   });
-  if (subscription.outcome !== "ok")
+  progress.subscriptionUnanswered = false;
+  if (subscription.outcome !== "ok") {
+    progress.subscriptionRemoved = subscription.subscriptionRemoved === true;
     return fromProvider(provider, subscription, consumed);
+  }
   return {
     outcome: "connected",
     accessTokenEnvelope: cipher.encrypt("access_token", accessToken),
@@ -230,8 +236,10 @@ async function teardown(
 /**
  * A provider that removes the old subscription before creating one can leave
  * a live connection naming a subscription that is gone: when its setup fails
- * at that step, or when an OAuth setup is retried after an interruption, since
- * its code is spent and the earlier attempt may have got that far.
+ * after sending that delete, when the create call never answers, or when an
+ * OAuth setup is retried after an interruption, since its code is spent and
+ * the earlier attempt may have got that far. A failure before any delete
+ * leaves the old subscription as it was.
  */
 function subscriptionAtRisk(
   runtime: BookingProviderRuntime,
@@ -241,7 +249,8 @@ function subscriptionAtRisk(
   return (
     claim.operation === "setup" &&
     runtime.adapter.setupRemovesSubscription === true &&
-    (progress.reachedSubscription ||
+    (progress.subscriptionRemoved ||
+      progress.subscriptionUnanswered ||
       (claim.authKind === "oauth" && claim.attempt > 1))
   );
 }
@@ -289,7 +298,10 @@ export async function processBookingConnectionWork(
       errorCode: null,
     };
   const { claim, runtime } = due;
-  const progress: WorkProgress = { reachedSubscription: false };
+  const progress: WorkProgress = {
+    subscriptionUnanswered: false,
+    subscriptionRemoved: false,
+  };
   let settlement: BookingConnectionSettlement;
   try {
     settlement =

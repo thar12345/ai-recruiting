@@ -4,7 +4,7 @@
 -- and a sync context with the candidate emails a booking could match. A
 -- reconnect that may have removed the live subscription leaves it degraded.
 begin;
-select plan(129);
+select plan(130);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42300000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -560,6 +560,8 @@ select is((select status::text from app.provider_connections where id = pg_temp.
 select ok(not pg_temp.unhealthy_open(pg_temp.u(41)), 'and raises no unhealthy task');
 select is((select reconcile_claim_token from app.booking_accounts where provider_connection_id = pg_temp.u(41)),
   pg_temp.u(86), 'and leaves a catch-up in flight its claim');
+select ok((select subscription_lost_at is null from app.booking_accounts where provider_connection_id = pg_temp.u(41)),
+  'nor marks its subscription lost');
 select pg_temp.claim_setup(pg_temp.u(41), pg_temp.u(82));
 -- A catch-up claimed before the reconnect removed the old subscription.
 update app.booking_accounts set reconcile_claim_token = pg_temp.u(84), reconcile_claimed_at = now()

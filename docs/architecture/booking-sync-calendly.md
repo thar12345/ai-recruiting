@@ -93,10 +93,14 @@ takes the client pair as Basic authorization; the API takes the bearer token.
 
 Calendly refuses a second subscription at the same URL, so a reconnect removes
 the live connection's subscription before creating the new one. The adapter
-says so with `setupRemovesSubscription`. A reconnect that then fails at the
-subscription step, or an OAuth setup retried after an interruption (its code
-is spent and the earlier attempt may have got that far), settles with
-`subscriptionAtRisk`. That sets `booking_accounts.subscription_lost_at`, leaves
+says so with `setupRemovesSubscription`. A reconnect that fails after a delete
+of the old subscription succeeded or may have (a timeout or 5xx; the adapter
+reports it as `subscriptionRemoved`), whose create call never answered, or an
+OAuth setup retried after an interruption (its code is spent and the earlier
+attempt may have got that far), settles with `subscriptionAtRisk`. A failure
+before any delete, or on a refused delete, leaves the old subscription and the
+connection as they were. An at-risk failure sets
+`booking_accounts.subscription_lost_at`, leaves
 a connected connection degraded, which raises the `booking_connection_unhealthy`
 task, and drops any catch-up claim still held. While the mark is set,
 `private.finish_booking_sync` advances the cursor of a catch-up that read

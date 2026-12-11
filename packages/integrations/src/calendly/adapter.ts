@@ -141,6 +141,7 @@ async function deleteOurSubscriptions(
   client: CalendlyClient,
   accessToken: string,
   query: Readonly<{ organization: string; user: string; callbackUrl: string }>,
+  onDelete: () => void = () => undefined,
 ): Promise<BookingProviderResult<null>> {
   let pageToken: string | null = null;
   const ours: string[] = [];
@@ -162,6 +163,12 @@ async function deleteOurSubscriptions(
   }
   for (const uri of ours) {
     const deleted = await client.deleteWebhookSubscription(accessToken, uri);
+    // A refusal is known not to have deleted it; a timeout or 5xx may have.
+    if (
+      deleted.outcome === "ok" ||
+      (deleted.outcome === "failed" && deleted.retryable)
+    )
+      onDelete();
     if (deleted.outcome !== "ok")
       return setupRefusal(deleted, "delete_subscription");
   }
@@ -250,9 +257,26 @@ export function createCalendlyBookingAdapterFromClient(
         callbackUrl: request.callbackUrl,
       };
       // A second subscription for the same user and URL is refused with 409,
-      // so any earlier one of Provena's is removed first.
-      const cleared = await deleteOurSubscriptions(client, accessToken, target);
-      if (cleared.outcome !== "ok") return cleared;
+      // so any earlier one of Provena's is removed first. Once a delete has
+      // succeeded, or may have, a failure says so: the live connection's
+      // subscription may be gone.
+      let removedAny = false;
+      const onDelete = () => {
+        removedAny = true;
+      };
+      const removing = <T>(
+        result: BookingProviderResult<T>,
+      ): BookingProviderResult<T> =>
+        result.outcome === "ok" || !removedAny
+          ? result
+          : { ...result, subscriptionRemoved: true };
+      const cleared = await deleteOurSubscriptions(
+        client,
+        accessToken,
+        target,
+        onDelete,
+      );
+      if (cleared.outcome !== "ok") return removing(cleared);
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const created = await client.createWebhookSubscription(accessToken, {
           url: request.callbackUrl,
@@ -269,7 +293,9 @@ export function createCalendlyBookingAdapterFromClient(
               accessToken,
               created.value.uri,
             );
-            return failed("calendly_subscription_creator_missing", false);
+            return removing(
+              failed("calendly_subscription_creator_missing", false),
+            );
           }
           const subscription: BookingSubscription = {
             id: created.value.uri,
@@ -280,15 +306,16 @@ export function createCalendlyBookingAdapterFromClient(
           return { outcome: "ok", value: subscription };
         }
         if (created.outcome !== "already_exists")
-          return setupRefusal(created, "create_subscription");
+          return removing(setupRefusal(created, "create_subscription"));
         const retried = await deleteOurSubscriptions(
           client,
           accessToken,
           target,
+          onDelete,
         );
-        if (retried.outcome !== "ok") return retried;
+        if (retried.outcome !== "ok") return removing(retried);
       }
-      return failed("calendly_subscription_conflict", true);
+      return removing(failed("calendly_subscription_conflict", true));
     },
 
     async checkSubscription(accessToken, subscription) {
