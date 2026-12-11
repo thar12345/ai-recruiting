@@ -466,6 +466,7 @@ async function calendlyRig(
           webhookUrl: (id) =>
             `https://workflows.example.test/api/webhooks/calendly/${id}`,
           needsCandidateEmails: true,
+          catchUp: true,
           repairsSubscription: true,
         },
       },
