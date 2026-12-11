@@ -426,8 +426,10 @@ export interface BookingProviderAdapter {
     accessToken: string,
     request: BookingSubscriptionRequest,
   ): Promise<BookingProviderResult<BookingSubscription>>;
-  /** `unknown` when the credential cannot read subscriptions. The hourly
-   * catch-up reads it for a provider whose runtime sets `repairsSubscription`. */
+  /** `unknown` when the credential cannot read subscriptions, or the read
+   * cannot be matched to the stored one (Calendly: no creator to compare);
+   * `missing` also covers one that no longer matches it. The hourly catch-up
+   * reads it for a provider whose runtime sets `repairsSubscription`. */
   checkSubscription(
     accessToken: string,
     subscription: StoredBookingSubscription,

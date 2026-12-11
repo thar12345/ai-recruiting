@@ -276,7 +276,10 @@ the catch-up.
    public id, from which the worker builds the callback URL, and the stored
    subscription.
 2. `checkSubscription` reads the stored subscription. A deleted or disabled one
-   is `missing`; a 403 is `unknown` and left alone.
+   is `missing`, and so is one whose creator differs from the stored creator,
+   since every delivery is checked against it. A 403, or a creator either side
+   does not name, is `unknown` and left alone. One that reads `active` confirms
+   the subscription.
 3. For a missing one the worker reads the profile, then asks
    `private.booking_sync_claim_is_live` whether its catch-up claim is still held
    and fresh on a connected or degraded, unrevoked, unretired connection with no
