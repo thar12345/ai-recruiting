@@ -166,7 +166,7 @@ function syncResultJson(result: BookingSyncResult): string {
   // Only these keys reach the door: it saves no credential, so none may ride
   // along. The sync token is a provider position, not a secret.
   return JSON.stringify(
-    result.outcome === "reconciled"
+    result.outcome !== "failed"
       ? {
           outcome: result.outcome,
           cursor: result.cursor,

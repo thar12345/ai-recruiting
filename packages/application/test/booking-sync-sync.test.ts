@@ -878,6 +878,63 @@ describe("booking sync subscription repair", () => {
     });
   });
 
+  describe("an hour Calendly refuses for rate before anything answers", () => {
+    const rateLimitedPage = (rateLimitedBeforeReading: boolean) =>
+      vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          changes: [],
+          nextPageToken: null,
+          nextCursor: "calendly.v1.4.0",
+          rateLimit: { remaining: 0, resetAt: null },
+          skippedCandidates: 0,
+          rateLimitedBeforeReading,
+          failure: null,
+        },
+      });
+
+    it("defers, keeping the position and leaving the connection's health as it was", async () => {
+      const port = missing({
+        checkSubscription: rateRefusal(),
+        listChanges: rateLimitedPage(true),
+      });
+      const { result, store } = calendlyRun(port);
+      await expect(result).resolves.toMatchObject({
+        outcome: "deferred",
+        errorCode: null,
+      });
+      const kept = "calendly.v1.4.0";
+      expect(store.finishBookingSync.mock.calls[0]?.[2]).toEqual({
+        outcome: "deferred",
+        cursor: "2026-11-20T00:00:00.000Z",
+        syncToken: kept,
+      });
+    });
+
+    it.each([
+      [
+        "the subscription check answered",
+        { listChanges: rateLimitedPage(true) },
+      ],
+      [
+        "the catch-up read before the refusal",
+        {
+          checkSubscription: rateRefusal(),
+          listChanges: rateLimitedPage(false),
+        },
+      ],
+    ] as const)("still judges health when %s", async (_case, overrides) => {
+      const port = missing({
+        checkSubscription: vi
+          .fn()
+          .mockResolvedValue({ outcome: "ok", value: "active" }),
+        ...overrides,
+      });
+      const { result } = calendlyRun(port);
+      await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
+    });
+  });
+
   it("fails without a sync context", async () => {
     const port = missing();
     await expect(

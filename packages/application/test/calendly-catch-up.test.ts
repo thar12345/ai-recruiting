@@ -346,6 +346,7 @@ describe("listCalendlyChanges", () => {
         nextCursor: startToken,
         rateLimit: null,
         skippedCandidates: 0,
+        rateLimitedBeforeReading: false,
         failure: null,
       },
     });
@@ -622,6 +623,7 @@ describe("listCalendlyChanges", () => {
         nextCursor: "calendly.v1.0.1",
         rateLimit: { remaining: 0, resetAt },
         skippedCandidates: 0,
+        rateLimitedBeforeReading: true,
         failure: null,
       },
     });
@@ -644,6 +646,7 @@ describe("listCalendlyChanges", () => {
       nextCursor: "calendly.v1.0.0",
       rateLimit: { remaining: 0, resetAt: null },
       skippedCandidates: 0,
+      rateLimitedBeforeReading: true,
       failure: null,
     });
     expect(sleeps).toEqual([]);

@@ -361,6 +361,9 @@ export type BookingChangePage = Readonly<{
   rateLimit?: BookingRateLimit | null;
   /** Candidates the catch-up skipped for a fault in their own data. */
   skippedCandidates?: number;
+  /** The provider refused for rate before any request of this page
+   * succeeded, so the page says nothing about the connection's health. */
+  rateLimitedBeforeReading?: boolean;
   /** The catch-up stopped on this failure after keeping what it read: the run
    * replays `changes`, then settles degraded with this code, storing
    * `nextCursor` so the next run resumes there. */
@@ -475,6 +478,13 @@ export type BookingSyncClaim = Readonly<{
 export type BookingSyncResult =
   | Readonly<{
       outcome: "reconciled";
+      cursor: string;
+      syncToken: string | null;
+    }>
+  /** The provider refused for rate before any read succeeded: the position is
+   * kept, and the connection's health is left as it was. */
+  | Readonly<{
+      outcome: "deferred";
       cursor: string;
       syncToken: string | null;
     }>

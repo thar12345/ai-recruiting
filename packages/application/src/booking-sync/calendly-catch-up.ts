@@ -217,6 +217,7 @@ export async function listCalendlyChanges<
   let waited = false;
   let rateLimit: BookingRateLimit | null = null;
   let skippedCandidates = 0;
+  let answered = false;
   let faultStreak: Readonly<{
     errorCode: string;
     candidates: number;
@@ -230,6 +231,11 @@ export async function listCalendlyChanges<
     (requests < limits.maxRequests || !progressed()) &&
     hasRequestRoom(rateLimit, limits.reserve);
 
+  /** Notes whether Calendly has answered any request of this run. */
+  const answer = <T>(result: CalendlyCallResult<T>): CalendlyCallResult<T> => {
+    if (result.outcome === "ok") answered = true;
+    return result;
+  };
   /** Sends one request, and once per run sends it again after a short wait
    * for Calendly's window to reset. */
   const send = async <T>(
@@ -237,19 +243,20 @@ export async function listCalendlyChanges<
   ): Promise<CalendlyCallResult<T>> => {
     requests += 1;
     const result = await request();
-    if (result.outcome !== "rate_limited" || waited) return result;
+    if (result.outcome !== "rate_limited" || waited) return answer(result);
     const seconds = secondsUntilReset(result.rateLimit, options.now());
     if (seconds === null || seconds > limits.maxWaitSeconds) return result;
     waited = true;
     await options.sleep(seconds * 1000);
     requests += 1;
-    return request();
+    return answer(await request());
   };
 
   /** What was read, the position to resume from and, when the run stopped
    * on a failure that should mark the connection unhealthy, that failure. */
   const page = (
     failure: Readonly<{ errorCode: string }> | null = null,
+    stoppedForRate = false,
   ): BookingProviderResult<BookingChangePage> => ({
     outcome: "ok",
     value: {
@@ -260,6 +267,7 @@ export async function listCalendlyChanges<
       ),
       rateLimit,
       skippedCandidates,
+      rateLimitedBeforeReading: stoppedForRate && !answered,
       failure,
     },
   });
@@ -273,7 +281,7 @@ export async function listCalendlyChanges<
     }
     if (result.outcome === "refused") return failed(result.errorCode, false);
     rateLimit = { remaining: 0, resetAt: result.rateLimit?.resetAt ?? null };
-    return page();
+    return page(null, true);
   };
 
   // Any other failure of one candidate's request, retryable or not, skips

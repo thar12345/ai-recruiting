@@ -3,7 +3,7 @@
 -- public id, and the worker stores a re-created subscription under its
 -- catch-up claim.
 begin;
-select plan(72);
+select plan(81);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -172,6 +172,43 @@ select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(71),
 select is(pg_temp.account(pg_temp.u(41))->>'syncToken', 'calendly.v1.5.2',
   'and leaves the stored position untouched');
 set local role provena_migrator;
+select pg_temp.claim(pg_temp.u(41), pg_temp.u(71));
+-- A run refused for rate before anything answered defers: it keeps its
+-- position but leaves the connection's health, and its open task, alone.
+create function pg_temp.deferred(p_position text) returns jsonb language sql immutable as $fn$
+  select pg_catalog.jsonb_build_object('outcome', 'deferred', 'cursor', '2026-12-01T00:00:00Z',
+    'syncToken', p_position);
+$fn$;
+grant execute on function pg_temp.deferred(text) to provena_worker;
+create function pg_temp.released_at(p_position text) returns jsonb language sql immutable as $fn$
+  select pg_catalog.jsonb_build_object('syncToken', p_position, 'claim', null);
+$fn$;
+grant execute on function pg_temp.released_at(text) to provena_worker;
+update app.booking_accounts set reconciled_at = now() - interval '2 hours' where provider_connection_id = pg_temp.u(41);
+set local role provena_worker;
+select throws_ok($$select private.finish_booking_sync(pg_temp.u(41), pg_temp.u(71), pg_temp.deferred('calendly.v1.x.0'))$$,
+  'P0001', 'booking sync token is malformed', 'a deferred run is refused a malformed position');
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(99), pg_temp.deferred('calendly.v1.6.0')),
+  'claim_lost', 'a deferred run with another claim token loses');
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(71), pg_temp.deferred('calendly.v1.6.0')),
+  'settled', 'a deferred run settles');
+select is(pg_temp.account(pg_temp.u(41)) - 'subscriptionId' - 'creator' - 'secret',
+  pg_temp.released_at('calendly.v1.6.0'), 'and stores its position, releasing the claim');
+set local role provena_migrator;
+select ok((select reconciled_at = now() from app.booking_accounts where provider_connection_id = pg_temp.u(41)),
+  'and records when it ran');
+select is((select status::text || ':' || last_error_code from app.provider_connections where id = pg_temp.u(41)),
+  'degraded:calendly_unreachable', 'a degraded connection stays degraded with its error code');
+select is((select t.status from app.operator_tasks t
+    where t.type = 'booking_connection_unhealthy' and pg_catalog.strpos(t.dedupe_key, pg_temp.u(41)::text) > 0),
+  'open', 'and its unhealthy task stays open');
+select pg_temp.claim(pg_temp.u(43), pg_temp.u(73));
+set local role provena_worker;
+select is(private.finish_booking_sync(pg_temp.u(43), pg_temp.u(73), pg_temp.deferred(null)), 'settled',
+  'a connected connection defers too');
+set local role provena_migrator;
+select is((select status::text from app.provider_connections where id = pg_temp.u(43)), 'connected',
+  'and stays connected');
 select pg_temp.claim(pg_temp.u(41), pg_temp.u(71));
 select throws_ok($$update app.booking_accounts set sync_token = 'calendly.v1.0.0'
   where provider_connection_id = pg_temp.u(42)$$, '23514', null, 'the table refuses a sync token on cal.com');

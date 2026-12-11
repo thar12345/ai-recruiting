@@ -386,6 +386,8 @@ async function calendlyRig(
           state.syncToken = result.syncToken ?? state.syncToken;
           state.status = "connected";
           state.errorCode = null;
+        } else if (result.outcome === "deferred") {
+          state.syncToken = result.syncToken ?? state.syncToken;
         } else {
           state.syncToken = result.syncToken ?? state.syncToken;
           state.status = result.revoked ? "revoked" : "degraded";
@@ -672,6 +674,30 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
     expect(r.applied).toEqual([]);
     expect(r.sleeps).toEqual([]);
     expect(r.requests("webhook_subscription_get")).toHaveLength(1);
+  });
+
+  it("leaves a connection degraded for a dead subscription degraded through an hour Calendly refuses for rate", async () => {
+    const r = await calendlyRig(3);
+    const stored = "calendly.v1.1.0";
+    r.state.status = "degraded";
+    r.state.errorCode = "calendly_subscription_missing";
+    r.state.syncToken = stored;
+    r.fake.rateLimitNext("webhook_subscription_get", 120);
+    r.fake.rateLimitNext("scheduled_events", 120);
+
+    const result = await r.hour();
+    expect(result).toMatchObject({ outcomes: { deferred: 1 } });
+    expect(r.state).toMatchObject({
+      status: "degraded",
+      errorCode: "calendly_subscription_missing",
+    });
+    expect(r.state.syncToken).toBe(stored);
+    expect(r.applied).toEqual([]);
+    expect(r.sleeps).toEqual([]);
+
+    // The next hour Calendly answers, and the run judges health again.
+    await r.hour();
+    expect(r.state.status).toBe("connected");
   });
 
   it("waits once for a short reset and carries on", async () => {

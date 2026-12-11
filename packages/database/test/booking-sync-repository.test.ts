@@ -468,6 +468,21 @@ describe("booking sync database boundary", () => {
       revoked: true,
       syncToken: null,
     });
+    const deferred = value("settled");
+    await createBookingSyncRepository(deferred, error).finishBookingSync(
+      id,
+      id,
+      {
+        outcome: "deferred",
+        cursor: "2026-12-01T15:00:00.000Z",
+        syncToken: null,
+      },
+    );
+    expect(JSON.parse(String(call(deferred).values[2]))).toEqual({
+      outcome: "deferred",
+      cursor: "2026-12-01T15:00:00.000Z",
+      syncToken: null,
+    });
     const repairFailed = value("settled");
     await createBookingSyncRepository(repairFailed, error).finishBookingSync(
       id,
