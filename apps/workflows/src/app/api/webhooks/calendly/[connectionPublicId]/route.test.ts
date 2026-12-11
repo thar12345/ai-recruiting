@@ -14,7 +14,7 @@ import {
 
 const publicId = "00000000-0000-4000-8000-000000000c01";
 const creator = "https://api.calendly.com/users/SYNTHUSER0000001";
-const signingKey = "synthetic-signing-key-0001";
+const signingMaterial = "synthetic-signing-key-0001";
 const envelope = "v1.1.synthetic-envelope";
 const invitee =
   "https://api.calendly.com/scheduled_events/SYNTHEVENT000001/invitees/SYNTHINVITEE0001";
@@ -28,7 +28,7 @@ const validBody =
 //   | openssl dgst -sha256 -hmac 'synthetic-signing-key-0001' -hex
 const validSignature = `t=${signedAt},v1=6d732937cea29c7ea088cbb0c506684be1a1b7cd9899bdcf6cb0fb0e13bf9bd1`;
 
-const sign = (text: string, at = signedAt, key = signingKey) =>
+const sign = (text: string, at = signedAt, key = signingMaterial) =>
   `t=${at},v1=${createHmac("sha256", key).update(`${at}.${text}`).digest("hex")}`;
 
 function deliveryWith(changes: Record<string, unknown>) {
@@ -57,7 +57,7 @@ function rig(
     close: vi.fn().mockResolvedValue(undefined),
   };
   const decryptSigningKey = vi.fn(() =>
-    options.decrypted === undefined ? signingKey : options.decrypted,
+    options.decrypted === undefined ? signingMaterial : options.decrypted,
   );
   const handle = createCalendlyWebhookHandler({
     openStore: () => store,
@@ -232,7 +232,7 @@ describe("Calendly webhook route", () => {
       openStore: () => {
         throw new Error("unavailable");
       },
-      decryptSigningKey: () => signingKey,
+      decryptSigningKey: () => signingMaterial,
       now: () => now,
       randomId: () => "id",
     });
@@ -296,7 +296,7 @@ describe("Calendly webhook route wiring", () => {
         connectionId: "00000000-0000-4000-8000-000000000c02",
         secretEnvelope:
           options.secretEnvelope ??
-          cipher.encrypt("webhook_secret", signingKey),
+          cipher.encrypt("webhook_secret", signingMaterial),
         subscriptionCreator: creator,
       }),
       acceptBookingWebhook: vi.fn().mockResolvedValue("accepted"),
@@ -366,7 +366,7 @@ describe("Calendly webhook route wiring", () => {
   it("refuses a signing key sealed under another provider's cipher", async () => {
     const calcom = createBookingSecretCipher("calcom", [{ version: 1, key }]);
     const w = wired({
-      secretEnvelope: calcom.encrypt("webhook_secret", signingKey),
+      secretEnvelope: calcom.encrypt("webhook_secret", signingMaterial),
     });
     expect(
       (await w.handle(request(validBody, validSignature), publicId)).status,

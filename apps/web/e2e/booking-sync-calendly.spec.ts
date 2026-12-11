@@ -32,9 +32,10 @@ async function createLink(page: Page, companySlug: string, email: string) {
   await row.getByRole("button", { name: card.createLink, exact: true }).click();
   const link = row.getByLabel(card.linkLabel.replace("{email}", email));
   await expect(link).toBeVisible();
-  const connectionUrl = await link.inputValue();
-  expect(connectionUrl).toMatch(/\/connect\/calendar\/[A-Za-z0-9_-]{43}$/u);
-  return connectionUrl;
+  // The shared link stays on the cal.com path, which redirects to the page.
+  const sharedUrl = await link.inputValue();
+  expect(sharedUrl).toMatch(/\/connect\/calcom\/[A-Za-z0-9_-]{43}$/u);
+  return sharedUrl.replace("/connect/calcom/", "/connect/calendar/");
 }
 
 async function expectNoSidewaysScroll(page: Page) {
