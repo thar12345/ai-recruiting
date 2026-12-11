@@ -64,7 +64,7 @@ window start and a page token; a provider that refuses the cursor answers
 receives its user id and the Company's candidate emails, which the sync step
 reads through `private.load_booking_sync_context` and never returns. A
 provider whose runtime sets `repairsSubscription` has its subscription checked
-after each catch-up and re-created when missing
+before each catch-up and re-created when missing
 ([booking-sync-calendly.md](booking-sync-calendly.md#subscription-repair)).
 
 - A worker holds one runtime per provider it can reach: the adapter, that

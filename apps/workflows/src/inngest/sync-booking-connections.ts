@@ -83,17 +83,21 @@ export function createSyncBookingConnections(
       );
       const outcomes: Record<string, number> = {};
       let subscriptionsRepaired = 0;
+      let subscriptionCleanupsFailed = 0;
       for (const connectionId of claims) {
-        const { outcome, subscriptionRepaired } = await step.run(
-          `reconcile-${connectionId}`,
-          async () => {
+        const { outcome, subscriptionRepaired, subscriptionCleanupFailed } =
+          await step.run(`reconcile-${connectionId}`, async () => {
             try {
               const claim = await deps.store.loadBookingSyncClaim(
                 connectionId,
                 claimToken,
               );
               if (claim === null)
-                return { outcome: "claim_lost", subscriptionRepaired: false };
+                return {
+                  outcome: "claim_lost",
+                  subscriptionRepaired: false,
+                  subscriptionCleanupFailed: false,
+                };
               const summary = await syncBookingConnection(
                 deps,
                 claim,
@@ -102,20 +106,22 @@ export function createSyncBookingConnections(
               return {
                 outcome: summary.outcome,
                 subscriptionRepaired: summary.subscriptionRepaired,
+                subscriptionCleanupFailed: summary.subscriptionCleanupFailed,
               };
             } catch {
               throw new Error("booking_sync_failed");
             }
-          },
-        );
+          });
         outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
         if (subscriptionRepaired) subscriptionsRepaired += 1;
+        if (subscriptionCleanupFailed) subscriptionCleanupsFailed += 1;
       }
       return {
         available: true,
         connections: claims.length,
         outcomes,
         subscriptionsRepaired,
+        subscriptionCleanupsFailed,
         redacted,
       };
     },

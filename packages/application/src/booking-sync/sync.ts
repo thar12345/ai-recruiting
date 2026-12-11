@@ -40,6 +40,10 @@ export type BookingSyncSummary = Readonly<{
   errorCode: string | null;
   /** A missing or disabled subscription was re-created and stored. */
   subscriptionRepaired: boolean;
+  /** A subscription created for a claim lost before it was stored could not
+   * be deleted again. Its deliveries fail the signature check until the next
+   * re-create at that callback URL deletes it. */
+  subscriptionCleanupFailed: boolean;
 }>;
 
 type ProviderFailure = Exclude<
@@ -48,7 +52,8 @@ type ProviderFailure = Exclude<
 >;
 
 type SubscriptionRepair =
-  | Readonly<{ outcome: "healthy" | "repaired" | "skipped" | "claim_lost" }>
+  | Readonly<{ outcome: "healthy" | "repaired" | "skipped" }>
+  | Readonly<{ outcome: "claim_lost"; cleanupFailed: boolean }>
   | Readonly<{ outcome: "failed"; failure: ProviderFailure }>;
 
 /**
@@ -58,12 +63,14 @@ type SubscriptionRepair =
  * rate, with or without telling when to retry, is skipped until the next run
  * rather than failing the connection. A subscription created for a claim that
  * was lost meanwhile is deleted again, so nothing is left delivering with a
- * secret Provena did not keep.
+ * secret Provena did not keep; a delete that fails is reported in the run's
+ * summary.
  *
  * Creating replaces every Provena subscription at the callback URL, so a
  * reconnect whose setup creates its own subscription at the same moment can
  * lose it. The claim is read again just before the create: a reconnect that
- * already settled has released it, and the repair stops there. What remains
+ * already settled has released it, and the run ends there as `claim_lost`,
+ * before the catch-up would read with the replaced credential. What remains
  * is a setup still in flight between that read and the create; the replace
  * door then refuses, this run deletes its own subscription, and the next
  * hourly check finds the setup's stored subscription missing and re-creates
@@ -100,7 +107,7 @@ async function repairSubscription(
     claim.connectionId,
     claimToken,
   );
-  if (held === null) return { outcome: "skipped" };
+  if (held === null) return { outcome: "claim_lost", cleanupFailed: false };
   const secret = deps.newWebhookSecret();
   const created = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
@@ -119,14 +126,14 @@ async function repairSubscription(
     },
   );
   if (replaced === "replaced") return { outcome: "repaired" };
-  await adapter
+  const deleted = await adapter
     .deleteSubscription(accessToken, {
       ...stored,
       id: created.value.id,
       creator: created.value.creator,
     })
-    .catch(() => undefined);
-  return { outcome: "claim_lost" };
+    .catch(() => null);
+  return { outcome: "claim_lost", cleanupFailed: deleted?.outcome !== "ok" };
 }
 
 /**
@@ -153,6 +160,7 @@ export async function syncBookingConnection(
   let kept = 0;
   let dropped = 0;
   let subscriptionRepaired = false;
+  let subscriptionCleanupFailed = false;
   const summary = (
     outcome: BookingSyncSummary["outcome"],
     errorCode: string | null,
@@ -163,6 +171,7 @@ export async function syncBookingConnection(
     dropped,
     errorCode,
     subscriptionRepaired,
+    subscriptionCleanupFailed,
   });
   const finish = async (
     result: BookingSyncResult,
@@ -226,7 +235,10 @@ export async function syncBookingConnection(
       access.token,
       context,
     );
-    if (repair.outcome === "claim_lost") return summary("claim_lost", null);
+    if (repair.outcome === "claim_lost") {
+      subscriptionCleanupFailed = repair.cleanupFailed;
+      return summary("claim_lost", null);
+    }
     if (repair.outcome === "failed") repairFailure = repair.failure;
     subscriptionRepaired = repair.outcome === "repaired";
   }

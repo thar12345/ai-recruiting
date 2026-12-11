@@ -184,7 +184,12 @@ the adapter's `listChanges` and
    so a spent allowance never marks the connection unhealthy. A 401 marks the
    connection revoked; a 403 is a scope or account refusal and marks it
    degraded with `calendly_scope_missing` or `calendly_access_refused`, so the
-   webhook route keeps answering.
+   webhook route keeps answering. Any other request Calendly will never answer
+   for one candidate, such as a 400 for an address it will not filter on or an
+   answer that does not parse, skips that candidate for the cycle and keeps the
+   events read before it: reconnecting cannot fix candidate data, so the
+   connection stays healthy and later candidates are still reached. A
+   retryable failure ends the run degraded.
 5. The call returns where it stopped, `calendly.v1.<email index>.<event offset>`,
    as the next position. `private.finish_booking_sync` stores it as the
    account's `sync_token`, and the next run resumes from it. A run whose
@@ -220,12 +225,15 @@ the catch-up.
    again and creates a subscription with a new signing key, as setup does.
    `private.replace_booking_subscription` stores its URI, creator and encrypted
    key, fenced on a catch-up claim no older than ten minutes. A reconnect that
-   settled meanwhile has released the claim, so the repair stops before
-   creating and leaves the reconnect's subscription alone.
+   settled meanwhile has released the claim, so the run ends as `claim_lost`
+   before creating, leaving the reconnect's subscription alone and never
+   reading with the replaced credential.
 4. The door answers `claim_lost` for a lost claim, a retired or no longer live
-   connection, or one with a setup or teardown pending. The worker then deletes
-   the subscription it created, so nothing delivers under a key Provena did not
-   keep.
+   connection, or one with a setup or teardown pending. The worker then tries
+   to delete the subscription it created, so nothing delivers under a key
+   Provena did not keep, and reports a failed cleanup in the run's result
+   (`subscriptionCleanupsFailed`). A leftover's deliveries fail the signature
+   check, and the next re-create at that callback URL deletes it.
 5. A refusal for rate (`calendly_rate_limited`, with or without a reset time)
    leaves the repair to the next run. Any other failure does not stop the
    catch-up: the run then settles `revoked` for a rejected credential and

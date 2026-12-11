@@ -144,6 +144,7 @@ describe("reconcile-calcom-bookings-v1", () => {
       connections: 1,
       outcomes: { reconciled: 1 },
       subscriptionsRepaired: 0,
+      subscriptionCleanupsFailed: 0,
       redacted: 0,
     });
     expect(r.store.claimBookingSync).toHaveBeenCalledWith(
@@ -270,7 +271,10 @@ const calendlyCipher = createFakeBookingSecretCipher("calendly");
  * the way the database doors do: the sync token is replaced only by a non-null
  * position, and a failure marks the connection degraded or revoked.
  */
-async function calendlyRig(candidates: number) {
+async function calendlyRig(
+  candidates: number,
+  options: Readonly<{ unlistableEmail?: string }> = {},
+) {
   let now = new Date("2026-12-10T12:00:00.000Z");
   const fake = new FakeCalendlyApi({
     clientId: "synthetic-client-id",
@@ -278,8 +282,23 @@ async function calendlyRig(candidates: number) {
     now: () => now,
   });
   const sleeps: number[] = [];
+  // Calendly answering 400 to every events query for one address, as it does
+  // for an address it will not filter on.
+  const fetchApi: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (
+      url.pathname === "/scheduled_events" &&
+      options.unlistableEmail !== undefined &&
+      url.searchParams.get("invitee_email") === options.unlistableEmail
+    )
+      return new Response(JSON.stringify({ title: "Invalid Argument" }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      });
+    return fake.fetch(input, init);
+  };
   const adapter = createCalendlyBookingAdapter({
-    fetchApi: fake.fetch,
+    fetchApi,
     oauth: {
       clientId: "synthetic-client-id",
       clientSecret: "synthetic-client-secret",
@@ -439,6 +458,33 @@ async function calendlyRig(candidates: number) {
 }
 
 describe("reconcile-calcom-bookings-v1 with Calendly", () => {
+  it("never stalls a cycle on a candidate Calendly will not list, and keeps the connection healthy", async () => {
+    const unlistable = "candidate-03@example.test";
+    const r = await calendlyRig(30, { unlistableEmail: unlistable });
+    const resumeAt = "calendly.v1.20.0";
+    const cycleStart = "calendly.v1.0.0";
+
+    const first = await r.hour();
+    expect(first).toMatchObject({ outcomes: { reconciled: 1 } });
+    expect(r.state.status).toBe("connected");
+    expect(r.state.syncToken).toBe(resumeAt);
+    expect(r.applied).toEqual([
+      ...r.invitees.slice(0, 3),
+      ...r.invitees.slice(4, 20),
+    ]);
+
+    await r.hour();
+    expect(r.state.syncToken).toBe(cycleStart);
+    expect(r.applied).toEqual([
+      ...r.invitees.slice(0, 3),
+      ...r.invitees.slice(4),
+    ]);
+
+    await r.hour();
+    expect(r.state).toMatchObject({ status: "connected", errorCode: null });
+    expect(r.state.syncToken).toBe(resumeAt);
+  });
+
   it("completes a Company with many candidates over several runs, resuming from the stored position", async () => {
     const r = await calendlyRig(30);
 
@@ -448,6 +494,7 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
       connections: 1,
       outcomes: { reconciled: 1 },
       subscriptionsRepaired: 0,
+      subscriptionCleanupsFailed: 0,
       redacted: 0,
     });
     expect(r.state.syncToken).toBe("calendly.v1.20.0");

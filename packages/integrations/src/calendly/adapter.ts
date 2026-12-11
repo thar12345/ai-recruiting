@@ -109,11 +109,10 @@ function callResult<T>(result: CalendlyResult<T>): CalendlyCallResult<T> {
     // answering and Calendly keeps a subscription that still delivers.
     case "forbidden":
       return {
-        outcome: "failed",
+        outcome: "refused",
         errorCode: result.scopeMissing
           ? "calendly_scope_missing"
           : "calendly_access_refused",
-        retryable: false,
       };
     case "failed":
       return {

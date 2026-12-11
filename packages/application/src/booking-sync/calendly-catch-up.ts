@@ -15,11 +15,16 @@ export type CalendlyPage<T> = Readonly<{
   nextPageToken: string | null;
 }>;
 
-/** One Calendly request as the catch-up reads it: `rate_limited` is a 429. */
+/**
+ * One Calendly request as the catch-up reads it: `rate_limited` is a 429,
+ * `refused` a refusal of the connection itself (a 403 for a missing scope or a
+ * refused account), and `failed` a failure of this one request.
+ */
 export type CalendlyCallResult<T> =
   | Readonly<{ outcome: "ok"; value: T; rateLimit: BookingRateLimit | null }>
   | Readonly<{ outcome: "rate_limited"; rateLimit: BookingRateLimit | null }>
   | Readonly<{ outcome: "unauthorized"; status: 401 | 403 }>
+  | Readonly<{ outcome: "refused"; errorCode: string }>
   | Readonly<{ outcome: "failed"; errorCode: string; retryable: boolean }>;
 
 /**
@@ -247,11 +252,29 @@ export async function listCalendlyChanges<
     if (result.outcome === "unauthorized") {
       return { outcome: "unauthorized", status: result.status, step };
     }
+    if (result.outcome === "refused") return failed(result.errorCode, false);
     if (result.outcome === "failed") {
       return failed(result.errorCode, result.retryable);
     }
     rateLimit = { remaining: 0, resetAt: result.rateLimit?.resetAt ?? null };
     return page();
+  };
+
+  // A request Calendly will never answer for this candidate (a 400 for an
+  // address it will not filter on, an answer that does not parse) is a fault in
+  // that candidate's data, not in the connection: reconnecting cannot fix it,
+  // so marking the connection unhealthy would ask the hiring manager for the
+  // wrong action, and failing the run would resume at the same email every
+  // hour and never reach the candidates after it. The email is skipped for this
+  // cycle, the events read before it are kept, and the next cycle tries it
+  // again. Connection refusals, credential refusals and retryable failures
+  // still end the run.
+  const candidateFault = (
+    result: Exclude<CalendlyCallResult<unknown>, { outcome: "ok" }>,
+  ): boolean => result.outcome === "failed" && !result.retryable;
+  const skipEmail = () => {
+    emailIndex += 1;
+    eventOffset = 0;
   };
 
   emails: while (emailIndex < emails.length) {
@@ -270,7 +293,10 @@ export async function listCalendlyChanges<
         }),
       );
       if (events.outcome !== "ok") {
-        return refused(events, "list_scheduled_events");
+        if (!candidateFault(events))
+          return refused(events, "list_scheduled_events");
+        skipEmail();
+        continue emails;
       }
       rateLimit = events.rateLimit ?? rateLimit;
 
@@ -295,7 +321,10 @@ export async function listCalendlyChanges<
               }),
             );
           if (invitees.outcome !== "ok") {
-            return refused(invitees, "list_event_invitees");
+            if (!candidateFault(invitees))
+              return refused(invitees, "list_event_invitees");
+            skipEmail();
+            continue emails;
           }
           rateLimit = invitees.rateLimit ?? rateLimit;
           for (const invitee of invitees.value.items) {
@@ -312,8 +341,7 @@ export async function listCalendlyChanges<
       pageStartOffset += items.length;
       eventsPageToken = events.value.nextPageToken;
     }
-    emailIndex += 1;
-    eventOffset = 0;
+    skipEmail();
   }
 
   return page();

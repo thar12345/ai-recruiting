@@ -189,6 +189,7 @@ describe("booking sync", () => {
       dropped: 1,
       errorCode: null,
       subscriptionRepaired: false,
+      subscriptionCleanupFailed: false,
     });
     const query = {
       cursor: null,
@@ -264,6 +265,7 @@ describe("booking sync", () => {
         dropped: 0,
         errorCode: null,
         subscriptionRepaired: false,
+        subscriptionCleanupFailed: false,
       });
       expect(calendly.port.listChanges).toHaveBeenCalledTimes(1);
       expect(calendly.allowance).toEqual({ remaining: left, requests });
@@ -689,20 +691,20 @@ describe("booking sync subscription repair", () => {
     },
   );
 
-  it("abandons the re-create without failing when its claim is gone, so a settled reconnect keeps its subscription", async () => {
+  it("ends the run as claim_lost before creating when its claim is gone, so a settled reconnect keeps its subscription", async () => {
     const port = missing();
     const { result, store } = calendlyRun(port);
     store.loadBookingSyncClaim.mockResolvedValue(null);
     await expect(result).resolves.toMatchObject({
-      outcome: "reconciled",
+      outcome: "claim_lost",
       subscriptionRepaired: false,
+      subscriptionCleanupFailed: false,
     });
     expect(port.readProfile).toHaveBeenCalled();
     expect(port.createSubscription).not.toHaveBeenCalled();
     expect(store.replaceBookingSubscription).not.toHaveBeenCalled();
-    expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
-      outcome: "reconciled",
-    });
+    expect(port.listChanges).not.toHaveBeenCalled();
+    expect(store.finishBookingSync).not.toHaveBeenCalled();
   });
 
   it("repairs first, so a catch-up that then spends Calendly's whole allowance cannot hold it back", async () => {
@@ -738,6 +740,9 @@ describe("booking sync subscription repair", () => {
       subscriptionRepaired: false,
     });
     expect(port.listChanges).not.toHaveBeenCalled();
+    await expect(result).resolves.toMatchObject({
+      subscriptionCleanupFailed: false,
+    });
     expect(port.deleteSubscription).toHaveBeenCalledWith(
       "at",
       expect.objectContaining({
@@ -747,6 +752,30 @@ describe("booking sync subscription repair", () => {
     );
     expect(store.finishBookingSync).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      "is refused",
+      vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+      }),
+    ],
+    ["throws", vi.fn().mockRejectedValue(new Error("network"))],
+  ])(
+    "reports a cleanup that %s after the claim was lost",
+    async (_case, deleteSubscription) => {
+      const port = missing({ deleteSubscription });
+      const { result, store } = calendlyRun(port);
+      store.replaceBookingSubscription.mockResolvedValue("claim_lost");
+      await expect(result).resolves.toMatchObject({
+        outcome: "claim_lost",
+        subscriptionCleanupFailed: true,
+      });
+      expect(store.finishBookingSync).not.toHaveBeenCalled();
+    },
+  );
 
   it("fails without a sync context", async () => {
     const port = missing();

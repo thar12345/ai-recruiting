@@ -33,6 +33,7 @@ type FakeInvitee = Readonly<{ uri: string; email: string; eventUri: string }>;
 type Interrupt =
   | Readonly<{ outcome: "rate_limited"; rateLimit: BookingRateLimit | null }>
   | Readonly<{ outcome: "unauthorized"; status: 401 | 403 }>
+  | Readonly<{ outcome: "refused"; errorCode: string }>
   | Readonly<{ outcome: "failed"; errorCode: string; retryable: boolean }>;
 
 type CallLog = Readonly<{
@@ -711,6 +712,97 @@ describe("listCalendlyChanges", () => {
       ).resolves.toEqual({ outcome: "unauthorized", status: 401, step });
     },
   );
+
+  it("skips a candidate whose events Calendly will never list and carries on", async () => {
+    const calendly = account({
+      "ada@example.test": 1,
+      "bo@example.test": 1,
+      "cy@example.test": 1,
+    });
+    calendly.interrupts.set(3, {
+      outcome: "failed",
+      errorCode: "calendly_http_400",
+      retryable: false,
+    });
+
+    const page = okPage(
+      await list(
+        calendly,
+        query(["ada@example.test", "bo@example.test", "cy@example.test"]),
+      ),
+    );
+
+    expect(uids(page)).toEqual([
+      "https://api.calendly.com/scheduled_events/ada-0/invitees/1",
+      "https://api.calendly.com/scheduled_events/cy-0/invitees/1",
+    ]);
+    expect(page.nextCursor).toBe(startToken);
+    expect(
+      calendly.calls.map((call) => [call.kind, call.inviteeEmail] as const),
+    ).toEqual([
+      ["events", "ada@example.test"],
+      ["invitees", "ada@example.test"],
+      ["events", "bo@example.test"],
+      ["events", "cy@example.test"],
+      ["invitees", "cy@example.test"],
+    ]);
+  });
+
+  it("drops the event an invitee fault cut short and skips the rest of that candidate", async () => {
+    const calendly = account({ "ada@example.test": 2, "bo@example.test": 1 });
+    calendly.interrupts.set(2, {
+      outcome: "failed",
+      errorCode: "calendly_response_invalid",
+      retryable: false,
+    });
+
+    const page = okPage(
+      await list(calendly, query(["ada@example.test", "bo@example.test"])),
+    );
+
+    expect(uids(page)).toEqual([
+      "https://api.calendly.com/scheduled_events/bo-0/invitees/1",
+    ]);
+    expect(calendly.calls).toHaveLength(4);
+  });
+
+  it("keeps the position past a skipped candidate when the run then stops", async () => {
+    const calendly = account({ "ada@example.test": 1, "bo@example.test": 3 });
+    calendly.interrupts.set(1, {
+      outcome: "failed",
+      errorCode: "calendly_http_400",
+      retryable: false,
+    });
+
+    const page = okPage(
+      await list(calendly, query(["ada@example.test", "bo@example.test"]), {
+        maxRequests: 3,
+        reserve: 5,
+        maxWaitSeconds: 15,
+      }),
+    );
+
+    expect(page.changes).toHaveLength(1);
+    expect(page.nextCursor).toBe("calendly.v1.1.1");
+    expectNoEmail(page.nextCursor);
+  });
+
+  it("fails the run when Calendly refuses the connection itself", async () => {
+    const calendly = account({ "ada@example.test": 1, "bo@example.test": 1 });
+    calendly.interrupts.set(1, {
+      outcome: "refused",
+      errorCode: "calendly_scope_missing",
+    });
+
+    await expect(
+      list(calendly, query(["ada@example.test", "bo@example.test"])),
+    ).resolves.toEqual({
+      outcome: "failed",
+      errorCode: "calendly_scope_missing",
+      retryable: false,
+    });
+    expect(calendly.calls).toHaveLength(1);
+  });
 
   it("passes another failure through for the caller to degrade", async () => {
     const calendly = account({ "ada@example.test": 2 });
