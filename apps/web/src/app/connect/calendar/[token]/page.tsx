@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { loadPublicBookingInvitationData } from "@/features/booking-sync/booking-sync-data";
-import { otherProviderRefusalQuery } from "@/features/booking-sync/booking-sync-view";
+import {
+  otherProviderRefusalQuery,
+  readSignInRefusal,
+} from "@/features/booking-sync/booking-sync-view";
 import { PublicBookingConnection } from "@/features/booking-sync/components/public-booking-connection";
 
 export const metadata: Metadata = {
@@ -25,6 +28,9 @@ export default async function BookingConnectionPage(
         searchParams[otherProviderRefusalQuery.name] ===
         otherProviderRefusalQuery.value
       }
+      signInRefusal={readSignInRefusal(
+        searchParams[otherProviderRefusalQuery.name],
+      )}
     />
   );
 }

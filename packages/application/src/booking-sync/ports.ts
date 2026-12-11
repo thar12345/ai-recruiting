@@ -135,6 +135,16 @@ export interface BookingConnectionPort {
     command: Readonly<{ connectionId: string; correlationId: string }>,
   ): Promise<BookingDisconnectResult>;
   loadBookingInvitation(tokenHash: string): Promise<PublicBookingInvitation>;
+  /** The provider of the link's latest sign-in when it expired without
+   * coming back, else null. Google can stop on its own error page when a
+   * Workspace admin blocks the app, so this is the only sign of it. */
+  loadAbandonedBookingOAuth(tokenHash: string): Promise<BookingProvider | null>;
+  /** Closes a sign-in the provider refused, so it neither completes later
+   * nor reads as abandoned. */
+  closeBookingOAuth(
+    provider: BookingProvider,
+    stateHash: string,
+  ): Promise<"closed" | "unavailable">;
   /** cal.com only: no other provider takes a pasted key. While another
    * provider is live the door answers `unavailable`. */
   submitCalcomApiKey(
@@ -395,8 +405,9 @@ export interface BookingProviderAdapter {
     accessToken: string,
     request: BookingSubscriptionRequest,
   ): Promise<BookingProviderResult<BookingSubscription>>;
-  /** `unknown` when the credential cannot read subscriptions. First called by
-   * Calendly's subscription repair (PRO-829) and Google's renewal (PRO-831). */
+  /** `unknown` when the credential cannot read subscriptions, as Google cannot
+   * read a watch channel. First called by Calendly's subscription repair
+   * (PRO-829); Google's renewal replaces channels by expiry instead. */
   checkSubscription(
     accessToken: string,
     subscription: StoredBookingSubscription,
@@ -431,6 +442,10 @@ export type BookingProviderRuntime = Readonly<{
   /** The catch-up queries per candidate (Calendly), so it needs the
    * connected user and the Company's candidate emails. */
   needsCandidateEmails: boolean;
+  /** Whether the shared hourly catch-up claims this provider's connections.
+   * Google Calendar syncs in its own function, page by page, and sets it
+   * false. */
+  catchUp: boolean;
 }>;
 
 export type BookingProviderRuntimes = Readonly<

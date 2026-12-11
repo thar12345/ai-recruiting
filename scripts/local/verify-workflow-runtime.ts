@@ -62,7 +62,7 @@ const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const functionsPageLimit = 100;
 const maximumFunctionPages = 5;
-export const workflowRuntimeFunctionCount = 129;
+export const workflowRuntimeFunctionCount = 131;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -220,8 +220,10 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["setup-calcom-connection-v1", 2],
     ["stop-enrollment-v1", 2],
     ["sweep-context-requests-v1", 1],
+    ["sweep-google-calendar-syncs-v1", 1],
     ["sweep-linkedin-replies-v1", 1],
     ["sweep-talent-intelligence-v1", 1],
+    ["sync-google-calendar-v1", 1],
     ["sync-slack-threads-v1", 1],
     ["track-market-company-v1", 1],
     ["track-market-company-v1-failure", 1],

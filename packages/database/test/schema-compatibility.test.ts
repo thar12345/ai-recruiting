@@ -1422,7 +1422,12 @@ describe("schema compatibility", () => {
     // fails worker readiness instead. The booking door keeps its signature and result shape, a
     // cal.com booking without successorUid applies as before, and no web build calls anything new,
     // so the web minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261211011906");
+    // Google Calendar sync adds a nullable column, worker doors and two web sign-in doors, and
+    // replaces the booking door with the same signature and result keys; only Google bookings see
+    // its new rule. Nothing an older web or worker calls changes, so the ledger floor stays. Both
+    // runtime minimums move to the sync revision: this web reads an abandoned sign-in and closes a
+    // refused one, and this worker runs the Google sync, through doors no older head has.
+    expect(MAX_SCHEMA_REVISION).toBe("20261211022300");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1631,6 +1636,18 @@ describe("schema compatibility", () => {
       ).toBe("compatible");
     }
   });
+  it("refuses a web or worker build against a database without the Google Calendar doors", () => {
+    const before = {
+      currentRevision: "20261211011906",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+  });
   it("refuses a web build against a database that lacks the v3 sending-state read", () => {
     // The web reads Sending progress only through load_campaign_sending_state_v3, which the
     // provider status readback revision adds.
@@ -1657,14 +1674,8 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
-    expect(
-      evaluateSchemaCompatibility(
-        { ...before, currentRevision: "20261211011906" },
-        WORKER_MIN_SCHEMA_REVISION,
-      ).status,
-    ).toBe("compatible");
   });
-  it("refuses a worker build against a database without the Calendly booking doors, and leaves the web alone", () => {
+  it("refuses a worker build against a database without the Calendly booking doors", () => {
     // The worker calls load_booking_webhook_target and load_booking_sync_context and sends
     // successorUid, which the Calendly booking sync revision adds. The web calls none of them.
     const before = {
@@ -1674,9 +1685,6 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
-    expect(
-      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
-    ).toBe("compatible");
   });
   it("keeps a worker at its minimum compatible with the persona lessons head", () => {
     expect(
@@ -1688,8 +1696,8 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210235213");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211011906");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261211022300");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211022300");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

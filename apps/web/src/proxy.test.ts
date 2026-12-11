@@ -92,6 +92,7 @@ describe("root Auth proxy", () => {
     "/connect/calendly/callback",
     `/connect/calendar/${"x".repeat(43)}`,
     `/connect/calendar/${"Ab-".repeat(14)}A`,
+    "/connect/google-calendar/callback",
   ])(
     "passes exact public capability leaf %s without a Member session",
     async (pathname) => {
@@ -129,6 +130,11 @@ describe("root Auth proxy", () => {
     `/connect/calendar/${"x".repeat(43)}/`,
     `/connect/calendar/${"x".repeat(43)}/other`,
     `/connect/calendar/${"x".repeat(43)}/${"x".repeat(43)}`,
+    "/connect/google-calendar",
+    "/connect/google-calendar/",
+    `/connect/google-calendar/${"x".repeat(43)}`,
+    "/connect/google-calendar/callback/",
+    "/connect/google-calendar/callback/extra",
   ])(
     "does not bypass auth for malformed or adjacent route %s",
     async (pathname) => {

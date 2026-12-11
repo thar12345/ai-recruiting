@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import type { BookingSecretCipher } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { bookingProviders, type BookingProvider } from "@provena/contracts";
@@ -9,6 +10,7 @@ import {
   buildCalendlyAuthorizeUrl,
   calendlyCodeChallenge,
 } from "@provena/integrations/calendly/ingress";
+import { googleCalendarAuthorizeUrl } from "@provena/integrations/google-calendar/ingress";
 
 import { bookingOAuthReturns } from "./booking-oauth-return";
 
@@ -103,6 +105,43 @@ function calendlyRuntime(
   });
 }
 
+/**
+ * Google Calendar is offered only when its encryption key and its OAuth
+ * client pair are both set: it has no pasted key, so without the pair there
+ * is nothing to offer. The consent URL carries the S256 challenge of the
+ * verifier stored with the attempt.
+ */
+function googleCalendarRuntime(
+  config: WebServerConfig,
+): BookingProviderWebRuntime | null {
+  const key = config.googleCalendarTokenEncryptionKey;
+  const oauth = config.googleCalendarOAuth;
+  const callback = bookingOAuthReturns.google_calendar;
+  if (key === undefined || oauth === undefined || callback === undefined)
+    return null;
+  const redirectUri = new URL(
+    callback.callbackPath,
+    config.appOrigin,
+  ).toString();
+  return Object.freeze({
+    provider: "google_calendar",
+    cipher: createBookingSecretCipher("google_calendar", [{ version: 1, key }]),
+    apiKey: false,
+    oauth: Object.freeze({
+      redirectUri,
+      authorizationUrl: (state: string, verifier: string) =>
+        googleCalendarAuthorizeUrl({
+          clientId: oauth.clientId,
+          redirectUri,
+          state,
+          codeChallenge: createHash("sha256")
+            .update(verifier)
+            .digest("base64url"),
+        }),
+    }),
+  });
+}
+
 const builders: Readonly<
   Partial<
     Record<
@@ -110,7 +149,11 @@ const builders: Readonly<
       (config: WebServerConfig) => BookingProviderWebRuntime | null
     >
   >
-> = Object.freeze({ calcom: calcomRuntime, calendly: calendlyRuntime });
+> = Object.freeze({
+  calcom: calcomRuntime,
+  calendly: calendlyRuntime,
+  google_calendar: googleCalendarRuntime,
+});
 
 /**
  * Every booking provider this deployment can offer, keyed by provider. A

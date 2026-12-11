@@ -3,7 +3,11 @@ import type {
   BookingHiringManager,
   PublicBookingInvitation,
 } from "@provena/application";
-import type { BookingLinkTool, BookingProvider } from "@provena/contracts";
+import {
+  bookingProviders,
+  type BookingLinkTool,
+  type BookingProvider,
+} from "@provena/contracts";
 
 export type BookingConnectionsData =
   | Readonly<{
@@ -24,6 +28,9 @@ export type PublicBookingInvitationData =
       status: "ready";
       view: Extract<PublicBookingInvitation, { outcome: "loaded" }>;
       providers: readonly OfferedBookingProvider[];
+      /** The provider of the link's latest sign-in when it expired without
+       * coming back; read only while the link can still connect. */
+      oauthAbandonedProvider: BookingProvider | null;
     }>
   | Readonly<{ status: "unavailable" }>;
 
@@ -78,6 +85,72 @@ export const otherProviderRefusalQuery = Object.freeze({
   name: "setup",
   value: "other_provider",
 });
+
+/** What the page can say when the provider sent the hiring manager back with
+ * a refusal instead of a code. The callback carries it in the same `setup`
+ * query as the other-provider refusal; the provider's own error text is never
+ * shown. */
+export type SignInRefusal = "declined" | "admin_blocked" | "failed";
+
+/** The provider's OAuth `error` value, as the page explains it. Google sends
+ * `admin_policy_enforced` when a Workspace admin blocks the app, if it
+ * returns at all. */
+export function signInRefusalFor(error: string): SignInRefusal {
+  switch (error) {
+    case "access_denied":
+      return "declined";
+    case "admin_policy_enforced":
+      return "admin_blocked";
+    default:
+      return "failed";
+  }
+}
+
+/** Reads the callback's refusal query; anything else is no refusal. */
+export function readSignInRefusal(value: unknown): SignInRefusal | null {
+  return value === "declined" || value === "admin_blocked" || value === "failed"
+    ? value
+    : null;
+}
+
+/** Why setup or sync stopped, as the page and the Company card explain it. */
+export type BookingFailureReason =
+  | "scopeMissing"
+  | "tooManyEvents"
+  | "refreshTokenMissing"
+  | "oauthRejected"
+  | "credentialRejected";
+
+/**
+ * Reads a worker error code (`<provider>_<reason>`, a credential refusal may
+ * name its call and status after the reason). A code this build does not
+ * know gives no reason, and the generic copy stands.
+ */
+export function bookingFailureReason(errorCode: string | null): Readonly<{
+  provider: BookingProvider;
+  reason: BookingFailureReason;
+}> | null {
+  if (errorCode === null) return null;
+  const provider = bookingProviders.find((name) =>
+    errorCode.startsWith(`${name}_`),
+  );
+  if (provider === undefined) return null;
+  const rest = errorCode.slice(provider.length + 1);
+  const reason: BookingFailureReason | null =
+    rest === "scope_missing"
+      ? "scopeMissing"
+      : rest === "too_many_events"
+        ? "tooManyEvents"
+        : rest === "refresh_token_missing"
+          ? "refreshTokenMissing"
+          : rest === "oauth_rejected"
+            ? "oauthRejected"
+            : rest === "credential_rejected" ||
+                rest.startsWith("credential_rejected_")
+              ? "credentialRejected"
+              : null;
+  return reason === null ? null : { provider, reason };
+}
 
 /**
  * The hiring manager's connection while it can sync: connected, needing

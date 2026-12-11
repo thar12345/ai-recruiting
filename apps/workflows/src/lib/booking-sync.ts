@@ -14,6 +14,8 @@ import { createBookingSecretCipher } from "@provena/integrations/booking-sync/ex
 import { createCalcomBookingAdapter } from "@provena/integrations/calcom/execution";
 import { createCalendlyBookingAdapter } from "@provena/integrations/calendly/execution";
 
+import { googleCalendarProviderRuntime } from "./google-calendar";
+
 export type BookingSyncRuntime = Readonly<{
   available: boolean;
   connectionWork: BookingConnectionWorkDependencies | null;
@@ -42,6 +44,8 @@ export function createBookingSyncRuntime(
     | "calcomOAuth"
     | "calendlyTokenEncryptionKey"
     | "calendlyOAuth"
+    | "googleCalendarTokenEncryptionKey"
+    | "googleCalendarOAuth"
   >,
   store: BookingConnectionWorkerPort &
     BookingSyncStore &
@@ -52,7 +56,9 @@ export function createBookingSyncRuntime(
   const hosted = config.appEnv === "staging" || config.appEnv === "production";
   if (!hosted || config.workflowsOrigin === undefined) return unavailable;
   const workflowsOrigin = new URL(config.workflowsOrigin).origin;
-  const providers: BookingProviderRuntimes = {
+  const providers: {
+    -readonly [K in keyof BookingProviderRuntimes]: BookingProviderRuntimes[K];
+  } = {
     ...(config.calcomTokenEncryptionKey === undefined
       ? {}
       : {
@@ -76,6 +82,7 @@ export function createBookingSyncRuntime(
             webhookUrl: (publicId: string) =>
               `${workflowsOrigin}/api/webhooks/calcom/${publicId}`,
             needsCandidateEmails: false,
+            catchUp: true,
           }),
         }),
     // Calendly takes OAuth only, so it is reachable only with the client pair.
@@ -100,9 +107,12 @@ export function createBookingSyncRuntime(
             webhookUrl: (publicId: string) =>
               `${workflowsOrigin}/api/webhooks/calendly/${publicId}`,
             needsCandidateEmails: true,
+            catchUp: true,
           }),
         }),
   };
+  const googleCalendar = googleCalendarProviderRuntime(config, fetchApi);
+  if (googleCalendar !== null) providers.google_calendar = googleCalendar;
   if (Object.keys(providers).length === 0) return unavailable;
   const frozen = Object.freeze(providers);
   return Object.freeze({

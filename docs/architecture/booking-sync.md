@@ -11,6 +11,13 @@ hiring manager connects, how their secrets are kept, the worker that sets up and
 removes Provena's subscription, and how bookings are received and kept, with
 cal.com as the worked provider. What is specific to Calendly is in
 [booking-sync-calendly.md](booking-sync-calendly.md). The generic outbox is in
+doors under [Doors](#doors). cal.com and Google Calendar have adapters, a
+webhook route and an OAuth callback; Calendly has none. Google Calendar's ping
+route, sync and keep rules are in
+[booking-sync-google-calendar.md](booking-sync-google-calendar.md). This page
+covers how a hiring manager connects, how their
+secrets are kept, the worker that sets up and removes Provena's subscription,
+and how bookings are received and kept. The generic outbox is in
 [background-jobs.md](background-jobs.md).
 
 ## Connections
@@ -24,9 +31,10 @@ cal.com as the worked provider. What is specific to Calendly is in
   `api_key` for cal.com only), the provider's user id and email, the
   subscription Provena created (`subscription_id`: a cal.com webhook id, a
   Calendly subscription URI or a Google channel id; `subscription_creator` for
-  Calendly; `subscription_resource_id`, `subscription_expires_at` and
-  `sync_token` for Google; `subscription_lost_at` while a failed reconnect may
-  have removed it), every secret as an encrypted envelope, a token
+  Calendly; `subscription_resource_id`, `subscription_expires_at`,
+  `sync_token` and `sync_requested_at` for Google; `subscription_lost_at` while
+  a failed reconnect may have removed it), every secret as an encrypted
+  envelope, a token
   refresh lease, and the durable setup or teardown intent (`work_operation`,
   `work_status`, a claim token and attempt count).
 - Composite foreign keys on `(provider_connection_id, provider)` hold the
@@ -64,7 +72,8 @@ receives its user id and the Company's candidate emails, which the sync step
 reads through `private.load_booking_sync_context` and never returns.
 
 - A worker holds one runtime per provider it can reach: the adapter, that
-  provider's cipher and its webhook URL. Setup and teardown
+  provider's cipher, its webhook URL and a `catchUp` flag that says whether
+  the shared hourly catch-up claims its connections. Setup and teardown
   (`packages/application/src/booking-sync/connection-work.ts`) claim work one
   reachable provider at a time and hand each claim to its own provider. Work
   for a provider the worker cannot reach is never claimed and stays queued.
@@ -76,6 +85,11 @@ reads through `private.load_booking_sync_context` and never returns.
   subpath `./calendly/execution`), built in a hosted environment with the
   workflows origin, `CALENDLY_TOKEN_ENCRYPTION_KEY` and the Calendly OAuth
   pair. Local and test runs
+  `CALCOM_TOKEN_ENCRYPTION_KEY` and the workflows origin. The Google Calendar
+  adapter is `createGoogleCalendarFromSender`
+  (`packages/integrations/src/google-calendar/`, subpath
+  `./google-calendar/execution`). `apps/workflows/src/lib/google-calendar.ts`
+  adds it with `catchUp` off. Local and test runs
   claim nothing; browser tests settle work through the same worker doors, and
   unit tests use `FakeBookingProviderAdapter` from `packages/testkit`.
 
@@ -91,6 +105,8 @@ reads through `private.load_booking_sync_context` and never returns.
    exact leaf, `/connect/calcom/<token>`, `/connect/calcom/callback` and
    `/connect/calendly/callback` through without a Member session and sets
    `no-store`, `no-referrer` and `noindex`.
+   `/connect/google-calendar/callback` through
+   without a Member session and sets `no-store`, `no-referrer` and `noindex`.
    The link a Member copies still reads `/connect/calcom/<token>`, which answers
    a 307 to the same token on `/connect/calendar`
    (`apps/web/src/features/booking-sync/legacy-calcom-link.ts`); an earlier web
@@ -120,6 +136,13 @@ reads through `private.load_booking_sync_context` and never returns.
    backstop for a provider that went live after the page loaded: it shows the
    `already_connected_other_provider` message, naming the live provider when
    the link reports one.
+   keeps a cal.com name). Google Calendar is offered through OAuth alone; see
+   [Connect](booking-sync-google-calendar.md#connect).
+   While another provider's connection is live for the hiring manager, the
+   page says so up front and offers no form for the other providers. A
+   refusal from beginning or completing OAuth, or from the API-key door, shows
+   the same `already_connected_other_provider` message, naming the live
+   provider when the link reports one.
 4. Both paths end in `private.request_booking_connection_setup`, which creates or
    reuses the connection, stores the encrypted credential, marks the link
    `connecting` and writes `calcom.connection.setup.requested.v1` in the same
@@ -134,6 +157,9 @@ the worker.
 - Each provider has its own key, 32 bytes in base64, read by web and
   workflows: `CALCOM_TOKEN_ENCRYPTION_KEY` for cal.com and
   `CALENDLY_TOKEN_ENCRYPTION_KEY` for Calendly.
+- Each provider has its own key. cal.com's is `CALCOM_TOKEN_ENCRYPTION_KEY`
+  (32 bytes, base64), read by web and workflows. Google Calendar's is
+  `GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY`.
   `packages/integrations/src/booking-sync/secret-cipher.ts` encrypts with
   AES-256-GCM and a random nonce, binding
   `provena.<provider>.<purpose>.v1.<key version>` as additional data, so one
@@ -180,7 +206,9 @@ fenced on the claim token.
   `WORKFLOWS_ORIGIN/api/webhooks/calcom/<public_id>`. An API-key setup first
   deletes any webhook already at that URL. OAuth setup cannot list webhooks:
   Provena's OAuth client is registered for `BOOKING_READ`, `PROFILE_READ` and
-  `WEBHOOK_WRITE` only, and a spent code is never retried.
+  `WEBHOOK_WRITE` only, and a spent code is never retried. For Google Calendar
+  it is a watch channel, and teardown stops it; see
+  [Setup and teardown](booking-sync-google-calendar.md#setup-and-teardown).
 - A Member disconnect (Company page) or the hiring manager's disconnect (their
   link, while valid) marks the connection `disconnected` and retires it at once,
   through `private.request_booking_teardown`, and queues a teardown that deletes
@@ -221,7 +249,8 @@ fenced on the claim token.
    [booking-sync-calendly.md](booking-sync-calendly.md#receiving-bookings).
 5. `reconcile-calcom-bookings-v1` (`apps/workflows/src/inngest/sync-booking-connections.ts`)
    runs hourly, one run at a time. It claims at most ten live connections across
-   the providers the worker can reach through `private.claim_booking_sync`,
+   the reachable providers whose `catchUp` flag is on, which leaves Google
+   Calendar out, through `private.claim_booking_sync`,
    which skips retired rows and also returns Google's `sync_token`.
    `packages/application/src/booking-sync/sync.ts` then refreshes a token close
    to expiry under the lease, reads changes a page at a time (at most five
@@ -278,7 +307,9 @@ before any write:
 - Otherwise the attendee emails are matched against email contact methods of
   candidacies introduced or later (`introduced`, `scheduled`, `interviewing`,
   `offer`) on Roles of the connection's own Company. One candidacy is `matched`;
-  two or more are `ambiguous` and stored without a candidacy.
+  two or more are `ambiguous` and stored without a candidacy. On a Google
+  Calendar connection a candidacy counts only if it first entered `introduced`
+  before the event starts (`private.booking_match_respects_introduction`).
 - No match is `dropped`: nothing is written to `app.meeting_bookings`, and the
   inbox copy is redacted at once. A Company's Role never matches another
   Company's booking.
@@ -410,6 +441,8 @@ the worker executes the rest. The token lease doors under [Secrets](#secrets)
 have no wrapper, and neither have the worker doors
 `private.load_booking_webhook_target` and `private.load_booking_sync_context`
 (`supabase/migrations/20261211011906_calendly_booking_sync.sql`).
+have no wrapper. Google Calendar's own doors are listed under
+[Doors](booking-sync-google-calendar.md#doors) on its page.
 
 | Neutral door                                          | cal.com wrapper                                      |
 | ----------------------------------------------------- | ---------------------------------------------------- |

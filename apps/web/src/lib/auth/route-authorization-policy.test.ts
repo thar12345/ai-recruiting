@@ -132,6 +132,7 @@ describe("web authorization inventory", () => {
       "connect/calcom/[token]/route.ts",
       "connect/calcom/callback/route.ts",
       "connect/calendly/callback/route.ts",
+      "connect/google-calendar/callback/route.ts",
       "landing-assets/[...asset]/route.ts",
       "route.ts",
     ]);
@@ -705,6 +706,12 @@ describe("web authorization inventory", () => {
         "utf8",
       ),
     ).toContain('createHandleBookingCallback("calendly")');
+    expect(
+      readFileSync(
+        path.join(appDirectory, "connect/google-calendar/callback/route.ts"),
+        "utf8",
+      ),
+    ).toContain('createHandleBookingCallback("google_calendar")');
     const callback = readFileSync(
       path.join(
         sourceDirectory,
@@ -714,6 +721,7 @@ describe("web authorization inventory", () => {
     );
     expect(callback).toContain("calcomOAuthCallbackSchema");
     expect(callback).toContain("calendlyOAuthCallbackSchema");
+    expect(callback).toContain("googleCalendarOAuthCallbackSchema");
     expect(callback).toContain("completeBookingOAuth(");
     expect(callback).not.toContain("requireActiveMember");
   });

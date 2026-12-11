@@ -197,9 +197,12 @@ import { createSetupBookingConnection } from "../../../inngest/setup-booking-con
 import { createProcessBookingInbox } from "../../../inngest/process-booking-inbox";
 import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbooked-candidate-tasks";
 import { createSyncBookingConnections } from "../../../inngest/sync-booking-connections";
+import { createSweepGoogleCalendarSyncs } from "../../../inngest/sweep-google-calendar-syncs";
+import { createSyncGoogleCalendar } from "../../../inngest/sync-google-calendar";
 import { createNotifyLandingSearchRequest } from "../../../inngest/notify-landing-search-request";
 import { createNotifyMeetingBooking } from "../../../inngest/notify-meeting-booking";
 import { createBookingSyncRuntime } from "../../../lib/booking-sync";
+import { createGoogleCalendarRuntime } from "../../../lib/google-calendar";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSweepContextRequests } from "../../../inngest/sweep-context-requests";
@@ -455,6 +458,7 @@ function createHandlers(config: WorkflowsConfig) {
   };
   const clientMailboxProviders = createClientMailboxProviders(config);
   const bookingSync = createBookingSyncRuntime(config, database);
+  const googleCalendar = createGoogleCalendarRuntime(config, database);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -946,6 +950,8 @@ function createHandlers(config: WorkflowsConfig) {
         createSetupBookingConnection(client, bookingSync),
         createProcessBookingInbox(client, database),
         createSyncBookingConnections(client, bookingSync, database),
+        createSyncGoogleCalendar(client, googleCalendar),
+        createSweepGoogleCalendarSyncs(client, googleCalendar),
         createNotifyMeetingBooking(client, {
           store: database,
           slack,

@@ -63,12 +63,16 @@ export async function loadPublicBookingInvitationData(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.loadBookingInvitation(
-      hashBookingToken(parsed.data),
-    );
-    return result.outcome === "loaded"
-      ? { status: "ready", view: result, providers }
-      : { status: "unavailable" };
+    const tokenHash = hashBookingToken(parsed.data);
+    const result = await database.loadBookingInvitation(tokenHash);
+    if (result.outcome !== "loaded") return { status: "unavailable" };
+    // Only a link that can still connect needs the admin-block hint, and a
+    // failed read drops the hint rather than the page.
+    const oauthAbandonedProvider =
+      result.status === "pending" || result.status === "failed"
+        ? await database.loadAbandonedBookingOAuth(tokenHash).catch(() => null)
+        : null;
+    return { status: "ready", view: result, providers, oauthAbandonedProvider };
   } catch {
     return { status: "unavailable" };
   } finally {

@@ -72,6 +72,7 @@ export function runtime(port: BookingProviderAdapter): BookingProviderRuntime {
     cipher,
     webhookUrl: (id) => `https://w.example/api/webhooks/calcom/${id}`,
     needsCandidateEmails: false,
+    catchUp: true,
   };
 }
 

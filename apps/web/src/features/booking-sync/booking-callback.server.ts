@@ -6,6 +6,7 @@ import type { BookingProvider } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { calcomOAuthCallbackSchema } from "@provena/integrations/calcom/ingress";
 import { calendlyOAuthCallbackSchema } from "@provena/integrations/calendly/ingress";
+import { googleCalendarOAuthCallbackSchema } from "@provena/integrations/google-calendar/ingress";
 import type { z } from "zod";
 
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
@@ -20,7 +21,11 @@ import {
   type BookingProviderWebRuntime,
 } from "./booking-runtime.server";
 import { bookingTokenSchema } from "./booking-token.server";
-import { otherProviderRefusalQuery } from "./booking-sync-view";
+import {
+  otherProviderRefusalQuery,
+  signInRefusalFor,
+  type SignInRefusal,
+} from "./booking-sync-view";
 
 const noStore = {
   "Cache-Control": "private, no-store",
@@ -29,7 +34,8 @@ const noStore = {
 
 /** Each provider's redirect query: a code and state, or a refusal. */
 type CallbackQuerySchema = z.ZodType<
-  Readonly<{ code: string; state: string }> | Readonly<{ error: string }>
+  | Readonly<{ code: string; state: string }>
+  | Readonly<{ error: string; state?: string | undefined }>
 >;
 
 const callbackQuerySchemas: Readonly<
@@ -37,9 +43,13 @@ const callbackQuerySchemas: Readonly<
 > = Object.freeze({
   calcom: calcomOAuthCallbackSchema,
   calendly: calendlyOAuthCallbackSchema,
+  google_calendar: googleCalendarOAuthCallbackSchema,
 });
 
-type CallbackStore = Pick<Database, "completeBookingOAuth" | "close">;
+type CallbackStore = Pick<
+  Database,
+  "completeBookingOAuth" | "closeBookingOAuth" | "close"
+>;
 
 export type BookingCallbackDependencies = Readonly<{
   createStore: () => CallbackStore;
@@ -70,7 +80,7 @@ function back(
   request: Request,
   oauthReturn: BookingOAuthReturn,
   token: string | null,
-  otherProvider: boolean,
+  refusal: "other_provider" | SignInRefusal | null,
 ): Response {
   const headers = new Headers(noStore);
   for (const path of [
@@ -83,11 +93,8 @@ function back(
     );
   if (token === null) return new Response(null, { status: 400, headers });
   const location = new URL(bookingConnectionPath(token), request.url);
-  if (otherProvider)
-    location.searchParams.set(
-      otherProviderRefusalQuery.name,
-      otherProviderRefusalQuery.value,
-    );
+  if (refusal !== null)
+    location.searchParams.set(otherProviderRefusalQuery.name, refusal);
   headers.set("Location", location.toString());
   return new Response(null, { status: 303, headers });
 }
@@ -97,7 +104,8 @@ function back(
  * stored for the worker to exchange: web never calls the provider. The state
  * is consumed once in SQL, only for the provider it was minted for; a
  * refused, replayed or expired callback changes nothing and sends the hiring
- * manager back to their link, which shows the stored state.
+ * manager back to their link, which shows the stored state and, for a
+ * provider's refusal, what it means.
  */
 export function createHandleBookingCallback(
   provider: BookingProvider,
@@ -107,14 +115,47 @@ export function createHandleBookingCallback(
   const querySchema = callbackQuerySchemas[provider];
   if (oauthReturn === undefined || querySchema === undefined)
     throw new Error("booking_callback_unsupported_provider");
+  /** Best effort: an unclosed state only lapses, and may later read as an
+   * admin block. */
+  async function closeRefusedSignIn(
+    chosen: BookingProvider,
+    state: string,
+  ): Promise<boolean> {
+    let store: CallbackStore | undefined;
+    try {
+      store = dependencies.createStore();
+      return (
+        (await store.closeBookingOAuth(
+          chosen,
+          createHash("sha256").update(state).digest("hex"),
+        )) === "closed"
+      );
+    } catch {
+      /* The refusal is still shown. */
+      return false;
+    } finally {
+      await store?.close().catch(() => undefined);
+    }
+  }
   return async function handle(request: Request): Promise<Response> {
     const token = readCookie(request, oauthReturn.cookie);
     const query = Object.fromEntries(new URL(request.url).searchParams);
     const parsed = querySchema.safeParse(query);
     const runtime = dependencies.runtime(provider);
+    if (parsed.success && "error" in parsed.data) {
+      const { state } = parsed.data;
+      if (state !== undefined) await closeRefusedSignIn(provider, state);
+      return back(
+        request,
+        oauthReturn,
+        token,
+        signInRefusalFor(parsed.data.error),
+      );
+    }
     if (!parsed.success || !("code" in parsed.data) || runtime === null)
-      return back(request, oauthReturn, token, false);
+      return back(request, oauthReturn, token, null);
     let otherProvider = false;
+    let completed = false;
     let store: CallbackStore | undefined;
     try {
       store = dependencies.createStore();
@@ -126,6 +167,7 @@ export function createHandleBookingCallback(
         ),
       });
       otherProvider = result.outcome === "already_connected_other_provider";
+      completed = result.outcome !== "unavailable";
       if (
         result.outcome === "accepted" &&
         result.outboxEventId !== null &&
@@ -140,6 +182,23 @@ export function createHandleBookingCallback(
     } finally {
       await store?.close().catch(() => undefined);
     }
-    return back(request, oauthReturn, token, otherProvider);
+    // A code that came back after its state expired, or that could not be
+    // stored, leaves the state open; closing it shows a failed sign-in
+    // rather than reading later as an admin block. A state already used (a
+    // reloaded callback) closes nothing and shows the stored state.
+    const failed =
+      !completed &&
+      !otherProvider &&
+      (await closeRefusedSignIn(provider, parsed.data.state));
+    return back(
+      request,
+      oauthReturn,
+      token,
+      otherProvider
+        ? otherProviderRefusalQuery.value
+        : failed
+          ? "failed"
+          : null,
+    );
   };
 }

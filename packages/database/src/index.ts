@@ -479,6 +479,10 @@ export {
   createBookingReviewRepository,
   createMeetingBookingAlertRepository,
 } from "./booking-review-repository.ts";
+export {
+  createGoogleCalendarWorkerRepository,
+  type GoogleCalendarWorkerRepository,
+} from "./google-calendar-repository.ts";
 
 export {
   createLinkedInAccountHealthRepository,

@@ -1146,3 +1146,16 @@ export {
   mcpSyncPromptText,
   mcpSyncPromptTitle,
 } from "./mcp-sync-prompt.ts";
+export {
+  bookingSyncRequestedEnvelopeSchema,
+  bookingSyncRequestedEventName,
+  type BookingSyncRequestedEnvelope,
+} from "./outbox-events.ts";
+export {
+  googleCalendarChannelIdSchema,
+  googleCalendarPingHeadersSchema,
+  googleCalendarResourceStates,
+  readGoogleCalendarPingHeaders,
+  type GoogleCalendarPingHeaders,
+  type GoogleCalendarResourceState,
+} from "./google-calendar.ts";

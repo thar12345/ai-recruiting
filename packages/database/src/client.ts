@@ -102,6 +102,10 @@ import {
   type BookingWebhookIntakeStore,
 } from "./booking-sync-repository.ts";
 import {
+  createGoogleCalendarWorkerRepository,
+  type GoogleCalendarWorkerRepository,
+} from "./google-calendar-repository.ts";
+import {
   createBookingReviewRepository,
   createMeetingBookingAlertRepository,
 } from "./booking-review-repository.ts";
@@ -940,6 +944,7 @@ export interface Database
     BookingInboxStore,
     BookingSyncStore,
     BookingSyncContextStore,
+    GoogleCalendarWorkerRepository,
     BookingReviewPort,
     MeetingBookingAlertStore,
     LandingSearchIntakePort,
@@ -2105,6 +2110,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const bookingSync = createBookingSyncRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const googleCalendar = createGoogleCalendarWorkerRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3434,6 +3443,18 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return bookingConnections.loadBookingInvitation(...args);
     },
+    closeBookingOAuth: async (
+      ...args: Parameters<BookingConnectionPort["closeBookingOAuth"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bookingConnections.closeBookingOAuth(...args);
+    },
+    loadAbandonedBookingOAuth: async (
+      ...args: Parameters<BookingConnectionPort["loadAbandonedBookingOAuth"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bookingConnections.loadAbandonedBookingOAuth(...args);
+    },
     submitCalcomApiKey: async (
       ...args: Parameters<BookingConnectionPort["submitCalcomApiKey"]>
     ) => {
@@ -3978,6 +3999,49 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return bookingSync.finishBookingSync(...args);
+    },
+    claimGoogleCalendarSync: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["claimGoogleCalendarSync"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.claimGoogleCalendarSync(...args);
+    },
+    requestDueGoogleCalendarSyncs: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["requestDueGoogleCalendarSyncs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.requestDueGoogleCalendarSyncs(...args);
+    },
+    loadGoogleCalendarSyncFilter: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["loadGoogleCalendarSyncFilter"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.loadGoogleCalendarSyncFilter(...args);
+    },
+    resetGoogleCalendarSyncToken: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["resetGoogleCalendarSyncToken"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.resetGoogleCalendarSyncToken(...args);
+    },
+    requestBookingSync: async (
+      ...args: Parameters<GoogleCalendarWorkerRepository["requestBookingSync"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.requestBookingSync(...args);
     },
     loadRoleMeetingBookings: async (
       ...args: Parameters<BookingReviewPort["loadRoleMeetingBookings"]>

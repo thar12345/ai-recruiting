@@ -67,6 +67,11 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   CALENDLY_TOKEN_ENCRYPTION_KEY: "preserve",
   CALENDLY_OAUTH_CLIENT_ID: "blank",
   CALENDLY_OAUTH_CLIENT_SECRET: "blank",
+  // Unlike cal.com there is no fake connect path to keep working, and a stored
+  // Google access token stays usable until it expires, so the key is blanked too.
+  GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: "blank",
+  GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "blank",
+  GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "blank",
   SENTRY_DSN: "preserve",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "preserve",
   OTEL_EXPORTER_OTLP_HEADERS: "preserve",
@@ -116,6 +121,9 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   CALCOM_OAUTH_CLIENT_SECRET: "",
   CALENDLY_OAUTH_CLIENT_ID: "",
   CALENDLY_OAUTH_CLIENT_SECRET: "",
+  GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: "",
+  GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "",
+  GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "",
 } as const);
 
 export function providerFreeTestPolicyCovers(

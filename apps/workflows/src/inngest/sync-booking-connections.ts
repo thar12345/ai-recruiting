@@ -64,6 +64,7 @@ export function createSyncBookingConnections(
             for (const provider of Object.keys(
               deps.providers,
             ) as BookingProvider[]) {
+              if (deps.providers[provider]?.catchUp !== true) continue;
               const remaining = connectionLimit - connectionIds.length;
               if (remaining <= 0) break;
               const claimed = await deps.store.claimBookingSync(
