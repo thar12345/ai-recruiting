@@ -65,6 +65,8 @@ describe("provider-free test environment", () => {
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
       CALCOM_OAUTH_CLIENT_ID: "",
       CALCOM_OAUTH_CLIENT_SECRET: "",
+      CALENDLY_OAUTH_CLIENT_ID: "",
+      CALENDLY_OAUTH_CLIENT_SECRET: "",
       SLACK_BOOKING_ALERT_CHANNEL_ID: "",
       SLACK_SEARCH_REQUEST_CHANNEL_ID: "",
     });
@@ -101,6 +103,9 @@ describe("provider-free test environment", () => {
       SLACK_INTERESTED_REPLY_CHANNEL_ID: "C0INTERNAL1",
       SLACK_SEARCH_REQUEST_CHANNEL_ID: "C0SEARCH1",
       SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
+      CALENDLY_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
+      CALENDLY_OAUTH_CLIENT_ID: "synthetic-calendly-client",
+      CALENDLY_OAUTH_CLIENT_SECRET: "synthetic-calendly-secret",
     });
     const isolated = providerFreeTestEnvironment({
       ...inherited,
@@ -121,6 +126,10 @@ describe("provider-free test environment", () => {
     expect(parsed.heyReachManualReplyEnabled).toBe(false);
     expect(parsed.openAiApiKey).toBeUndefined();
     expect(parsed.mcpConnect).toBeUndefined();
+    expect(parsed.calendlyOAuth).toBeUndefined();
+    expect(parsed.calendlyTokenEncryptionKey).toBe(
+      inherited.CALENDLY_TOKEN_ENCRYPTION_KEY,
+    );
     expect(isolated.MCP_PUBLIC_ORIGIN).toBe("http://127.0.0.1:3001");
     expect(parsed.instantlyApiKey).toBeUndefined();
     expect(parsed.instantlyProviderExecutionEnabled).toBe(false);

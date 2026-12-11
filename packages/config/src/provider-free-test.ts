@@ -62,6 +62,11 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   CALCOM_TOKEN_ENCRYPTION_KEY: "preserve",
   CALCOM_OAUTH_CLIENT_ID: "blank",
   CALCOM_OAUTH_CLIENT_SECRET: "blank",
+  // Not a provider credential either; without the blanked OAuth pair the key
+  // opens nothing.
+  CALENDLY_TOKEN_ENCRYPTION_KEY: "preserve",
+  CALENDLY_OAUTH_CLIENT_ID: "blank",
+  CALENDLY_OAUTH_CLIENT_SECRET: "blank",
   SENTRY_DSN: "preserve",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "preserve",
   OTEL_EXPORTER_OTLP_HEADERS: "preserve",
@@ -109,6 +114,8 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   SLACK_SEARCH_REQUEST_CHANNEL_ID: "",
   CALCOM_OAUTH_CLIENT_ID: "",
   CALCOM_OAUTH_CLIENT_SECRET: "",
+  CALENDLY_OAUTH_CLIENT_ID: "",
+  CALENDLY_OAUTH_CLIENT_SECRET: "",
 } as const);
 
 export function providerFreeTestPolicyCovers(
