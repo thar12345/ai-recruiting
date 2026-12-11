@@ -26,7 +26,9 @@ begin
     or pg_catalog.to_regprocedure('private.booking_identifier_is_valid(text,text,text)') is null
     or pg_catalog.to_regprocedure('private.calcom_envelope_is_valid(text)') is null
     or pg_catalog.to_regprocedure('private.request_booking_sync(uuid,text)') is null
-    or pg_catalog.to_regprocedure('private.settle_booking_connection_work(uuid,uuid,jsonb)') is null then
+    or pg_catalog.to_regprocedure('private.settle_booking_connection_work(uuid,uuid,jsonb)') is null
+    or not exists (select 1 from pg_catalog.pg_attribute
+      where attrelid = 'app.booking_accounts'::regclass and attname = 'provider_scheduling_url' and not attisdropped) then
     raise exception 'google calendar channel renewal prerequisites are missing';
   end if;
 end
@@ -47,7 +49,7 @@ alter table app.booking_accounts
       and private.calcom_envelope_is_valid(pending_webhook_secret_envelope))));
 
 comment on column app.booking_accounts.renewal_claim_token is
-  'Google only: the holder of a watch channel renewal, for ten minutes from renewal_claimed_at. Separate from the sync claim, so a renewal and a sync never fence each other out.';
+  'Google only: the holder of a watch channel renewal. It holds until a settle or a setup or teardown releases it, or another renewal reclaims it, which is allowed ten minutes after renewal_claimed_at. Separate from the sync claim, so a renewal and a sync never fence each other out.';
 comment on column app.booking_accounts.renewal_claimed_at is
   'Google only: when the current channel renewal was claimed.';
 comment on column app.booking_accounts.pending_subscription_id is
@@ -97,7 +99,7 @@ end
 $function$;
 
 comment on function private.claim_google_calendar_renewals(uuid, integer) is
-  'Worker door. Claims up to p_limit live Google Calendar connections whose watch channel expires within 72 hours (or that hold no channel or no known expiry) for a ten-minute renewal, and returns [{connectionId, publicId}]; the channel to stop comes back from settle_google_calendar_channel. Worker only.';
+  'Worker door. Claims up to p_limit live Google Calendar connections whose watch channel expires within 72 hours (or that hold no channel or no known expiry) for a renewal that another run may reclaim after ten minutes, and returns [{connectionId, publicId}]; the channel to stop comes back from settle_google_calendar_channel. Worker only.';
 
 create function private.store_google_calendar_channel(
   p_connection_id uuid, p_claim_token uuid, p_channel_id text, p_token_envelope text)
@@ -273,7 +275,7 @@ $function$;
 comment on function private.flag_google_calendar_channel_at_risk(uuid, uuid, boolean, text) is
   'Worker door. Fenced on the renewal claim token: after a renewal failed permanently, or failed with a day or less of the live channel left, marks the subscription lost and the connection degraded with the error code. Returns flagged, not_due, claim_lost or invalid_request. Worker only.';
 
--- The body of 20261211011906_calendly_booking_sync.sql with one change: a
+-- The body of 20261211021508_calendly_link_ownership.sql with one change: a
 -- setup that connects, or a teardown, clears the channel a Google renewal
 -- staged and releases its claim. A renewal that staged its channel under the
 -- replaced credential would otherwise make that channel live and stop the
@@ -322,7 +324,10 @@ begin
   if account.work_operation = 'setup' and outcome_value = 'connected' then
     if (p_result->>'refreshTokenEnvelope' is not null
         and not private.calcom_envelope_is_valid(p_result->>'refreshTokenEnvelope'))
-      or not private.booking_identifier_is_valid(account.provider, 'user', p_result->>'providerUserId') then
+      or not private.booking_identifier_is_valid(account.provider, 'user', p_result->>'providerUserId')
+      or (p_result->>'providerSchedulingUrl' is not null and (account.provider <> 'calendly'
+        or pg_catalog.length(p_result->>'providerSchedulingUrl') > 2048
+        or p_result->>'providerSchedulingUrl' !~ '^https://calendly[.]com/[!-~]+$')) then
       raise exception 'booking settlement is malformed';
     end if;
     update app.booking_accounts set
@@ -334,6 +339,7 @@ begin
       access_token_expires_at = (p_result->>'accessTokenExpiresAt')::timestamptz,
       provider_user_id = p_result->>'providerUserId',
       provider_email = nullif(pg_catalog.lower(pg_catalog.btrim(p_result->>'providerEmail')), ''),
+      provider_scheduling_url = p_result->>'providerSchedulingUrl',
       subscription_id = p_result->>'subscriptionId',
       webhook_secret_envelope = p_result->>'webhookSecretEnvelope',
       subscription_creator = p_result->>'subscriptionCreator',
@@ -403,6 +409,7 @@ begin
       access_token_envelope = null, refresh_token_envelope = null, access_token_expires_at = null,
       subscription_id = null, webhook_secret_envelope = null, subscription_creator = null,
       subscription_resource_id = null, subscription_expires_at = null, sync_token = null,
+      provider_scheduling_url = null,
       subscription_lost_at = null, token_lease_token = null, token_lease_expires_at = null,
       -- A catch-up still running loses its claim, so it cannot write a token
       -- back once the secrets are gone.
@@ -478,7 +485,7 @@ end
 $function$;
 
 comment on function private.settle_booking_connection_work(uuid, uuid, jsonb) is
-  'Worker door. Fenced on the claim token: records a finished setup (tokens, provider user and email, subscription and its provider-specific detail), a teardown, or a failure; a failed reconnect that may have removed the live subscription leaves the connection degraded and marks the subscription lost, and a successful setup or a teardown clears that mark. A successful setup or a finished teardown also clears a Google channel a renewal staged and releases that renewal''s claim. Returns settled or claim_lost. Worker only.';
+  'Worker door. Fenced on the claim token: records a finished setup (tokens, provider user, email and Calendly scheduling page, subscription and its provider-specific detail), a teardown, or a failure; a failed reconnect that may have removed the live subscription leaves the connection degraded and marks the subscription lost, and a successful setup or a teardown clears that mark. A successful setup or a finished teardown also clears a Google channel a renewal staged and releases that renewal''s claim. Returns settled or claim_lost. Worker only.';
 
 create function private.load_google_calendar_channel_token(p_connection_public_id uuid, p_channel_id text)
 returns text

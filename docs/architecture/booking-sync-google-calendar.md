@@ -215,7 +215,7 @@ run at a time, with one step per connection.
    expiry. A seven-day channel is first claimed about day 4, which leaves two
    more daily runs before it expires. The renewal claim uses
    `renewal_claim_token` and `renewal_claimed_at`, separate from the sync
-   claim, for ten minutes.
+   claim; another run may reclaim the connection ten minutes after it.
 2. `private.store_google_calendar_channel` stages the new channel id and token
    envelope in `pending_subscription_id` and `pending_webhook_secret_envelope`
    before the watch call, because Google's first message can arrive before the

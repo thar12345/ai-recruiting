@@ -3,7 +3,7 @@
 -- pings accepted on either channel while it is staged, and the live channel
 -- replaced only when the watched channel settles.
 begin;
-select plan(92);
+select plan(98);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -247,6 +247,8 @@ select is(private.settle_google_calendar_channel(pg_temp.u(47), pg_temp.u(80), '
   now() + interval '7 days'), '{"outcome":"claim_lost"}'::jsonb, 'the late run''s settle is refused');
 select is(private.discard_google_calendar_channel(pg_temp.u(47), pg_temp.u(80), 'chan47b'), 'claim_lost',
   'the late run''s discard is refused');
+select is(private.store_google_calendar_channel(pg_temp.u(47), pg_temp.u(80), 'chan47x', pg_temp.envelope('token47x')),
+  '{"outcome":"claim_lost"}'::jsonb, 'the late run''s store is refused once another renewal reclaimed it');
 set local role provena_migrator;
 select ok((select subscription_id = 'chan47' and webhook_secret_envelope = pg_temp.envelope('secret47')
     and pending_subscription_id = 'chan47c' and renewal_claim_token = pg_temp.u(85)
@@ -455,6 +457,43 @@ select is(private.settle_google_calendar_channel(pg_temp.u(49), pg_temp.u(98), '
   now() + interval '7 days'), '{"outcome":"claim_lost"}'::jsonb, 'the late renewal settle answers claim_lost');
 select is(private.flag_google_calendar_channel_at_risk(pg_temp.u(49), pg_temp.u(98), true, 'google_calendar_forbidden'),
   'claim_lost', 'the late renewal flag answers claim_lost');
+
+-- 15. The Calendly scheduling page this door records survives the renewal
+-- clears: a Calendly setup still stores it and a teardown still clears it.
+set local role provena_migrator;
+insert into app.provider_connections(id, provider, scope_type, scope_key, company_id, display_name, status,
+  config_json, capabilities_json, created_by_member_id)
+values (pg_temp.u(51), 'calendly', 'company', pg_temp.u(21)::text || ':hm51@example.test', pg_temp.u(21), 'Calendly',
+  'pending', '{}', '{}', pg_temp.u(11));
+insert into app.booking_accounts(provider_connection_id, provider, company_id, hiring_manager_email, auth_kind,
+  work_operation, work_status, claim_token, claimed_at)
+values (pg_temp.u(51), 'calendly', pg_temp.u(21), 'hm51@example.test', 'oauth', 'setup', 'claimed', pg_temp.u(70), now());
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(51), pg_temp.u(70), pg_catalog.jsonb_build_object(
+    'outcome', 'connected', 'accessTokenEnvelope', pg_temp.envelope('access51'),
+    'refreshTokenEnvelope', pg_temp.envelope('refresh51'), 'accessTokenExpiresAt', now() + interval '1 hour',
+    'providerUserId', 'https://api.calendly.com/users/USER51', 'providerEmail', 'hm51@example.test',
+    'subscriptionId', 'https://api.calendly.com/webhook_subscriptions/SUB51',
+    'subscriptionCreator', 'https://api.calendly.com/users/USER51',
+    'webhookSecretEnvelope', pg_temp.envelope('secret51'),
+    'providerSchedulingUrl', 'https://calendly.com/hm51-own')),
+  'settled', 'a Calendly setup settles through the redefined door');
+set local role provena_migrator;
+select is((select provider_scheduling_url from app.booking_accounts where provider_connection_id = pg_temp.u(51)),
+  'https://calendly.com/hm51-own', 'the Calendly setup still records the scheduling page');
+select ok((select pending_subscription_id is null and renewal_claim_token is null
+  from app.booking_accounts where provider_connection_id = pg_temp.u(51)),
+  'a Calendly connection holds no renewal state');
+update app.booking_accounts set work_operation = 'teardown', work_status = 'claimed', claim_token = pg_temp.u(69),
+  claimed_at = now()
+where provider_connection_id = pg_temp.u(51);
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(51), pg_temp.u(69), '{"outcome":"torn_down"}'::jsonb),
+  'settled', 'the Calendly teardown finishes');
+set local role provena_migrator;
+select ok((select provider_scheduling_url is null and access_token_envelope is null
+  from app.booking_accounts where provider_connection_id = pg_temp.u(51)),
+  'the Calendly teardown still clears the scheduling page');
 set local role provena_worker;
 select * from finish();
 rollback;

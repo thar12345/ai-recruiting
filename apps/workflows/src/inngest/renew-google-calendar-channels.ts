@@ -13,11 +13,12 @@ import { workflowsLogger } from "../observability";
 export const renewGoogleCalendarChannelsSchedule = "43 4 * * *";
 /**
  * Two retries cover a transient token or database error. A retried step
- * stages a fresh channel id over any its failed attempt left, and a channel
- * that attempt opened lapses on its own. A failed watch discards its staged
- * channel but keeps the claim, so a retry stages a new one; when retries run
- * out the claim lapses and the next daily run renews the connection. Overlap
- * only requests a sync.
+ * stages a fresh channel id over any its failed attempt left. A failed watch,
+ * or a settle that was refused or threw, discards its staged channel and keeps
+ * the claim, and a watched channel that never went live is stopped, so a retry
+ * stages a new one; a channel whose stop failed lapses on its own. When
+ * retries run out the next daily run renews the connection. Overlap only
+ * requests a sync.
  */
 export const renewGoogleCalendarChannelsRetries = 2;
 /** One claim's batch; claims repeat until a batch comes back short. */
