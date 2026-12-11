@@ -1404,6 +1404,11 @@ describe("schema compatibility", () => {
     // minimum moves because this build names the two booking task kinds by their new names: against
     // an older head its Tasks reader would skip every booking task, so it fails readiness instead.
     // No worker reads a task kind or calls a new door yet, so the worker minimum stays.
+    // The Google Calendar scheduling link revision keeps the signatures of the four doors it patches
+    // and only widens which links they accept. A web build that sends a Google link against a database
+    // without it would fail at the Member's save, so the web minimum follows the head and readiness
+    // fails first. No worker sends a scheduling link and an older build never sends a Google one, so the
+    // worker minimum and the ledger floor stay.
     // Booking task provider: the task document keeps its keys and shape, and its reason, null for
     // the two booking kinds until now, carries their provider code. An older web never reads reason
     // for those kinds and this build reads a missing one as no provider, so both runtime minimums
@@ -1655,7 +1660,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210044021");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210235213");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });

@@ -3698,9 +3698,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261210044021",
   }),
   Object.freeze({
+    filename: "20261210235213_allow_google_calendar_scheduling_links.sql",
+    name: "allow_google_calendar_scheduling_links",
+    statements: Object.freeze(["select 567"]),
+    version: "20261210235213",
+  }),
+  Object.freeze({
     filename: "20261211000544_booking_task_provider_reason.sql",
     name: "booking_task_provider_reason",
-    statements: Object.freeze(["select 567"]),
+    statements: Object.freeze(["select 568"]),
     version: "20261211000544",
   }),
 ]);
