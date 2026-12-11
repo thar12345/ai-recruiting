@@ -142,6 +142,7 @@ async function setup(
     accessTokenExpiresAt: tokens.value.expiresAt?.toISOString() ?? null,
     providerUserId: profile.value.id,
     providerEmail: profile.value.email,
+    providerSchedulingUrl: profile.value.schedulingUrl ?? null,
     subscriptionId: subscription.value.id,
     webhookSecretEnvelope: cipher.encrypt("webhook_secret", secret),
     subscriptionCreator: subscription.value.creator,

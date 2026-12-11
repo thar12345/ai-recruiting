@@ -1,22 +1,30 @@
 import { isMeetingBookingTombstone } from "@provena/contracts";
 
 import type {
+  BookingProviderResult,
+  BookingProviderRuntime,
   BookingProviderRuntimes,
+  BookingRateLimit,
   BookingSyncClaim,
+  BookingSyncContext,
   BookingSyncContextStore,
   BookingSyncResult,
   BookingSyncStore,
   BookingTokenLeaseStore,
+  StoredBookingSubscription,
 } from "./ports.ts";
 import { usableBookingAccessToken } from "./token-lease.ts";
 
 export type BookingSyncDependencies = Readonly<{
   store: BookingSyncStore & BookingTokenLeaseStore;
   providers: BookingProviderRuntimes;
-  /** Needed only by a provider whose runtime sets `needsCandidateEmails`. */
+  /** Needed only by a provider whose runtime sets `needsCandidateEmails` or
+   * `repairsSubscription`. */
   context: BookingSyncContextStore | null;
   newCorrelationId: () => string;
   newLeaseToken: () => string;
+  /** The signing secret for a re-created subscription. */
+  newWebhookSecret: () => string;
   now: () => Date;
 }>;
 
@@ -31,16 +39,91 @@ export type BookingSyncSummary = Readonly<{
   kept: number;
   dropped: number;
   errorCode: string | null;
+  /** A missing or disabled subscription was re-created and stored. */
+  subscriptionRepaired: boolean;
 }>;
+
+type ProviderFailure = Exclude<
+  BookingProviderResult<unknown>,
+  { outcome: "ok" }
+>;
+
+type SubscriptionRepair =
+  | Readonly<{ outcome: "healthy" | "repaired" | "skipped" | "claim_lost" }>
+  | Readonly<{ outcome: "failed"; failure: ProviderFailure }>;
+
+/**
+ * Reads the stored subscription and, when the provider reports it missing (a
+ * disabled Calendly subscription included), creates a new one with a new
+ * secret and stores both through the claim fence. A provider that refuses for
+ * rate is skipped until the next run rather than failing the connection. A
+ * subscription created for a claim that was lost meanwhile is deleted again,
+ * so nothing is left delivering with a secret Provena did not keep.
+ */
+async function repairSubscription(
+  deps: BookingSyncDependencies,
+  runtime: BookingProviderRuntime,
+  claim: BookingSyncClaim,
+  claimToken: string,
+  accessToken: string,
+  context: BookingSyncContext,
+): Promise<SubscriptionRepair> {
+  const { adapter, cipher } = runtime;
+  const stored: StoredBookingSubscription = {
+    authKind: claim.authKind,
+    callbackUrl: runtime.webhookUrl(context.connectionPublicId),
+    id: context.subscriptionId,
+    creator: context.subscriptionCreator,
+    resourceId: null,
+  };
+  const failure = (result: ProviderFailure): SubscriptionRepair =>
+    result.outcome === "failed" && result.rateLimit != null
+      ? { outcome: "skipped" }
+      : { outcome: "failed", failure: result };
+
+  const checked = await adapter.checkSubscription(accessToken, stored);
+  if (checked.outcome !== "ok") return failure(checked);
+  if (checked.value !== "missing") return { outcome: "healthy" };
+  const profile = await adapter.readProfile(accessToken);
+  if (profile.outcome !== "ok") return failure(profile);
+  const secret = deps.newWebhookSecret();
+  const created = await adapter.createSubscription(accessToken, {
+    authKind: claim.authKind,
+    callbackUrl: stored.callbackUrl,
+    secret,
+    profile: profile.value,
+  });
+  if (created.outcome !== "ok") return failure(created);
+  const replaced = await deps.store.replaceBookingSubscription(
+    claim.connectionId,
+    claimToken,
+    {
+      subscriptionId: created.value.id,
+      subscriptionCreator: created.value.creator,
+      webhookSecretEnvelope: cipher.encrypt("webhook_secret", secret),
+    },
+  );
+  if (replaced === "replaced") return { outcome: "repaired" };
+  await adapter
+    .deleteSubscription(accessToken, {
+      ...stored,
+      id: created.value.id,
+      creator: created.value.creator,
+    })
+    .catch(() => undefined);
+  return { outcome: "claim_lost" };
+}
 
 /**
  * Re-reads one connection's bookings changed since its stored position and
  * replays them through the same door as webhooks. The claim's time cursor is
  * the window start and its sync token the provider's own cursor; a provider
- * that refuses the cursor is read again from the window start. A token close
- * to expiry is refreshed under the token lease first; a rejected credential
- * settles the connection revoked. Nothing here runs inside a database
- * transaction.
+ * that refuses the cursor is read again from the window start. A provider
+ * whose runtime sets `repairsSubscription` then has its subscription checked
+ * and re-created when missing, unless the catch-up was just refused for rate.
+ * A token close to expiry is refreshed under the token lease first; a rejected
+ * credential settles the connection revoked and any other provider failure
+ * degraded. Nothing here runs inside a database transaction.
  */
 export async function syncBookingConnection(
   deps: BookingSyncDependencies,
@@ -50,6 +133,18 @@ export async function syncBookingConnection(
   const { provider } = claim;
   let kept = 0;
   let dropped = 0;
+  let subscriptionRepaired = false;
+  const summary = (
+    outcome: BookingSyncSummary["outcome"],
+    errorCode: string | null,
+  ): BookingSyncSummary => ({
+    outcome,
+    connectionId: claim.connectionId,
+    kept,
+    dropped,
+    errorCode,
+    subscriptionRepaired,
+  });
   const finish = async (
     result: BookingSyncResult,
   ): Promise<BookingSyncSummary> => {
@@ -58,16 +153,17 @@ export async function syncBookingConnection(
       claimToken,
       result,
     );
-    return {
-      outcome: settled === "claim_lost" ? "claim_lost" : result.outcome,
-      connectionId: claim.connectionId,
-      kept,
-      dropped,
-      errorCode: result.outcome === "failed" ? result.errorCode : null,
-    };
+    return summary(
+      settled === "claim_lost" ? "claim_lost" : result.outcome,
+      result.outcome === "failed" ? result.errorCode : null,
+    );
   };
   const failed = (errorCode: string, revoked = false) =>
     finish({ outcome: "failed", errorCode, revoked });
+  const rejected = (result: ProviderFailure) =>
+    result.outcome === "unauthorized"
+      ? failed(`${provider}_credential_rejected`, true)
+      : failed(result.errorCode);
   const runtime = deps.providers[provider];
   if (runtime === undefined) return failed(`${provider}_not_configured`);
   const access = await usableBookingAccessToken(
@@ -80,45 +176,39 @@ export async function syncBookingConnection(
     claim,
   );
   if (!access.ok) {
-    if (access.reason === "busy")
-      return {
-        outcome: "busy",
-        connectionId: claim.connectionId,
-        kept,
-        dropped,
-        errorCode: null,
-      };
-    if (access.reason === "provider")
-      return access.result.outcome === "unauthorized"
-        ? failed(`${provider}_credential_rejected`, true)
-        : failed(access.result.errorCode);
+    if (access.reason === "busy") return summary("busy", null);
+    if (access.reason === "provider") return rejected(access.result);
     if (access.reason === "conflict")
       return failed(`${provider}_token_refresh_conflict`);
     if (access.reason === "unavailable")
       return failed(`${provider}_token_unavailable`);
     return failed(`${provider}_token_unreadable`);
   }
-  let context: Readonly<{
-    providerUserId: string | null;
-    candidateEmails: readonly string[];
-  }> = { providerUserId: null, candidateEmails: [] };
-  if (runtime.needsCandidateEmails) {
-    const loaded =
+  let context: BookingSyncContext | null = null;
+  if (runtime.needsCandidateEmails || runtime.repairsSubscription) {
+    context =
       (await deps.context?.loadBookingSyncContext(claim.connectionId)) ?? null;
-    if (loaded === null) return failed(`${provider}_sync_context_unavailable`);
-    context = loaded;
+    if (context === null) return failed(`${provider}_sync_context_unavailable`);
   }
+  const candidates =
+    runtime.needsCandidateEmails && context !== null
+      ? {
+          providerUserId: context.providerUserId,
+          candidateEmails: context.candidateEmails,
+        }
+      : { providerUserId: null, candidateEmails: [] };
   let cursor = claim.cursor;
   let providerCursor = claim.syncToken;
   let nextCursor: string | null = null;
   let pageToken: string | null = null;
+  let rateLimit: BookingRateLimit | null = null;
   for (let page = 0; page < bookingSyncPageLimit; page += 1) {
     // The window stays fixed while paging; only the stored cursor advances.
     const listed = await runtime.adapter.listChanges(access.token, {
       cursor: providerCursor,
       windowStart: claim.cursor,
       pageToken,
-      ...context,
+      ...candidates,
     });
     if (listed.outcome === "cursor_invalid") {
       if (providerCursor === null) return failed(`${provider}_cursor_invalid`);
@@ -126,9 +216,8 @@ export async function syncBookingConnection(
       pageToken = null;
       continue;
     }
-    if (listed.outcome === "unauthorized")
-      return failed(`${provider}_credential_rejected`, true);
-    if (listed.outcome === "failed") return failed(listed.errorCode);
+    if (listed.outcome !== "ok") return rejected(listed);
+    rateLimit = listed.value.rateLimit ?? rateLimit;
     for (const change of listed.value.changes) {
       const applied = await deps.store.applyMeetingBooking(
         claim.connectionId,
@@ -150,6 +239,24 @@ export async function syncBookingConnection(
       nextCursor = listed.value.nextCursor;
       break;
     }
+  }
+  // A catch-up the provider stopped for rate leaves no request for the check.
+  if (
+    runtime.repairsSubscription &&
+    context !== null &&
+    rateLimit?.remaining !== 0
+  ) {
+    const repair = await repairSubscription(
+      deps,
+      runtime,
+      claim,
+      claimToken,
+      access.token,
+      context,
+    );
+    if (repair.outcome === "failed") return rejected(repair.failure);
+    if (repair.outcome === "claim_lost") return summary("claim_lost", null);
+    subscriptionRepaired = repair.outcome === "repaired";
   }
   return finish({ outcome: "reconciled", cursor, syncToken: nextCursor });
 }

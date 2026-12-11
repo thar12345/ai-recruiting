@@ -23,6 +23,19 @@ import { calendlyMaxPageSize } from "./contract.ts";
 
 const calendlyFilterableEmail = /^[^\s@]{1,64}@[^\s@]{1,189}$/u;
 
+/**
+ * The user's own page as the database stores it. Calendly serves every user
+ * page from calendly.com; anything else is not kept, so an unexpected value
+ * only silences the Role link-ownership warning instead of failing setup.
+ */
+const calendlyOwnSchedulingUrl = /^https:\/\/calendly\.com\/[\x21-\x7e]+$/u;
+
+function ownSchedulingUrl(value: string): string | null {
+  return value.length <= 2048 && calendlyOwnSchedulingUrl.test(value)
+    ? value
+    : null;
+}
+
 type NotOk = Exclude<CalendlyResult<unknown>, { outcome: "ok" }>;
 
 function failed<T>(
@@ -180,10 +193,23 @@ function catchUpWindowStart(windowStart: string, now: Date): string {
     : lookback.toISOString();
 }
 
+/** The clock and the wait the catch-up uses before retrying a 429 whose
+ * window resets within seconds; tests inject both. */
+export type CalendlyAdapterTiming = Readonly<{
+  now?: () => Date;
+  sleep?: (milliseconds: number) => Promise<void>;
+}>;
+
+function sleepFor(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 export function createCalendlyBookingAdapterFromClient(
   client: CalendlyClient,
-  now: () => Date = () => new Date(),
+  timing: CalendlyAdapterTiming = {},
 ): BookingProviderAdapter {
+  const now = timing.now ?? (() => new Date());
+  const sleep = timing.sleep ?? sleepFor;
   const adapter: BookingProviderAdapter = {
     provider: "calendly",
 
@@ -235,6 +261,7 @@ export function createCalendlyBookingAdapterFromClient(
           id: user.value.uri,
           email: user.value.email,
           organizationId: user.value.currentOrganization,
+          schedulingUrl: ownSchedulingUrl(user.value.schedulingUrl),
         },
       };
     },
@@ -359,6 +386,7 @@ export function createCalendlyBookingAdapterFromClient(
             calendlyFilterableEmail.test(email),
           ),
         },
+        { now, sleep },
       );
     },
 
@@ -370,10 +398,10 @@ export function createCalendlyBookingAdapterFromClient(
 }
 
 export function createCalendlyBookingAdapter(
-  options: CalendlyClientOptions,
+  options: CalendlyClientOptions & Pick<CalendlyAdapterTiming, "sleep">,
 ): BookingProviderAdapter {
-  return createCalendlyBookingAdapterFromClient(
-    createCalendlyClient(options),
-    options.now,
-  );
+  return createCalendlyBookingAdapterFromClient(createCalendlyClient(options), {
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+  });
 }

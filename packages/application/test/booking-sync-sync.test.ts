@@ -20,6 +20,7 @@ import {
   leaseStore,
   leaseToken,
   now,
+  publicId,
   runtime,
 } from "./booking-sync-fixtures.ts";
 
@@ -132,6 +133,7 @@ function run(
         }),
       ),
     finishBookingSync: vi.fn().mockResolvedValue("settled"),
+    replaceBookingSubscription: vi.fn().mockResolvedValue("replaced"),
   };
   const result = syncBookingConnection(
     {
@@ -142,6 +144,7 @@ function run(
       context: options.context ?? null,
       newCorrelationId: () => "corr",
       newLeaseToken: () => leaseToken,
+      newWebhookSecret: () => "new-secret",
       now: () => now,
     },
     work,
@@ -180,6 +183,7 @@ describe("booking sync", () => {
       kept: 2,
       dropped: 1,
       errorCode: null,
+      subscriptionRepaired: false,
     });
     const query = {
       cursor: null,
@@ -442,6 +446,7 @@ describe("booking sync", () => {
       loadBookingSyncClaim: vi.fn(),
       applyMeetingBooking: vi.fn(),
       finishBookingSync: vi.fn().mockResolvedValue("settled"),
+      replaceBookingSubscription: vi.fn(),
     };
     const result = syncBookingConnection(
       {
@@ -450,6 +455,7 @@ describe("booking sync", () => {
         context: null,
         newCorrelationId: () => "corr",
         newLeaseToken: () => leaseToken,
+        newWebhookSecret: () => "new-secret",
         now: () => now,
       },
       claim({ provider: "calendly" }),
@@ -459,5 +465,256 @@ describe("booking sync", () => {
       outcome: "failed",
       errorCode: "calendly_not_configured",
     });
+  });
+});
+
+describe("booking sync subscription repair", () => {
+  const subscriptionId = "https://api.calendly.com/webhook_subscriptions/SUBA";
+  const creator = "https://api.calendly.com/users/U1";
+  const context = () => ({
+    loadBookingSyncContext: vi.fn().mockResolvedValue({
+      providerUserId: creator,
+      connectionPublicId: publicId,
+      subscriptionId,
+      subscriptionCreator: creator,
+      candidateEmails: ["ada@example.test"],
+    }),
+  });
+  const calendly = { needsCandidateEmails: true, repairsSubscription: true };
+  const missing = (overrides: Partial<BookingProviderAdapter> = {}) =>
+    adapter({
+      checkSubscription: vi
+        .fn()
+        .mockResolvedValue({ outcome: "ok", value: "missing" }),
+      readProfile: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          id: creator,
+          email: null,
+          organizationId: "https://api.calendly.com/organizations/O1",
+        },
+      }),
+      createSubscription: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          id: "https://api.calendly.com/webhook_subscriptions/SUBB",
+          creator,
+          resourceId: null,
+          expiresAt: null,
+        },
+      }),
+      listChanges: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          changes: [],
+          nextPageToken: null,
+          nextCursor: "calendly.v1.2.0",
+          rateLimit: null,
+        },
+      }),
+      ...overrides,
+    });
+  const calendlyRun = (port: BookingProviderAdapter) =>
+    run(claim({ provider: "calendly" }), port, leaseStore(), {
+      context: context(),
+      provider: calendly,
+    });
+
+  it("re-creates a missing subscription with a new secret after the catch-up", async () => {
+    const port = missing();
+    const { result, store } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({
+      outcome: "reconciled",
+      subscriptionRepaired: true,
+    });
+    const stored = {
+      authKind: "oauth",
+      callbackUrl: `https://w.example/api/webhooks/calcom/${publicId}`,
+      id: subscriptionId,
+      creator,
+      resourceId: null,
+    };
+    expect(port.checkSubscription).toHaveBeenCalledWith("at", stored);
+    expect(port.createSubscription).toHaveBeenCalledWith("at", {
+      authKind: "oauth",
+      callbackUrl: stored.callbackUrl,
+      secret: "new-secret",
+      profile: expect.objectContaining({ id: creator }),
+    });
+    expect(store.replaceBookingSubscription).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      {
+        subscriptionId: "https://api.calendly.com/webhook_subscriptions/SUBB",
+        subscriptionCreator: creator,
+        webhookSecretEnvelope: "enc:webhook_secret:new-secret",
+      },
+    );
+    expect(
+      vi.mocked(port.listChanges).mock.invocationCallOrder[0]!,
+    ).toBeLessThan(
+      vi.mocked(port.checkSubscription).mock.invocationCallOrder[0]!,
+    );
+    expect(store.finishBookingSync).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      {
+        outcome: "reconciled",
+        cursor: "2026-11-20T00:00:00.000Z",
+        syncToken: "calendly.v1.2.0",
+      },
+    );
+  });
+
+  it.each(["active", "unknown"] as const)(
+    "leaves an %s subscription alone",
+    async (state) => {
+      const port = missing({
+        checkSubscription: vi
+          .fn()
+          .mockResolvedValue({ outcome: "ok", value: state }),
+      });
+      const { result, store } = calendlyRun(port);
+      await expect(result).resolves.toMatchObject({
+        outcome: "reconciled",
+        subscriptionRepaired: false,
+      });
+      expect(port.createSubscription).not.toHaveBeenCalled();
+      expect(store.replaceBookingSubscription).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never checks a provider whose runtime does not repair subscriptions", async () => {
+    const port = missing();
+    await expect(run(claim(), port).result).resolves.toMatchObject({
+      outcome: "reconciled",
+      subscriptionRepaired: false,
+    });
+    expect(port.checkSubscription).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["checkSubscription", "read_subscription"],
+    ["readProfile", "profile"],
+    ["createSubscription", "create_subscription"],
+  ] as const)(
+    "revokes the connection when %s is refused",
+    async (operation, step) => {
+      const port = missing({
+        [operation]: vi
+          .fn()
+          .mockResolvedValue({ outcome: "unauthorized", status: 401, step }),
+      });
+      const { result, store } = calendlyRun(port);
+      await expect(result).resolves.toMatchObject({
+        outcome: "failed",
+        errorCode: "calendly_credential_rejected",
+      });
+      expect(store.finishBookingSync).toHaveBeenCalledWith(
+        connectionId,
+        claimToken,
+        {
+          outcome: "failed",
+          errorCode: "calendly_credential_rejected",
+          revoked: true,
+        },
+      );
+      expect(store.replaceBookingSubscription).not.toHaveBeenCalled();
+    },
+  );
+
+  it("degrades the connection when the re-create fails", async () => {
+    const port = missing({
+      createSubscription: vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calendly_subscription_conflict",
+        retryable: true,
+      }),
+    });
+    const { result, store } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calendly_subscription_conflict",
+    });
+    expect(store.finishBookingSync).toHaveBeenCalledWith(
+      connectionId,
+      claimToken,
+      {
+        outcome: "failed",
+        errorCode: "calendly_subscription_conflict",
+        revoked: false,
+      },
+    );
+  });
+
+  it("skips the repair until next hour when Calendly refuses it for rate", async () => {
+    const port = missing({
+      checkSubscription: vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calendly_rate_limited",
+        retryable: true,
+        rateLimit: { remaining: 0, resetAt: null },
+      }),
+    });
+    const { result, store } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({
+      outcome: "reconciled",
+      subscriptionRepaired: false,
+    });
+    expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
+      outcome: "reconciled",
+      syncToken: "calendly.v1.2.0",
+    });
+  });
+
+  it("does not check the subscription after a catch-up Calendly stopped for rate", async () => {
+    const port = missing({
+      listChanges: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          changes: [],
+          nextPageToken: null,
+          nextCursor: "calendly.v1.0.4",
+          rateLimit: { remaining: 0, resetAt: null },
+        },
+      }),
+    });
+    const { result, store } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({ outcome: "reconciled" });
+    expect(port.checkSubscription).not.toHaveBeenCalled();
+    expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
+      syncToken: "calendly.v1.0.4",
+    });
+  });
+
+  it("deletes the new subscription again when the claim was lost before it was stored", async () => {
+    const port = missing();
+    const { result, store } = calendlyRun(port);
+    store.replaceBookingSubscription.mockResolvedValue("claim_lost");
+    await expect(result).resolves.toMatchObject({
+      outcome: "claim_lost",
+      subscriptionRepaired: false,
+    });
+    expect(port.deleteSubscription).toHaveBeenCalledWith(
+      "at",
+      expect.objectContaining({
+        id: "https://api.calendly.com/webhook_subscriptions/SUBB",
+        creator,
+      }),
+    );
+    expect(store.finishBookingSync).not.toHaveBeenCalled();
+  });
+
+  it("fails without a sync context", async () => {
+    const port = missing();
+    await expect(
+      run(claim({ provider: "calendly" }), port, leaseStore(), {
+        provider: { repairsSubscription: true },
+      }).result,
+    ).resolves.toMatchObject({
+      outcome: "failed",
+      errorCode: "calendly_sync_context_unavailable",
+    });
+    expect(port.listChanges).not.toHaveBeenCalled();
   });
 });

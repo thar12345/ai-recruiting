@@ -37,6 +37,8 @@ export type BookingRole = Readonly<{
   roleId: string;
   title: string;
   linkTool: BookingLinkTool | null;
+  /** The Role's booking link as stored. */
+  schedulingUrl: string | null;
 }>;
 
 export type BookingHiringManager = Readonly<{
@@ -50,6 +52,9 @@ export type BookingHiringManager = Readonly<{
     lastErrorCode: string | null;
     connectedAt: string | null;
     emailMismatch: boolean;
+    /** The connected user's own scheduling page where the provider has one
+     * (Calendly) and setup recorded it. */
+    schedulingUrl: string | null;
   }> | null;
   invitation: Readonly<{
     id: string;
@@ -197,6 +202,8 @@ export type BookingConnectionSettlement =
       accessTokenExpiresAt: string | null;
       providerUserId: string;
       providerEmail: string | null;
+      /** Calendly only: the connected user's own scheduling page. */
+      providerSchedulingUrl: string | null;
       subscriptionId: string;
       webhookSecretEnvelope: string;
       subscriptionCreator: string | null;
@@ -293,11 +300,13 @@ export type BookingTokens = Readonly<{
 }>;
 
 /** The connected account: a cal.com user id, a Calendly user URI or Google's
- * `sub`, with its organization where the provider has one (Calendly). */
+ * `sub`, with its organization and own scheduling page where the provider
+ * has them (Calendly). */
 export type BookingProviderProfile = Readonly<{
   id: string;
   email: string | null;
   organizationId?: string | null;
+  schedulingUrl?: string | null;
 }>;
 
 /** What setup gives the provider to know where and how to deliver changes. */
@@ -328,10 +337,11 @@ export type StoredBookingSubscription = Readonly<{
 
 /**
  * What a catch-up reads from. `cursor` is the provider's own sync position
- * (Google's sync token), null before the first sync or for a provider that has
- * none; `windowStart` is the earliest change or start time to read without
- * one. `providerUserId` and `candidateEmails` are filled only for a provider
- * whose runtime sets `needsCandidateEmails`.
+ * (Google's sync token, or where Calendly's paced catch-up stopped), null
+ * before the first sync or for a provider that has none; `windowStart` is the
+ * earliest change or start time to read without one. `providerUserId` and
+ * `candidateEmails` are filled only for a provider whose runtime sets
+ * `needsCandidateEmails`.
  */
 export type BookingChangeQuery = Readonly<{
   cursor: string | null;
@@ -387,8 +397,8 @@ export interface BookingProviderAdapter {
     accessToken: string,
     request: BookingSubscriptionRequest,
   ): Promise<BookingProviderResult<BookingSubscription>>;
-  /** `unknown` when the credential cannot read subscriptions. First called by
-   * Calendly's subscription repair (PRO-829) and Google's renewal (PRO-831). */
+  /** `unknown` when the credential cannot read subscriptions. The hourly
+   * catch-up reads it for a provider whose runtime sets `repairsSubscription`. */
   checkSubscription(
     accessToken: string,
     subscription: StoredBookingSubscription,
@@ -422,6 +432,10 @@ export type BookingProviderRuntime = Readonly<{
   /** The catch-up queries per candidate (Calendly), so it needs the
    * connected user and the Company's candidate emails. */
   needsCandidateEmails: boolean;
+  /** The provider can stop delivering without telling Provena (Calendly
+   * disables a subscription after a day of failed deliveries), so the hourly
+   * catch-up reads the subscription and re-creates a missing one. */
+  repairsSubscription: boolean;
 }>;
 
 export type BookingProviderRuntimes = Readonly<
@@ -480,16 +494,39 @@ export interface BookingSyncStore {
     claimToken: string,
     result: BookingSyncResult,
   ): Promise<"settled" | "claim_lost">;
+  /** Stores a re-created subscription and its new signing secret, fenced on
+   * the catch-up claim; `claim_lost` also when the connection is no longer
+   * live or a setup or teardown now owns it. */
+  replaceBookingSubscription(
+    connectionId: string,
+    claimToken: string,
+    replacement: BookingSubscriptionReplacement,
+  ): Promise<"replaced" | "claim_lost">;
 }
 
-/** The connected user and the email addresses of the Company's candidacies
- * introduced or later, for a provider whose catch-up queries per candidate.
- * Read inside the sync step and never returned from it. */
+export type BookingSubscriptionReplacement = Readonly<{
+  subscriptionId: string;
+  subscriptionCreator: string | null;
+  webhookSecretEnvelope: string;
+}>;
+
+/** A live connection as the catch-up needs it beyond its claim: the connected
+ * user, the connection's public id and stored subscription for the webhook
+ * check, and the email addresses of the Company's candidacies introduced or
+ * later for a provider whose catch-up queries per candidate. Read inside the
+ * sync step and never returned from it. */
+export type BookingSyncContext = Readonly<{
+  providerUserId: string;
+  connectionPublicId: string;
+  subscriptionId: string | null;
+  subscriptionCreator: string | null;
+  candidateEmails: readonly string[];
+}>;
+
 export interface BookingSyncContextStore {
-  loadBookingSyncContext(connectionId: string): Promise<Readonly<{
-    providerUserId: string;
-    candidateEmails: readonly string[];
-  }> | null>;
+  loadBookingSyncContext(
+    connectionId: string,
+  ): Promise<BookingSyncContext | null>;
 }
 
 export type BookingInboxDelivery = Readonly<{

@@ -72,12 +72,12 @@ function stored(id: string | null): StoredBookingSubscription {
 function query(
   user: string,
   candidateEmails: readonly string[],
-  pageToken: string | null = null,
+  cursor: string | null = null,
 ): BookingChangeQuery {
   return {
-    cursor: null,
+    cursor,
     windowStart,
-    pageToken,
+    pageToken: null,
     providerUserId: user,
     candidateEmails,
   };
@@ -183,19 +183,41 @@ describe("Calendly booking adapter", () => {
   });
 
   describe("readProfile", () => {
-    it("returns the user URI, email and organization", async () => {
+    it("returns the user URI, email, organization and own scheduling page", async () => {
       const { fake, adapter, user, tokens } = setup();
       const profile = await profileOf(adapter, tokens.accessToken);
       expect(profile).toEqual({
         id: user,
         email: "host@example.test",
         organizationId: fake.organizationOf(user),
+        schedulingUrl: "https://calendly.com/synthetic-host",
       });
       expect(fake.requests.map((request) => request.endpoint)).toEqual([
         "users_me",
         "scheduled_events",
         "webhook_subscriptions_list",
       ]);
+    });
+
+    it("keeps no scheduling page the database would refuse, and still connects", async () => {
+      const fake = new FakeCalendlyApi({
+        clientId,
+        clientSecret,
+        now: () => now,
+      });
+      const adapter = createCalendlyBookingAdapter({
+        fetchApi: fake.fetch,
+        oauth: { clientId, clientSecret, redirectUri },
+        now: () => now,
+      });
+      const user = fake.addUser({ email: "host@example.test", slug: "hôte" });
+      const tokens = fake.issueTokens(user);
+      await expect(profileOf(adapter, tokens.accessToken)).resolves.toEqual({
+        id: user,
+        email: "host@example.test",
+        organizationId: fake.organizationOf(user),
+        schedulingUrl: null,
+      });
     });
 
     it.each([
@@ -556,7 +578,7 @@ describe("Calendly booking adapter", () => {
       );
 
       expect(result.nextPageToken).toBeNull();
-      expect(result.nextCursor).toBeNull();
+      expect(result.nextCursor).toBe("calendly.v1.0.0");
       expect(result.changes).toHaveLength(1);
       const change = result.changes[0]!;
       expect(change).toEqual({
@@ -662,7 +684,7 @@ describe("Calendly booking adapter", () => {
       });
     });
 
-    it("ends the run with an empty last page and the reset time when Calendly answers 429 before any progress", async () => {
+    it("keeps its position without failing when Calendly answers 429 with a distant reset", async () => {
       const { fake, adapter, user, tokens } = setup();
       const event = fake.addEvent(user, {
         startTime: "2026-12-12T15:00:00.000Z",
@@ -678,7 +700,7 @@ describe("Calendly booking adapter", () => {
         value: {
           changes: [],
           nextPageToken: null,
-          nextCursor: null,
+          nextCursor: "calendly.v1.0.0",
           rateLimit: { remaining: 0, resetAt: "2026-12-10T12:00:30.000Z" },
         },
       });
@@ -691,17 +713,47 @@ describe("Calendly booking adapter", () => {
       ).toHaveLength(1);
     });
 
-    it("resumes from its page token across candidates once the request cap stops it", async () => {
+    it("waits once for a reset seconds away and sends the request again", async () => {
+      const { fake, user, tokens } = setup();
+      const sleeps: number[] = [];
+      const adapter = createCalendlyBookingAdapter({
+        fetchApi: fake.fetch,
+        oauth: { clientId, clientSecret, redirectUri },
+        now: () => now,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      });
+      const event = fake.addEvent(user, {
+        startTime: "2026-12-12T15:00:00.000Z",
+        endTime: "2026-12-12T15:30:00.000Z",
+      });
+      const invitee = fake.addInvitee(event, { email: candidate });
+      fake.rateLimitNext("scheduled_events", 10);
+
+      const page = await changePage(
+        adapter,
+        tokens.accessToken,
+        query(user, [candidate]),
+      );
+      expect(sleeps).toEqual([10_000]);
+      expect(page.changes.map(uidOf)).toEqual([invitee]);
+      expect(page.nextCursor).toBe("calendly.v1.0.0");
+    });
+
+    it("resumes from its stored position across candidates once the request cap stops it", async () => {
       const { fake, adapter, user, tokens } = setup();
       const candidates = Array.from(
-        { length: 12 },
+        { length: 25 },
         (_, index) =>
           `candidate-${String(index).padStart(2, "0")}@example.test`,
       );
       const expected = candidates.map((email, index) => {
+        const start =
+          Date.parse("2026-12-11T09:00:00.000Z") + index * 3_600_000;
         const event = fake.addEvent(user, {
-          startTime: `2026-12-${String(11 + index).padStart(2, "0")}T15:00:00.000Z`,
-          endTime: `2026-12-${String(11 + index).padStart(2, "0")}T15:30:00.000Z`,
+          startTime: new Date(start).toISOString(),
+          endTime: new Date(start + 1_800_000).toISOString(),
         });
         return fake.addInvitee(event, { email });
       });
@@ -711,15 +763,16 @@ describe("Calendly booking adapter", () => {
         tokens.accessToken,
         query(user, candidates),
       );
-      expect(first.nextPageToken).toBe("calendly.v1.10.0");
-      expect(first.changes).toHaveLength(10);
+      expect(first.nextPageToken).toBeNull();
+      expect(first.nextCursor).toBe("calendly.v1.20.0");
+      expect(first.changes).toHaveLength(20);
 
       const second = await changePage(
         adapter,
         tokens.accessToken,
-        query(user, candidates, first.nextPageToken),
+        query(user, candidates, first.nextCursor),
       );
-      expect(second.nextPageToken).toBeNull();
+      expect(second.nextCursor).toBe("calendly.v1.0.0");
       expect([...first.changes, ...second.changes].map(uidOf)).toEqual(
         expected,
       );
@@ -740,19 +793,21 @@ describe("Calendly booking adapter", () => {
       }
 
       const seen: string[] = [];
-      let pageToken: string | null = null;
-      for (let call = 0; call < 20; call += 1) {
+      let cursor: string | null = null;
+      let runs = 0;
+      do {
+        runs += 1;
         const result = await changePage(
           adapter,
           tokens.accessToken,
-          query(user, [candidate], pageToken),
+          query(user, [candidate], cursor),
         );
         seen.push(...result.changes.map(uidOf));
-        pageToken = result.nextPageToken;
-        if (pageToken === null) break;
-      }
+        cursor = result.nextCursor;
+      } while (cursor !== "calendly.v1.0.0" && runs < 20);
 
-      expect(pageToken).toBeNull();
+      expect(cursor).toBe("calendly.v1.0.0");
+      expect(runs).toBeGreaterThan(1);
       expect(seen).toEqual(expected);
       expect(
         fake.requests.some(
@@ -800,7 +855,7 @@ describe("Calendly booking adapter", () => {
         value: {
           changes: [],
           nextPageToken: null,
-          nextCursor: null,
+          nextCursor: "calendly.v1.0.0",
           rateLimit: null,
         },
       });
