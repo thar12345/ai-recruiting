@@ -14,7 +14,12 @@ const operationalPaths = new Set(["/api/health", "/api/ready"]);
  */
 const providerIngressPaths = new Set(["/api/slack/events"]);
 const publicIntakePaths = new Set(["/api/search-requests"]);
-const publicSessionPaths = new Set(["/", "/auth/callback", "/not-authorized"]);
+const publicSessionPaths = new Set([
+  "/",
+  "/auth/callback",
+  "/not-authorized",
+  "/privacy",
+]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
