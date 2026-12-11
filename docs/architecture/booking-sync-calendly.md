@@ -3,7 +3,8 @@
 Calendly is a booking provider behind the provider-neutral core in
 [booking-sync.md](booking-sync.md). This page covers what is specific to it: how
 a hiring manager connects, the worker's calls, the signed webhook, the
-projection into the common booking shape, reschedules and the hourly catch-up.
+projection into the common booking shape, reschedules, the hourly catch-up and
+subscription repair, and the check of each Role's link.
 
 ## Components
 
@@ -11,10 +12,13 @@ projection into the common booking shape, reschedules and the hourly catch-up.
 | ----------- | ------------------------------------------------------------------------------ |
 | Contract    | `packages/contracts/src/calendly-webhooks.ts`                                  |
 | Application | `packages/application/src/booking-sync/calendly-catch-up.ts`                   |
+| Application | `packages/application/src/booking-sync/calendly-link-ownership.ts`             |
 | Adapter     | `packages/integrations/src/calendly/adapter.ts`                                |
 | Web         | `apps/web/src/app/connect/calendly/callback/route.ts`                          |
 | Workflow    | `apps/workflows/src/app/api/webhooks/calendly/[connectionPublicId]/handler.ts` |
 | Schema      | `supabase/migrations/20261211011906_calendly_booking_sync.sql`                 |
+| Schema      | `supabase/migrations/20261211021505_calendly_catch_up_repair.sql`              |
+| Schema      | `supabase/migrations/20261211021508_calendly_link_ownership.sql`               |
 
 Web imports `./calendly/ingress` (consent URL, PKCE challenge, callback query
 schema). The worker imports `./calendly/execution` (adapter, client, signature
@@ -85,7 +89,10 @@ takes the client pair as Basic authorization; the API takes the bearer token.
    `invitee.created` and `invitee.canceled` with the signing key. A 409 deletes
    Provena's subscriptions again and retries once.
 4. The settlement stores the subscription URI as `subscription_id` and its
-   creator as `subscription_creator`.
+   creator as `subscription_creator`. It also stores the user's own scheduling
+   page from `/users/me` as `provider_scheduling_url` when that is an
+   `https://calendly.com/` URL, and nothing otherwise (see
+   [Role links](#role-links)).
 
 Teardown deletes the stored subscription, then calls the adapter's
 `revokeTokens`, which revokes the refresh token and then the access token at the
@@ -153,7 +160,8 @@ was stored, is matched as usual and stores the booking.
 ## Catch-up
 
 The hourly reconcile run (see
-[booking-sync.md](booking-sync.md#receiving-bookings)) reaches Calendly through the adapter's `listChanges` and
+[booking-sync.md](booking-sync.md#receiving-bookings)) reaches Calendly through
+the adapter's `listChanges` and
 `packages/application/src/booking-sync/calendly-catch-up.ts`.
 
 1. The Calendly runtime sets `needsCandidateEmails`, so the sync step reads
@@ -165,24 +173,80 @@ The hourly reconcile run (see
    of the stored cursor and seven days ago, sorted by start time and with no
    status filter, then that invitee on each event. It never asks for an
    unrelated meeting.
-3. One `listChanges` call makes at most 20 requests once it has progressed and
-   returns a page token to continue. When Calendly's reported allowance is at
-   five or fewer, or on a 429, it returns what it read with no token, which ends
-   the run as reconciled: a spent allowance never marks the connection
-   unhealthy, and the reserve stays for the hiring manager's other
+3. One `listChanges` call is one bounded unit of work and returns no page
+   token. It makes at most 40 requests once it has moved past the stored
+   position, and stops when Calendly's reported allowance is at five or fewer.
+   On a 429 it waits once per run for a reset no more than 15 seconds away and
+   sends the request again; a longer or unknown wait stops it. Calendly's limit
+   is per user, so the reserve stays for the hiring manager's other
    integrations.
-   A 401 marks the connection revoked; a 403 is a scope or account refusal and
-   marks it degraded with `calendly_scope_missing` or
-   `calendly_access_refused`, so the webhook route keeps answering.
-4. The page token is `calendly.v1.<email index>.<event offset>`: numbers only,
-   so it never holds an email. Calendly's own page tokens are not kept. An
-   event cut short is read again, which the booking door absorbs.
+4. Stopping is never a failure. The run ends as reconciled with what it read,
+   so a spent allowance never marks the connection unhealthy. A 401 marks the
+   connection revoked; a 403 is a scope or account refusal and marks it
+   degraded with `calendly_scope_missing` or `calendly_access_refused`, so the
+   webhook route keeps answering.
+5. The call returns where it stopped, `calendly.v1.<email index>.<event offset>`,
+   as the next position. `private.finish_booking_sync` stores it as the
+   account's `sync_token`, and the next run resumes from it. Once the last
+   email is read the position wraps to the start. The emails are lowercased,
+   deduplicated and sorted, so an index names the same address on every run
+   that receives the same candidates.
+6. The position is numbers only, so it never holds an email.
+   `booking_accounts_sync_token_check` admits only that shape for Calendly, and
+   a stored position the adapter cannot read is refused as `cursor_invalid`,
+   after which the run reads again from the start. Calendly's own page tokens
+   are not kept. An event cut short is read again, which the booking door
+   absorbs.
+
+## Subscription repair
+
+Calendly disables a subscription after a day of failed deliveries and then
+sends nothing. The Calendly runtime sets `repairsSubscription`, so after the
+catch-up `packages/application/src/booking-sync/sync.ts` checks the
+subscription.
+
+1. The check is skipped when the catch-up ended with Calendly's allowance at
+   zero, as a 429 leaves it. The sync context
+   names the connection's public id, from which the worker builds the callback
+   URL, and the stored subscription.
+2. `checkSubscription` reads the stored subscription. A deleted or disabled one
+   is `missing`; a 403 is `unknown` and left alone.
+3. For a missing one the worker reads the profile and creates a subscription
+   with a new signing key, as setup does. `private.replace_booking_subscription`
+   stores its URI, creator and encrypted key, fenced on a catch-up claim no
+   older than ten minutes.
+4. The door answers `claim_lost` for a lost claim, a retired or no longer live
+   connection, or one with a setup or teardown pending. The worker then deletes
+   the subscription it created, so nothing delivers under a key Provena did not
+   keep.
+5. A refusal for rate leaves the repair to the next run. A rejected credential
+   marks the connection `revoked`, and any other failure `degraded`. The run's
+   result counts the subscriptions it repaired.
+
+## Role links
+
+Calendly's user subscription reports only the connected user's own events, so
+a team, round-robin, one-off or another user's page books meetings Provena
+never hears about.
+
+- Setup records the user's own page as `provider_scheduling_url`, and teardown
+  clears it.
+- `private.load_booking_connections_v2` returns it as the connection's
+  `schedulingUrl` and each Role's stored link beside the Role's link tool.
+- `calendlyLinkOwnership` (`packages/application/src/booking-sync/calendly-link-ownership.ts`)
+  calls a link owned when its path starts, segment by segment and ignoring
+  case, with the path of the user's page. A link off calendly.com, or a
+  connection with no recorded page, is `unknown`.
+- The Company card warns about a Role's Calendly link that is not owned while
+  the hiring manager's connection is Calendly
+  (`apps/web/src/features/booking-sync/booking-sync-view.ts`). An unknown link
+  never warns.
 
 ## Known gaps
 
-- The catch-up position is not kept between runs. A run ends after five pages
-  or when Calendly's allowance runs low, and the next run starts again from the
-  first candidate email, so on a small allowance later candidates may not be
-  reached.
-- `checkSubscription` reports a disabled Calendly subscription as missing, but no
-  worker calls it, so a disabled or deleted subscription is not recreated.
+- The catch-up reads at most the first 1000 sorted candidate emails, so a
+  Company with more never has the rest caught up.
+- The window start moves with the clock, so an event that leaves the window
+  between runs can shift a resumed offset past one event until the next cycle.
+- A Calendly connection set up before `provider_scheduling_url` existed has no
+  recorded page, so its Roles' links are never checked until it reconnects.
