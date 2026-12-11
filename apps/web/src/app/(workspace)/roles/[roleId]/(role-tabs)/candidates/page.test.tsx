@@ -6,7 +6,7 @@ const roleId = "10000000-0000-4000-8000-000000000001";
 const candidacyId = "20000000-0000-4000-8000-000000000002";
 const mocks = vi.hoisted(() => ({
   loadCandidateStagesData: vi.fn(),
-  loadRoleCalcomBookingsData: vi.fn(),
+  loadRoleMeetingBookingsData: vi.fn(),
   loadRoleCandidatesData: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error("NOT_FOUND");
@@ -17,8 +17,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/features/roles/candidate-stages-data", () => ({
   loadCandidateStagesData: mocks.loadCandidateStagesData,
 }));
-vi.mock("@/features/calcom/calcom-data", () => ({
-  loadRoleCalcomBookingsData: mocks.loadRoleCalcomBookingsData,
+vi.mock("@/features/booking-sync/booking-sync-data", () => ({
+  loadRoleMeetingBookingsData: mocks.loadRoleMeetingBookingsData,
 }));
 vi.mock("@/features/roles/role-candidates-data", () => ({
   loadRoleCandidatesData: mocks.loadRoleCandidatesData,
@@ -68,7 +68,7 @@ describe("Role Candidates route", () => {
       view: {},
     });
     mocks.loadCandidateStagesData.mockResolvedValue({ status: "unavailable" });
-    mocks.loadRoleCalcomBookingsData.mockResolvedValue({
+    mocks.loadRoleMeetingBookingsData.mockResolvedValue({
       status: "unavailable",
     });
   });
@@ -77,7 +77,7 @@ describe("Role Candidates route", () => {
     const byCandidacy = {
       [candidacyId]: { startAt: "2026-12-01T15:00:00.000Z", cancelled: false },
     };
-    mocks.loadRoleCalcomBookingsData.mockResolvedValueOnce({
+    mocks.loadRoleMeetingBookingsData.mockResolvedValueOnce({
       status: "ready",
       byCandidacy,
     });
@@ -89,7 +89,7 @@ describe("Role Candidates route", () => {
     await expect(section.type(section.props)).resolves.toMatchObject({
       props: { bookings: byCandidacy, roleId },
     });
-    expect(mocks.loadRoleCalcomBookingsData).toHaveBeenCalledWith(roleId);
+    expect(mocks.loadRoleMeetingBookingsData).toHaveBeenCalledWith(roleId);
     await expect(section.type(section.props)).resolves.toMatchObject({
       props: { bookings: {} },
     });

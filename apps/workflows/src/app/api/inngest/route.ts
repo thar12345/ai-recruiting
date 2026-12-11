@@ -193,13 +193,13 @@ import { createRaisePendingClientChases } from "../../../inngest/raise-pending-c
 import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
 import { createNotifyInterestedReply } from "../../../inngest/notify-interested-reply";
-import { createSetupCalcomConnection } from "../../../inngest/setup-calcom-connection";
-import { createProcessCalcomInbox } from "../../../inngest/process-calcom-inbox";
+import { createSetupBookingConnection } from "../../../inngest/setup-booking-connection";
+import { createProcessBookingInbox } from "../../../inngest/process-booking-inbox";
 import { createRaiseUnbookedCandidateTasks } from "../../../inngest/raise-unbooked-candidate-tasks";
-import { createReconcileCalcomBookings } from "../../../inngest/reconcile-calcom-bookings";
+import { createSyncBookingConnections } from "../../../inngest/sync-booking-connections";
 import { createNotifyLandingSearchRequest } from "../../../inngest/notify-landing-search-request";
-import { createNotifyCalcomBooking } from "../../../inngest/notify-calcom-booking";
-import { createCalcomRuntime } from "../../../lib/calcom";
+import { createNotifyMeetingBooking } from "../../../inngest/notify-meeting-booking";
+import { createBookingSyncRuntime } from "../../../lib/booking-sync";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSweepContextRequests } from "../../../inngest/sweep-context-requests";
@@ -454,7 +454,7 @@ function createHandlers(config: WorkflowsConfig) {
     ...createHeyReachManualReply(config, fetch),
   };
   const clientMailboxProviders = createClientMailboxProviders(config);
-  const calcom = createCalcomRuntime(config, database);
+  const bookingSync = createBookingSyncRuntime(config, database);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -943,10 +943,10 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           config.mcpConnect !== undefined,
         ),
-        createSetupCalcomConnection(client, calcom),
-        createProcessCalcomInbox(client, database),
-        createReconcileCalcomBookings(client, calcom, database),
-        createNotifyCalcomBooking(client, {
+        createSetupBookingConnection(client, bookingSync),
+        createProcessBookingInbox(client, database),
+        createSyncBookingConnections(client, bookingSync, database),
+        createNotifyMeetingBooking(client, {
           store: database,
           slack,
           channelId: config.slackBookingAlertChannelId ?? null,

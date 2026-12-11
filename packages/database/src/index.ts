@@ -467,17 +467,17 @@ export { createContextItemExtractionRepository } from "./context-item-extraction
 export { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 export { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 export {
-  createCalcomConnectionRepository,
-  createCalcomConnectionWorkerRepository,
-} from "./calcom-connection-repository.ts";
+  createBookingConnectionRepository,
+  createBookingConnectionWorkerRepository,
+} from "./booking-connection-repository.ts";
 export {
-  createCalcomBookingRepository,
-  type CalcomWebhookIntakeStore,
-} from "./calcom-booking-repository.ts";
+  createBookingSyncRepository,
+  type BookingWebhookIntakeStore,
+} from "./booking-sync-repository.ts";
 export {
-  createCalcomBookingAlertRepository,
-  createCalcomBookingReviewRepository,
-} from "./calcom-booking-review-repository.ts";
+  createBookingReviewRepository,
+  createMeetingBookingAlertRepository,
+} from "./booking-review-repository.ts";
 
 export {
   createLinkedInAccountHealthRepository,

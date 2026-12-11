@@ -55,6 +55,39 @@ describe("task sentences", () => {
     );
   });
 
+  it("names the connection's booking tool, and none when unknown", () => {
+    expect(
+      composeTaskSentence("booking_ambiguous", {
+        company: "Warp",
+        provider: "Calendly",
+      }),
+    ).toBe(
+      "A Calendly booking at Warp matches more than one candidate — choose one",
+    );
+    expect(
+      composeTaskSentence("booking_ambiguous", {
+        company: "Warp",
+        provider: null,
+      }),
+    ).toBe("A booking at Warp matches more than one candidate — choose one");
+    expect(
+      composeTaskSentence("booking_connection_unhealthy", {
+        company: "Warp",
+        provider: "cal.com",
+      }),
+    ).toBe(
+      "A hiring manager's cal.com at Warp stopped syncing — send a new connect link",
+    );
+    expect(
+      composeTaskSentence("booking_connection_unhealthy", {
+        company: "Warp",
+        provider: null,
+      }),
+    ).toBe(
+      "A hiring manager's booking calendar at Warp stopped syncing — send a new connect link",
+    );
+  });
+
   it.each(slackFixedPassReasons)(
     "lowers only the first letter of the %s label on a pass",
     (code) => {

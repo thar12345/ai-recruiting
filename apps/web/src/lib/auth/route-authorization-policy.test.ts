@@ -33,7 +33,7 @@ describe("web authorization inventory", () => {
     const publicOrTransitionPages = new Set([
       "(auth)/login/page.tsx",
       "(auth)/not-authorized/page.tsx",
-      "connect/calcom/[token]/page.tsx",
+      "connect/calendar/[token]/page.tsx",
       "connect/email/[token]/page.tsx",
       "connect/email/admin/[token]/page.tsx",
       "connect/linkedin/[token]/page.tsx",
@@ -129,6 +129,7 @@ describe("web authorization inventory", () => {
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
       "auth/callback/route.ts",
+      "connect/calcom/[token]/route.ts",
       "connect/calcom/callback/route.ts",
       "landing-assets/[...asset]/route.ts",
       "route.ts",
@@ -500,8 +501,8 @@ describe("web authorization inventory", () => {
       "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-personas-start-actions.ts",
-      "features/calcom/calcom-actions.ts",
-      "features/calcom/public-calcom-actions.ts",
+      "features/booking-sync/booking-sync-actions.ts",
+      "features/booking-sync/public-booking-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/pack-decision-actions.ts",
@@ -577,7 +578,7 @@ describe("web authorization inventory", () => {
       "features/autonomous-sourcing/autonomous-sourcing-review-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions.ts",
       "features/autonomous-sourcing/autonomous-sourcing-role-personas-start-actions.ts",
-      "features/calcom/calcom-actions.ts",
+      "features/booking-sync/booking-sync-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/proposal-actions.ts",
@@ -665,34 +666,47 @@ describe("web authorization inventory", () => {
     }
   });
 
-  it("keeps public cal.com capabilities separate from Member actions", () => {
+  it("keeps public booking capabilities separate from Member actions", () => {
     const source = readFileSync(
-      path.join(sourceDirectory, "features/calcom/public-calcom-actions.ts"),
+      path.join(
+        sourceDirectory,
+        "features/booking-sync/public-booking-actions.ts",
+      ),
       "utf8",
     );
-    expect(source).toContain("calcomTokenSchema");
-    expect(source).toContain("hashCalcomToken(token.data)");
+    expect(source).toContain("bookingTokenSchema");
+    expect(source).toContain("hashBookingToken(token.data)");
     expect(source).not.toContain("requireActiveMember");
-    expect(source).not.toContain("createCalcomInvitation");
-    expect(source).not.toContain("disconnectCalcomConnection(");
+    expect(source).not.toContain("createBookingInvitation");
+    expect(source).not.toContain("disconnectBookingConnection(");
+    expect(source).not.toMatch(/companyId|connectionId|memberId/u);
     const page = readFileSync(
-      path.join(appDirectory, "connect/calcom/[token]/page.tsx"),
+      path.join(appDirectory, "connect/calendar/[token]/page.tsx"),
       "utf8",
     );
-    expect(page).toContain("loadPublicCalcomInvitationData(token)");
+    expect(page).toContain("loadPublicBookingInvitationData(token)");
     expect(page).toContain('referrer: "no-referrer"');
+    const legacy = readFileSync(
+      path.join(appDirectory, "connect/calcom/[token]/route.ts"),
+      "utf8",
+    );
+    expect(legacy).toContain("redirectLegacyCalcomLink(");
+    expect(legacy).not.toContain("@provena/database");
     expect(
       readFileSync(
         path.join(appDirectory, "connect/calcom/callback/route.ts"),
         "utf8",
       ),
-    ).toContain("createHandleCalcomCallback()");
+    ).toContain('createHandleBookingCallback("calcom")');
     const callback = readFileSync(
-      path.join(sourceDirectory, "features/calcom/calcom-callback.server.ts"),
+      path.join(
+        sourceDirectory,
+        "features/booking-sync/booking-callback.server.ts",
+      ),
       "utf8",
     );
     expect(callback).toContain("calcomOAuthCallbackSchema");
-    expect(callback).toContain("completeCalcomOAuth(");
+    expect(callback).toContain("completeBookingOAuth(");
     expect(callback).not.toContain("requireActiveMember");
   });
 

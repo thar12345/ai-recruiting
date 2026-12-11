@@ -1409,7 +1409,13 @@ describe("schema compatibility", () => {
     // without it would fail at the Member's save, so the web minimum follows the head and readiness
     // fails first. No worker sends a scheduling link and an older build never sends a Google one, so the
     // worker minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261210235213");
+    // Booking task provider: the task document keeps its keys and shape, and its reason, null for
+    // the two booking kinds until now, carries their provider code. An older web never reads reason
+    // for those kinds and this build reads a missing one as no provider, so the web minimum and the
+    // ledger floor stay. This build's worker calls the booking sync core's neutral doors instead of
+    // the cal.com wrappers, so the worker minimum moves to that revision and an older database fails
+    // the worker's readiness rather than every booking call.
+    expect(MAX_SCHEMA_REVISION).toBe("20261211000544");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1618,9 +1624,9 @@ describe("schema compatibility", () => {
       ).toBe("compatible");
     }
   });
-  it("refuses a web build against a database that lacks the v3 sending-state read, and leaves the worker alone", () => {
+  it("refuses a web build against a database that lacks the v3 sending-state read", () => {
     // The web reads Sending progress only through load_campaign_sending_state_v3, which the
-    // provider status readback revision adds. The worker never calls it.
+    // provider status readback revision adds.
     const before = {
       currentRevision: "20261209223436",
       minimumRuntimeRevision: "20261130133859",
@@ -1628,13 +1634,11 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
-    expect(
-      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
-    ).toBe("compatible");
   });
-  it("refuses a web build against a database that still names the cal.com task kinds, and leaves the worker alone", () => {
+  it("refuses web and worker builds against a database without the booking sync core", () => {
     // The Tasks reader of this build knows booking_ambiguous and booking_connection_unhealthy
-    // only, which the booking sync core revision renames every row to. The worker reads no kind.
+    // only, which the booking sync core revision renames every row to, and this build's worker
+    // calls only that revision's neutral booking doors.
     const before = {
       currentRevision: "20261210010227",
       minimumRuntimeRevision: "20261130133859",
@@ -1644,6 +1648,12 @@ describe("schema compatibility", () => {
     ).toBe("incompatible");
     expect(
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(
+        { ...before, currentRevision: "20261210044021" },
+        WORKER_MIN_SCHEMA_REVISION,
+      ).status,
     ).toBe("compatible");
   });
   it("keeps a worker at its minimum compatible with the persona lessons head", () => {
@@ -1657,7 +1667,7 @@ describe("schema compatibility", () => {
       ).status,
     ).toBe("compatible");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210235213");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261210044021");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

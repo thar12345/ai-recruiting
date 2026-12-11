@@ -49,9 +49,14 @@ export type SlackTaskSentenceInput = Readonly<{
     company: string;
     reason: SlackChannelHealthReason;
   }>;
-  booking_ambiguous: Readonly<{ company: string }>;
+  /** `provider` is the connection's booking tool as shown to a CPL, or null
+   * when the task does not name one. */
+  booking_ambiguous: Readonly<{ company: string; provider: string | null }>;
   candidate_meeting_cancelled: Readonly<{ company: string; candidate: string }>;
-  booking_connection_unhealthy: Readonly<{ company: string }>;
+  booking_connection_unhealthy: Readonly<{
+    company: string;
+    provider: string | null;
+  }>;
   candidate_not_booked: Readonly<{ company: string; candidate: string }>;
 }>;
 
@@ -77,11 +82,15 @@ const taskSentences: Readonly<{
   slack_channel_unhealthy: (input) =>
     `${input.company}'s Slack channel needs attention — ${slackChannelHealthReasonLabels[input.reason]}`,
   booking_ambiguous: (input) =>
-    `A cal.com booking at ${input.company} matches more than one candidate — choose one`,
+    input.provider === null
+      ? `A booking at ${input.company} matches more than one candidate — choose one`
+      : `A ${input.provider} booking at ${input.company} matches more than one candidate — choose one`,
   candidate_meeting_cancelled: (input) =>
     `${input.candidate} cancelled their call with ${input.company} — decide what's next`,
   booking_connection_unhealthy: (input) =>
-    `A hiring manager's cal.com at ${input.company} stopped syncing — send a new connect link`,
+    input.provider === null
+      ? `A hiring manager's booking calendar at ${input.company} stopped syncing — send a new connect link`
+      : `A hiring manager's ${input.provider} at ${input.company} stopped syncing — send a new connect link`,
   candidate_not_booked: (input) =>
     `${input.candidate} hasn't booked a call with ${input.company} after three business days — follow up`,
 });

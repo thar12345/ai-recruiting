@@ -14,6 +14,7 @@ import {
   scrubSentrySpan,
   scrubSentryTransaction,
 } from "../src/sentry.js";
+import { scrubUrl } from "../src/url-scrub.js";
 
 function captureDestination(lines: string[]): Writable {
   return new Writable({
@@ -579,6 +580,7 @@ describe("connection capability URL redaction", () => {
     "connect/email",
     "connect/email/admin",
     "connect/calcom",
+    "connect/calendar",
     "connect/linkedin",
     "connect/mcp",
     "connect/mcp/authorize",
@@ -614,6 +616,22 @@ describe("connection capability URL redaction", () => {
       expect(span.data["http.target"]).toBe(expected);
       expect(JSON.stringify({ event, span })).not.toContain(token);
     }
+  });
+
+  it("templates the calendar link token and keeps the cal.com callback readable", () => {
+    const token = `${"ab-".repeat(14)}a`;
+    expect(scrubUrl(`https://provena.example/connect/calendar/${token}`)).toBe(
+      "https://provena.example/connect/calendar/[id]",
+    );
+    expect(scrubUrl(`/connect/calendar/${token}?setup=other_provider`)).toBe(
+      "/connect/calendar/[id]",
+    );
+    expect(scrubUrl(`/connect/calendar/${token}/extra`)).toBe(
+      "/connect/calendar/[id]/extra",
+    );
+    expect(scrubUrl("/connect/calcom/callback?code=secret&state=x")).toBe(
+      "/connect/calcom/callback",
+    );
   });
 
   it("keeps the authorize segment readable and never lets the handle through", () => {
