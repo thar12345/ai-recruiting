@@ -872,6 +872,8 @@ function databaseHandle(
     settleGoogleCalendarChannel: vi.fn(),
     discardGoogleCalendarChannel: vi.fn(),
     flagGoogleCalendarChannelAtRisk: vi.fn(),
+    replaceBookingSubscription: vi.fn(),
+    bookingSyncClaimIsLive: vi.fn(),
     loadRoleMeetingBookings: vi.fn(),
     loadAmbiguousMeetingBookings: vi.fn(),
     resolveMeetingBooking: vi.fn(),

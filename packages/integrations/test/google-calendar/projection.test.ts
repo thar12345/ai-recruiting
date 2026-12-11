@@ -191,7 +191,7 @@ describe("projectGoogleCalendarEvent", () => {
     ).toEqual(tombstone);
   });
 
-  it("neither books nor cancels an event whose attendees Google omitted", () => {
+  it("never books an event whose attendees Google omitted, and cancels it only on the hiring manager's decline", () => {
     const truncated = {
       attendees: [{ email: manager, self: true, responseStatus: "accepted" }],
       attendeesOmitted: true,
@@ -211,6 +211,16 @@ describe("projectGoogleCalendarEvent", () => {
         status: "cancelled",
         attendeesOmitted: true,
       }),
+    ).toEqual(tombstone);
+    expect(
+      project(
+        event({
+          attendees: [
+            { email: manager, self: true, responseStatus: "declined" },
+          ],
+          attendeesOmitted: true,
+        }),
+      ),
     ).toEqual(tombstone);
   });
 
@@ -242,6 +252,36 @@ describe("projectGoogleCalendarEvent", () => {
     expect(
       project(
         event({ start: { date: "2026-12-14" }, end: { date: "2026-12-15" } }),
+      ),
+    ).toBeNull();
+  });
+
+  it("drops a truncated recurring or all-day event even when the hiring manager declined it", () => {
+    const truncatedDecline = {
+      attendees: [{ email: manager, self: true, responseStatus: "declined" }],
+      attendeesOmitted: true,
+    };
+    expect(
+      project(
+        event({ ...truncatedDecline, recurrence: ["RRULE:FREQ=WEEKLY"] }),
+      ),
+    ).toBeNull();
+    expect(
+      project(
+        event({
+          ...truncatedDecline,
+          id: "evt0001abc_20261214T200000Z",
+          recurringEventId: "evt0001abc",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      project(
+        event({
+          ...truncatedDecline,
+          start: { date: "2026-12-14" },
+          end: { date: "2026-12-15" },
+        }),
       ),
     ).toBeNull();
   });

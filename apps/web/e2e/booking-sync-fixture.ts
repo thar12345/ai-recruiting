@@ -35,20 +35,22 @@ async function withClient<T>(
 /**
  * A fresh Company with one live Role naming a synthetic hiring manager. With
  * `calendlyLink`, the Role's booking link is on Calendly, so a cal.com
- * connection shows the Company card's link-tool warning.
+ * connection shows the Company card's link-tool warning; `schedulingUrl`
+ * names the link outright.
  */
 export async function createBookingSyncFixture(
   memberId: string,
-  options: Readonly<{ calendlyLink?: boolean }> = {},
+  options: Readonly<{ calendlyLink?: boolean; schedulingUrl?: string }> = {},
 ) {
   const suffix = randomUUID().slice(0, 8);
   const companyId = randomUUID();
   const roleId = randomUUID();
   const email = `manager-${suffix}@example.test`;
   const schedulingUrl =
-    options.calendlyLink === true
+    options.schedulingUrl ??
+    (options.calendlyLink === true
       ? `https://calendly.com/synthetic-${suffix}/intro`
-      : null;
+      : null);
   await withClient(false, async (client) => {
     await client.query(
       `insert into app.companies(id,name,slug,time_zone,created_by_member_id)
@@ -70,17 +72,43 @@ export async function createBookingSyncFixture(
   };
 }
 
+/** Another live Role for the fixture's hiring manager, with its own link. */
+export async function addSyntheticBookingRole(
+  fixture: Readonly<{ companyId: string; email: string }>,
+  memberId: string,
+  title: string,
+  schedulingUrl: string | null,
+) {
+  const roleId = randomUUID();
+  await withClient(false, async (client) => {
+    await client.query(
+      `insert into app.roles(id,company_id,title,status,time_zone,hiring_manager_email,scheduling_url,created_by_member_id)
+       values($1,$2,$3,'active','America/New_York',$4,$5,$6)`,
+      [
+        roleId,
+        fixture.companyId,
+        title,
+        fixture.email,
+        schedulingUrl,
+        memberId,
+      ],
+    );
+  });
+  return roleId;
+}
+
 const envelope = (tag: string) =>
   `v1.1.${"A".repeat(16)}.${tag.padEnd(22, "x")}`;
 
 /**
  * A live Calendly connection for the fixture's hiring manager, written as
- * stored rows: no Calendly adapter exists yet to settle one through the
- * worker doors. While it is live, cal.com setup is refused.
+ * stored rows, with the user's own scheduling page that setup records when
+ * `schedulingUrl` is given. While it is live, cal.com setup is refused.
  */
 export async function connectSyntheticCalendly(
   fixture: Readonly<{ companyId: string; email: string }>,
   memberId: string,
+  options: Readonly<{ schedulingUrl?: string }> = {},
 ) {
   const connectionId = randomUUID();
   const suffix = connectionId.slice(0, 8);
@@ -98,8 +126,9 @@ export async function connectSyntheticCalendly(
     );
     await client.query(
       `insert into app.booking_accounts(provider_connection_id,provider,company_id,hiring_manager_email,auth_kind,
-         access_token_envelope,provider_user_id,provider_email,subscription_id,webhook_secret_envelope,subscription_creator)
-       values($1,'calendly',$2,$3,'oauth',$4,$5,$3,$6,$7,$5)`,
+         access_token_envelope,provider_user_id,provider_email,subscription_id,webhook_secret_envelope,subscription_creator,
+         provider_scheduling_url)
+       values($1,'calendly',$2,$3,'oauth',$4,$5,$3,$6,$7,$5,$8)`,
       [
         connectionId,
         fixture.companyId,
@@ -108,6 +137,7 @@ export async function connectSyntheticCalendly(
         `https://api.calendly.com/users/e2e${suffix}`,
         `https://api.calendly.com/webhook_subscriptions/e2e${suffix}`,
         envelope("secret"),
+        options.schedulingUrl ?? null,
       ],
     );
   });

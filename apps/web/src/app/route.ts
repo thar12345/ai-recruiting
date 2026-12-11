@@ -14,6 +14,7 @@ export async function GET(): Promise<Response> {
   ]);
   const messages = {
     accountLabel: t("memberSignIn"),
+    privacyPolicy: t("privacyPolicy"),
     goBack: t("goBack"),
     introductionDescription: t("introductionDescription"),
     insightsCategory: t("insightsCategory"),

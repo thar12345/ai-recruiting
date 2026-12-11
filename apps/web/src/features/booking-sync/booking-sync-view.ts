@@ -1,7 +1,9 @@
-import type {
-  BookingConnectionList,
-  BookingHiringManager,
-  PublicBookingInvitation,
+import {
+  calendlyLinkOwnership,
+  type BookingConnectionList,
+  type BookingHiringManager,
+  type BookingRole,
+  type PublicBookingInvitation,
 } from "@provena/application";
 import {
   bookingProviders,
@@ -180,6 +182,27 @@ export function linkToolFitsConnection(
 ): boolean {
   return (
     linkTool === null || provider === "google_calendar" || linkTool === provider
+  );
+}
+
+/**
+ * Whether a Role's Calendly link is known not to be the hiring manager's own
+ * page while their live connection is Calendly. Calendly reports only the
+ * connected user's own events, so a team, round-robin or coordinator page
+ * books meetings Provena never hears about. A link or page that cannot be
+ * compared says nothing.
+ */
+export function calendlyLinkNotOwned(
+  role: Pick<BookingRole, "linkTool" | "schedulingUrl">,
+  connection: BookingHiringManager["connection"],
+): boolean {
+  return (
+    connection !== null &&
+    connection.provider === "calendly" &&
+    role.linkTool === "calendly" &&
+    role.schedulingUrl !== null &&
+    calendlyLinkOwnership(role.schedulingUrl, connection.schedulingUrl) ===
+      "not_owned"
   );
 }
 

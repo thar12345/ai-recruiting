@@ -4097,6 +4097,20 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return googleCalendar.flagGoogleCalendarChannelAtRisk(...args);
     },
+    replaceBookingSubscription: async (
+      ...args: Parameters<BookingSyncStore["replaceBookingSubscription"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.replaceBookingSubscription(...args);
+    },
+    bookingSyncClaimIsLive: async (
+      ...args: Parameters<BookingSyncStore["bookingSyncClaimIsLive"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.bookingSyncClaimIsLive(...args);
+    },
     loadRoleMeetingBookings: async (
       ...args: Parameters<BookingReviewPort["loadRoleMeetingBookings"]>
     ) => {

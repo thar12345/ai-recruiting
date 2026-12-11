@@ -9180,6 +9180,7 @@ model booking_accounts {
   token_lease_token                                                                           String?              @db.Uuid
   token_lease_expires_at                                                                      DateTime?            @db.Timestamptz(6)
   subscription_lost_at                                                                        DateTime?            @db.Timestamptz(6)
+  provider_scheduling_url                                                                     String?
   sync_requested_at                                                                           DateTime?            @db.Timestamptz(6)
   renewal_claim_token                                                                         String?              @db.Uuid
   renewal_claimed_at                                                                          DateTime?            @db.Timestamptz(6)
