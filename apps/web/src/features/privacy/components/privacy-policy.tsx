@@ -15,8 +15,8 @@ const googleConnectionsUrl = "https://myaccount.google.com/connections";
 const linkClassName =
   "font-medium text-foreground underline underline-offset-4 break-words";
 
-function externalLink(href: string) {
-  return function ExternalLink(chunks: ReactNode) {
+function inlineLink(href: string) {
+  return function InlineLink(chunks: ReactNode) {
     return (
       <a className={linkClassName} href={href}>
         {chunks}
@@ -62,6 +62,7 @@ function Paragraph({ children }: Readonly<{ children: ReactNode }>) {
 export function PrivacyPolicy() {
   const t = useTranslations("Product.Privacy");
   const contact = t("contactAddress");
+  const contactLink = inlineLink(`mailto:${contact}`);
 
   return (
     <main className="min-h-svh bg-background px-4 py-8 text-foreground sm:py-12">
@@ -108,7 +109,9 @@ export function PrivacyPolicy() {
           </PolicySection>
 
           <PolicySection title={t("choices.title")}>
-            <Paragraph>{t("choices.body", { contact })}</Paragraph>
+            <Paragraph>
+              {t.rich("choices.body", { contact, contactLink })}
+            </Paragraph>
           </PolicySection>
 
           <Separator />
@@ -136,8 +139,9 @@ export function PrivacyPolicy() {
               </GoogleTopic>
               <GoogleTopic title={t("google.retentionTitle")}>
                 {t.rich("google.retention", {
-                  connectionsLink: externalLink(googleConnectionsUrl),
+                  connectionsLink: inlineLink(googleConnectionsUrl),
                   contact,
+                  contactLink,
                 })}
               </GoogleTopic>
               <GoogleTopic title={t("google.peopleTitle")}>
@@ -154,8 +158,8 @@ export function PrivacyPolicy() {
               </GoogleTopic>
               <GoogleTopic title={t("google.limitedUseTitle")}>
                 {t.rich("google.limitedUse", {
-                  limitedUseLink: externalLink(googleLimitedUseUrl),
-                  policyLink: externalLink(googleUserDataPolicyUrl),
+                  limitedUseLink: inlineLink(googleLimitedUseUrl),
+                  policyLink: inlineLink(googleUserDataPolicyUrl),
                 })}
               </GoogleTopic>
             </div>

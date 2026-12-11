@@ -66,18 +66,14 @@ describe("PrivacyPolicy", () => {
     ).toHaveAttribute("href", "https://myaccount.google.com/connections");
   });
 
-  it("gives the privacy contact wherever a reader is told to write", () => {
+  it("links the privacy contact wherever a reader is told to write", () => {
     renderWithIntl(<PrivacyPolicy />);
 
-    expect(
-      screen.getAllByText((_, element) =>
-        element?.tagName === "P"
-          ? element.textContent
-              ?.toLowerCase()
-              .includes(`write to ${privacy.contactAddress.toLowerCase()}`) ===
-            true
-          : false,
-      ),
-    ).toHaveLength(2);
+    expect(privacy.contactAddress).toMatch(/^[^\s@[\]]+@[^\s@[\]]+\.[a-z]+$/u);
+    const links = screen.getAllByRole("link", { name: privacy.contactAddress });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", `mailto:${privacy.contactAddress}`);
+    }
   });
 });

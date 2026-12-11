@@ -7537,7 +7537,7 @@
       "title": "Privacy policy",
       "updated": "Last updated 11 December 2026",
       "intro": "Provena is a recruiting service. We find candidates for the companies we work with and introduce them to hiring managers. This policy explains what information we collect, how we use it, who we share it with and the choices you have.",
-      "contactAddress": "[owner to confirm: privacy contact address]",
+      "contactAddress": "tharsihan@useprovena.ai",
       "collect": {
         "title": "Information we collect",
         "website": "If you join the waitlist on our website, we keep your name, your email address and, if you give it, your company website.",
@@ -7559,7 +7559,7 @@
       },
       "choices": {
         "title": "Your choices",
-        "body": "You can ask us what information we hold about you, and ask us to correct or delete it or to stop contacting you. Write to {contact}."
+        "body": "You can ask us what information we hold about you, and ask us to correct or delete it or to stop contacting you. Write to <contactLink>{contact}</contactLink>."
       },
       "google": {
         "title": "Google Calendar data",
@@ -7571,7 +7571,7 @@
         "keepTitle": "What we keep",
         "keep": "Provena checks each event automatically, in memory. If no attendee is a candidate Provena introduced to the hiring manager's company, the event is discarded and never stored. For a matching event we store only its identifier, its start and end time, its status (for example confirmed or cancelled) and the email address of each of those candidates who attends. To keep the connection working, we also store the connection's Google tokens, a sync token and a notification-channel identifier.",
         "retentionTitle": "How long we keep it",
-        "retention": "Stored meeting records stay with the candidate's record for that company for as long as we keep that record. If our team dismisses a stored meeting that could not be linked to one candidate, its email addresses are deleted 90 days after the meeting ended. When a hiring manager disconnects, Provena stops its notification channel, revokes and deletes its Google tokens, and stops reading the calendar. A hiring manager can disconnect on their Provena connect page, or remove Provena from their Google Account at <connectionsLink>myaccount.google.com/connections</connectionsLink>. To have stored meeting records deleted, write to {contact}.",
+        "retention": "Stored meeting records stay with the candidate's record for that company for as long as we keep that record. If our team dismisses a stored meeting that could not be linked to one candidate, its email addresses are deleted 90 days after the meeting ended. When a hiring manager disconnects, Provena stops its notification channel, revokes and deletes its Google tokens, and stops reading the calendar. A hiring manager can disconnect on their Provena connect page, or remove Provena from their Google Account at <connectionsLink>myaccount.google.com/connections</connectionsLink>. To have stored meeting records deleted, write to <contactLink>{contact}</contactLink>.",
         "peopleTitle": "Who can see it",
         "people": "No person at Provena reads your calendar. By connecting, a hiring manager agrees that our recruiting team sees the stored meeting details described above, for candidates we introduced, in the meeting notices and in the candidate's record. People at Provena read any other Google user data only with your permission (for example, when you ask for support), when it is needed for security (for example, to investigate abuse or a bug), or when the law requires it.",
         "sharingTitle": "Sharing",
