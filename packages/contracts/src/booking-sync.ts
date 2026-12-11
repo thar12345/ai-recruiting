@@ -70,7 +70,8 @@ export type MeetingBooking = z.infer<typeof meetingBookingSchema>;
 
 /** A deletion: it cancels a stored booking with this uid and is otherwise
  * dropped. cal.com never sends one; Google sends one for a cancelled or
- * deleted event, and for an event its candidate left. */
+ * deleted event, for an event its candidate left, and for an event whose
+ * attendees Google omitted when the hiring manager declined it. */
 export const meetingBookingTombstoneSchema = z
   .object({ uid: bookingUidSchema, status: z.literal("cancelled") })
   .strict();

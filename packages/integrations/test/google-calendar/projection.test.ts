@@ -256,6 +256,36 @@ describe("projectGoogleCalendarEvent", () => {
     ).toBeNull();
   });
 
+  it("drops a truncated recurring or all-day event even when the hiring manager declined it", () => {
+    const truncatedDecline = {
+      attendees: [{ email: manager, self: true, responseStatus: "declined" }],
+      attendeesOmitted: true,
+    };
+    expect(
+      project(
+        event({ ...truncatedDecline, recurrence: ["RRULE:FREQ=WEEKLY"] }),
+      ),
+    ).toBeNull();
+    expect(
+      project(
+        event({
+          ...truncatedDecline,
+          id: "evt0001abc_20261214T200000Z",
+          recurringEventId: "evt0001abc",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      project(
+        event({
+          ...truncatedDecline,
+          start: { date: "2026-12-14" },
+          end: { date: "2026-12-15" },
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("drops an event whose times are missing or have no offset", () => {
     expect(project(event({ start: null, end: null }))).toBeNull();
     expect(
