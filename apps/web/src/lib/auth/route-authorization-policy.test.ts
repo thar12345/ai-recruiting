@@ -39,6 +39,7 @@ describe("web authorization inventory", () => {
       "connect/linkedin/[token]/page.tsx",
       "connect/mcp/[token]/page.tsx",
       "connect/mcp/authorize/[handle]/page.tsx",
+      "privacy/page.tsx",
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 

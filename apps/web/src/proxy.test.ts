@@ -325,7 +325,7 @@ describe("root Auth proxy", () => {
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it.each(["/", "/login", "/not-authorized", "/auth/callback"])(
+  it.each(["/", "/login", "/not-authorized", "/auth/callback", "/privacy"])(
     "allows the public route %s after session handling",
     async (pathname) => {
       refreshProxySession.mockResolvedValue(session("unavailable"));
@@ -342,6 +342,18 @@ describe("root Auth proxy", () => {
     await expectNext(response);
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
+
+  it.each(["/privacy/", "/privacy/draft", "/privacy-policy", "/privacyX"])(
+    "keeps %s behind the login redirect",
+    async (pathname) => {
+      const response = await proxy(request(pathname));
+
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toMatch(
+        /^https:\/\/app\.provena\.test\/login\/?$/u,
+      );
+    },
+  );
 
   it("redirects an optimistic authenticated login request to the dashboard", async () => {
     refreshProxySession.mockResolvedValue(session("authenticated"));
