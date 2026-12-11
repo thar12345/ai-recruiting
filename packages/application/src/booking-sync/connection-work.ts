@@ -77,10 +77,19 @@ function fromProvider(
     : failure(result.errorCode, result.retryable, false, credentialConsumed);
 }
 
+/** What a run learned besides its settlement. */
+type WorkProgress = {
+  /** Setup called createSubscription, which may remove the old subscription. */
+  reachedSubscription: boolean;
+  /** A code the run records although the work finished. */
+  notice: string | null;
+};
+
 async function setup(
   deps: BookingConnectionWorkDependencies,
   runtime: BookingProviderRuntime,
   claim: BookingConnectionWorkClaim,
+  progress: WorkProgress,
 ): Promise<BookingConnectionSettlement> {
   const { provider } = claim;
   const { adapter, cipher } = runtime;
@@ -124,6 +133,7 @@ async function setup(
         )
       : failure(profile.errorCode, profile.retryable, false, consumed);
   const secret = deps.newWebhookSecret();
+  progress.reachedSubscription = true;
   const subscription = await adapter.createSubscription(accessToken, {
     authKind: claim.authKind,
     callbackUrl: runtime.webhookUrl(claim.publicId),
@@ -155,6 +165,7 @@ async function teardown(
   deps: BookingConnectionWorkDependencies,
   runtime: BookingProviderRuntime,
   claim: BookingConnectionWorkClaim,
+  progress: WorkProgress,
 ): Promise<BookingConnectionSettlement> {
   const { provider } = claim;
   if (claim.accessTokenEnvelope === null)
@@ -214,9 +225,32 @@ async function teardown(
     accessToken: access.token,
     refreshToken,
   });
-  return revoked.outcome === "failed"
-    ? fromProvider(provider, revoked, false)
-    : { outcome: "torn_down" };
+  if (revoked.outcome === "failed") {
+    if (revoked.retryable) return fromProvider(provider, revoked, false);
+    // The subscription is already gone and a retry would get the same
+    // refusal, so the disconnect finishes and the run keeps the code.
+    progress.notice = revoked.errorCode;
+  }
+  return { outcome: "torn_down" };
+}
+
+/**
+ * A provider that removes the old subscription before creating one can leave
+ * a live connection naming a subscription that is gone: when its setup fails
+ * at that step, or when an OAuth setup is retried after an interruption, since
+ * its code is spent and the earlier attempt may have got that far.
+ */
+function subscriptionAtRisk(
+  runtime: BookingProviderRuntime,
+  claim: BookingConnectionWorkClaim,
+  progress: WorkProgress,
+): boolean {
+  return (
+    claim.operation === "setup" &&
+    runtime.adapter.setupRemovesSubscription === true &&
+    (progress.reachedSubscription ||
+      (claim.authKind === "oauth" && claim.attempt > 1))
+  );
 }
 
 async function claimDue(
@@ -262,12 +296,13 @@ export async function processBookingConnectionWork(
       errorCode: null,
     };
   const { claim, runtime } = due;
+  const progress: WorkProgress = { reachedSubscription: false, notice: null };
   let settlement: BookingConnectionSettlement;
   try {
     settlement =
       claim.operation === "setup"
-        ? await setup(deps, runtime, claim)
-        : await teardown(deps, runtime, claim);
+        ? await setup(deps, runtime, claim, progress)
+        : await teardown(deps, runtime, claim, progress);
   } catch {
     settlement = failure(
       `${claim.provider}_call_failed`,
@@ -276,6 +311,11 @@ export async function processBookingConnectionWork(
       claim.operation === "setup" && claim.authKind === "oauth",
     );
   }
+  if (
+    settlement.outcome === "failed" &&
+    subscriptionAtRisk(runtime, claim, progress)
+  )
+    settlement = { ...settlement, subscriptionAtRisk: true };
   const settled = await deps.store.settleBookingConnectionWork(
     claim.connectionId,
     claimToken,
@@ -293,5 +333,5 @@ export async function processBookingConnectionWork(
           : "failed",
       errorCode: settlement.errorCode,
     };
-  return { ...base, outcome: settlement.outcome, errorCode: null };
+  return { ...base, outcome: settlement.outcome, errorCode: progress.notice };
 }

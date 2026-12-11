@@ -211,6 +211,9 @@ export type BookingConnectionSettlement =
       retryable: boolean;
       revoked: boolean;
       credentialConsumed: boolean;
+      /** A reconnect may have removed the subscription the live connection
+       * still names, so the connection is no longer known to be receiving. */
+      subscriptionAtRisk?: true;
     }>;
 
 export interface BookingConnectionWorkerPort {
@@ -381,6 +384,11 @@ export interface BookingProviderAdapter {
   readProfile(
     accessToken: string,
   ): Promise<BookingProviderResult<BookingProviderProfile>>;
+  /** True when createSubscription removes Provena's earlier subscription
+   * before it creates the new one, so a setup that fails there, or is
+   * interrupted after its one-time code was spent, can leave a live
+   * connection naming a subscription that is gone. */
+  readonly setupRemovesSubscription?: true;
   /** Creates Provena's subscription, replacing any earlier one of Provena's
    * that the credential can see, never doubling it. */
   createSubscription(
@@ -400,7 +408,8 @@ export interface BookingProviderAdapter {
   ): Promise<BookingProviderResult<null>>;
   /** Revokes the connection's tokens once its subscription is removed, for a
    * provider that offers revocation. A token already refused counts as
-   * revoked. */
+   * revoked. A failure that is not retryable still finishes the disconnect,
+   * because a retry cannot change the answer. */
   revokeTokens?(
     tokens: Readonly<{ accessToken: string; refreshToken: string | null }>,
   ): Promise<BookingProviderResult<null>>;

@@ -186,6 +186,7 @@ export function createCalendlyBookingAdapterFromClient(
 ): BookingProviderAdapter {
   const adapter: BookingProviderAdapter = {
     provider: "calendly",
+    setupRemovesSubscription: true,
 
     async obtainTokens(credential) {
       // Calendly takes OAuth only, and always with PKCE.
@@ -261,6 +262,15 @@ export function createCalendlyBookingAdapterFromClient(
           signingKey: request.secret,
         });
         if (created.outcome === "ok") {
+          // Without its creator a delivery cannot be checked, so every one
+          // would be refused; the subscription is removed and setup fails.
+          if (created.value.creator === null) {
+            await client.deleteWebhookSubscription(
+              accessToken,
+              created.value.uri,
+            );
+            return failed("calendly_subscription_creator_missing", false);
+          }
           const subscription: BookingSubscription = {
             id: created.value.uri,
             creator: created.value.creator,
@@ -313,17 +323,27 @@ export function createCalendlyBookingAdapterFromClient(
     },
 
     async revokeTokens(tokens) {
+      let refused: string | null = null;
       for (const token of [tokens.refreshToken, tokens.accessToken]) {
         if (token === null) continue;
         const revoked = await client.revokeToken(token);
         // A token Calendly already refuses is as good as revoked.
-        if (revoked.outcome === "unauthorized") continue;
-        if (revoked.outcome !== "ok")
-          return revoked.outcome === "forbidden"
-            ? failed("calendly_revoke_refused", true)
-            : refusal(revoked, "revoke");
+        if (revoked.outcome === "ok" || revoked.outcome === "unauthorized")
+          continue;
+        if (
+          revoked.outcome === "rate_limited" ||
+          (revoked.outcome === "failed" && revoked.retryable)
+        )
+          return refusal(revoked, "revoke");
+        // A refusal a retry cannot change still tries the other token.
+        refused ??=
+          revoked.outcome === "forbidden"
+            ? "calendly_revoke_refused"
+            : revoked.errorCode;
       }
-      return { outcome: "ok", value: null };
+      return refused === null
+        ? { outcome: "ok", value: null }
+        : failed(refused, false);
     },
 
     listChanges(accessToken, query) {

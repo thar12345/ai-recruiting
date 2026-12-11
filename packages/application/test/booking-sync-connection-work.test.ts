@@ -469,6 +469,24 @@ describe("booking connection work", () => {
       });
     });
 
+    it("finishes the disconnect on a revoke a retry cannot change, keeping the code", async () => {
+      const refused = revoking(
+        vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_revoke_refused",
+          retryable: false,
+        }),
+      );
+      const { result, settle } = run(teardown(), refused);
+      await expect(result).resolves.toEqual({
+        outcome: "torn_down",
+        provider: "calcom",
+        connectionId,
+        errorCode: "calendly_revoke_refused",
+      });
+      expect(settledWith(settle)).toEqual({ outcome: "torn_down" });
+    });
+
     it("does not revoke when the subscription delete fails", async () => {
       const port = revoking(undefined, {
         deleteSubscription: vi.fn().mockResolvedValue({
@@ -493,6 +511,87 @@ describe("booking connection work", () => {
       });
       expect(port.deleteSubscription).not.toHaveBeenCalled();
       expect(port.revokeTokens).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a provider that removes the old subscription first", () => {
+    const oauthClaim = (overrides: Partial<BookingConnectionWorkClaim> = {}) =>
+      claim({
+        authKind: "oauth",
+        credentialEnvelope: "enc:authorization_code:code",
+        verifierEnvelope: "enc:pkce_verifier:verifier",
+        ...overrides,
+      });
+    const removing = (overrides: Partial<BookingProviderAdapter> = {}) =>
+      adapter({ setupRemovesSubscription: true, ...overrides });
+    const createFails = {
+      createSubscription: vi.fn().mockResolvedValue({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+      }),
+    };
+
+    it("marks a setup that failed at the subscription as at risk", async () => {
+      const { result, settle } = run(oauthClaim(), removing(createFails));
+      await expect(result).resolves.toMatchObject({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+      });
+      expect(settledWith(settle)).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_unavailable",
+        retryable: true,
+        revoked: false,
+        credentialConsumed: true,
+        subscriptionAtRisk: true,
+      });
+    });
+
+    it("marks a setup that threw at the subscription as at risk", async () => {
+      const port = removing({
+        createSubscription: vi.fn().mockRejectedValue(new Error("network")),
+      });
+      const { settle } = run(oauthClaim(), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toMatchObject({
+        errorCode: "calcom_call_failed",
+        subscriptionAtRisk: true,
+      });
+    });
+
+    it("marks a retried OAuth setup as at risk wherever it fails", async () => {
+      const port = removing({
+        obtainTokens: vi
+          .fn()
+          .mockResolvedValue({ outcome: "unauthorized", status: 401 }),
+      });
+      const { settle } = run(oauthClaim({ attempt: 2 }), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).toMatchObject({
+        errorCode: "calcom_oauth_rejected",
+        subscriptionAtRisk: true,
+      });
+    });
+
+    it("leaves a first attempt that failed before the subscription alone", async () => {
+      const port = removing({
+        readProfile: vi.fn().mockResolvedValue({
+          outcome: "failed",
+          errorCode: "calendly_scope_missing",
+          retryable: false,
+        }),
+      });
+      const { settle } = run(oauthClaim(), port);
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).not.toHaveProperty("subscriptionAtRisk");
+      expect(port.createSubscription).not.toHaveBeenCalled();
+    });
+
+    it("leaves a provider that adds beside the old subscription alone", async () => {
+      const { settle } = run(oauthClaim({ attempt: 2 }), adapter(createFails));
+      await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+      expect(settledWith(settle)).not.toHaveProperty("subscriptionAtRisk");
     });
   });
 
