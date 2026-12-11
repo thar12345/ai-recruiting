@@ -97,7 +97,11 @@ says so with `setupRemovesSubscription`. A reconnect that then fails at the
 subscription step, or an OAuth setup retried after an interruption (its code
 is spent and the earlier attempt may have got that far), settles with
 `subscriptionAtRisk`. That leaves a connected connection degraded rather than
-connected, which raises the `booking_connection_unhealthy` task.
+connected, which raises the `booking_connection_unhealthy` task. The hourly
+catch-up then checks the stored subscription after reading bookings: one
+Calendly reports gone or disabled ends the run failed with
+`calendly_subscription_missing`, so the connection stays degraded rather than
+being reported healthy. A refused or failed check is no evidence either way.
 
 Teardown deletes the stored subscription, then calls the adapter's
 `revokeTokens`, which revokes the refresh token and then the access token at the

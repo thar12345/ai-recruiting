@@ -434,6 +434,94 @@ describe("booking sync", () => {
     });
   });
 
+  describe("a provider whose reconnect can remove its subscription", () => {
+    const publicId = "00000000-0000-4000-8000-000000000c01";
+    const context = () => ({
+      loadBookingSyncContext: vi.fn().mockResolvedValue({
+        providerUserId: "https://api.calendly.com/users/U1",
+        connectionPublicId: publicId,
+        subscriptionId: "https://api.calendly.com/webhook_subscriptions/S1",
+        subscriptionCreator: "https://api.calendly.com/users/U1",
+        candidateEmails: [],
+      }),
+    });
+    const checking = (
+      checked: Awaited<ReturnType<BookingProviderAdapter["checkSubscription"]>>,
+    ) =>
+      adapter({
+        setupRemovesSubscription: true,
+        listChanges: vi.fn().mockResolvedValue({
+          outcome: "ok",
+          value: {
+            changes: [booking("a", "2026-11-22T00:00:00Z")],
+            nextPageToken: null,
+            nextCursor: null,
+          },
+        }),
+        checkSubscription: vi.fn().mockResolvedValue(checked),
+      });
+
+    it("replays its bookings, then degrades it when the subscription is gone", async () => {
+      const port = checking({ outcome: "ok", value: "missing" });
+      const { result, store } = run(
+        claim({ provider: "calendly" }),
+        port,
+        leaseStore(),
+        { context: context() },
+      );
+      await expect(result).resolves.toMatchObject({
+        outcome: "failed",
+        kept: 1,
+        errorCode: "calendly_subscription_missing",
+      });
+      expect(port.checkSubscription).toHaveBeenCalledWith("at", {
+        authKind: "oauth",
+        callbackUrl: `https://w.example/api/webhooks/calcom/${publicId}`,
+        id: "https://api.calendly.com/webhook_subscriptions/S1",
+        creator: "https://api.calendly.com/users/U1",
+        resourceId: null,
+      });
+      expect(store.applyMeetingBooking).toHaveBeenCalledTimes(1);
+      expect(store.finishBookingSync).toHaveBeenCalledWith(
+        connectionId,
+        claimToken,
+        {
+          outcome: "failed",
+          errorCode: "calendly_subscription_missing",
+          revoked: false,
+        },
+      );
+    });
+
+    it.each([
+      ["active", { outcome: "ok", value: "active" }],
+      ["unknown", { outcome: "ok", value: "unknown" }],
+      [
+        "unreadable",
+        { outcome: "failed", errorCode: "calendly_timeout", retryable: true },
+      ],
+    ] as const)(
+      "stays healthy when the check reports it %s",
+      async (_, checked) => {
+        const { result } = run(
+          claim({ provider: "calendly" }),
+          checking(checked),
+          leaseStore(),
+          { context: context() },
+        );
+        await expect(result).resolves.toMatchObject({
+          outcome: "reconciled",
+        });
+      },
+    );
+
+    it("never checks for a provider that adds beside the old subscription", async () => {
+      const port = adapter();
+      await run(claim(), port, leaseStore(), { context: context() }).result;
+      expect(port.checkSubscription).not.toHaveBeenCalled();
+    });
+  });
+
   it("fails a claim of a provider this worker cannot reach", async () => {
     const store = leaseStore();
     const syncStore = {

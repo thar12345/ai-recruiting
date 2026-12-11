@@ -140,16 +140,20 @@ function syncContext(
     "subscriptionCreator",
     "candidateEmails",
   ]);
-  readUuid(row.connectionPublicId);
-  readNullableString(row.subscriptionId);
-  readNullableString(row.subscriptionCreator);
+  const subscriptionId = readNullableString(row.subscriptionId);
+  const subscriptionCreator = readNullableString(row.subscriptionCreator);
   if (
+    subscriptionId === "" ||
+    subscriptionCreator === "" ||
     !Array.isArray(row.candidateEmails) ||
     row.candidateEmails.length > maximumCandidateEmails
   )
     fail();
   return {
     providerUserId: readNonEmptyString(row.providerUserId),
+    connectionPublicId: readUuid(row.connectionPublicId),
+    subscriptionId,
+    subscriptionCreator,
     candidateEmails: Object.freeze(
       row.candidateEmails
         .map(candidateEmail)
