@@ -365,6 +365,24 @@ describe("Calendly booking adapter", () => {
       },
     );
 
+    it("fails setup with calendly_access_refused when Calendly refuses without naming a scope", async () => {
+      const { fake, adapter, tokens } = setup();
+      const profile = await profileOf(adapter, tokens.accessToken);
+      fake.refuse("webhook_subscription_create");
+      await expect(
+        adapter.createSubscription(tokens.accessToken, {
+          authKind: "oauth",
+          callbackUrl,
+          secret,
+          profile,
+        }),
+      ).resolves.toEqual({
+        outcome: "failed",
+        errorCode: "calendly_access_refused",
+        retryable: false,
+      });
+    });
+
     it("fails without calling Calendly when the profile has no organization", async () => {
       const { fake, adapter, user, tokens } = setup();
       await expect(

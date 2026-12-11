@@ -204,3 +204,12 @@ export const calendlyOAuthCallbackSchema = z.union([
     })
     .strip(),
 ]);
+
+/** The parts of a 403 body that say whether a scope is missing. */
+export const calendlyForbiddenSchema = z
+  .object({
+    title: z.string().max(500).optional(),
+    message: z.string().max(2000).optional(),
+    required_scopes: z.array(z.string().max(100)).max(20).optional(),
+  })
+  .passthrough();

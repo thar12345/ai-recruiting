@@ -740,7 +740,12 @@ describe("Calendly status mapping", () => {
     ],
     [
       403,
-      { outcome: "forbidden", status: 403, errorCode: "calendly_forbidden" },
+      {
+        outcome: "forbidden",
+        status: 403,
+        errorCode: "calendly_forbidden",
+        scopeMissing: false,
+      },
     ],
     [
       429,
@@ -782,6 +787,32 @@ describe("Calendly status mapping", () => {
     });
     expect(result).toEqual({ ...expected, rateLimit: null });
     expect(JSON.stringify(result)).not.toContain("example.test");
+  });
+
+  it("tells a missing scope apart from any other 403", async () => {
+    const { calendly } = client([
+      json(403, {
+        title: "Permission Denied",
+        message: "Insufficient scope",
+        details: [{ required_scopes: ["webhooks:read"] }],
+      }),
+      json(403, {
+        title: "Permission Denied",
+        required_scopes: ["users:read"],
+      }),
+      json(403, { title: "Permission Denied", message: "Upgrade required" }),
+    ]);
+    const call = () =>
+      calendly.listWebhookSubscriptions("at", {
+        organization,
+        user,
+        scope: "user",
+      });
+    for (const scopeMissing of [true, true, false])
+      await expect(call()).resolves.toMatchObject({
+        outcome: "forbidden",
+        scopeMissing,
+      });
   });
 
   it("carries the reset seconds on a 429", async () => {

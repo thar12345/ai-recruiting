@@ -11,6 +11,7 @@ import {
   calendlyEventUriSchema,
   calendlyInviteeListResponseSchema,
   calendlyMaxPageSize,
+  calendlyForbiddenSchema,
   calendlyOAuthErrorSchema,
   calendlyOrganizationUriSchema,
   calendlyPageTokenSchema,
@@ -79,6 +80,9 @@ export type CalendlyResult<T> = WithRateLimit &
         outcome: "forbidden";
         status: 403;
         errorCode: "calendly_forbidden";
+        /** Calendly named a missing scope ("Insufficient scope"); any other
+         * 403 is a refusal the hiring manager cannot fix by re-granting. */
+        scopeMissing: boolean;
       }>
     | Readonly<{
         outcome: "rate_limited";
@@ -306,6 +310,23 @@ async function oauthErrorCode(
   return parsed.success ? parsed.data.error : null;
 }
 
+/** Calendly answers a token without a needed scope with "Insufficient
+ * scope" and the scopes it needs (PRO-825 spike, CAL-0a). */
+async function namesMissingScope(
+  response: Response,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const body = await readBody(response, signal);
+  if (!("payload" in body)) return false;
+  const parsed = calendlyForbiddenSchema.safeParse(body.payload);
+  return (
+    parsed.success &&
+    ((parsed.data.required_scopes?.length ?? 0) > 0 ||
+      /scope/iu.test(parsed.data.title ?? "") ||
+      /scope/iu.test(parsed.data.message ?? ""))
+  );
+}
+
 /**
  * The Calendly REST and OAuth adapter. It never logs, and a refused call
  * carries a code only. Only URIs under https://api.calendly.com reach it as
@@ -380,11 +401,11 @@ export function createCalendlyClient(
       });
     }
     if (status === 403) {
-      await discard(response);
       return Object.freeze({
         outcome: "forbidden",
         status: 403,
         errorCode: "calendly_forbidden",
+        scopeMissing: await namesMissingScope(response, signal),
         rateLimit,
       });
     }

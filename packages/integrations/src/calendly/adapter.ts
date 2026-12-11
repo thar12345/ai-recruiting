@@ -67,9 +67,13 @@ function setupRefusal<T>(
   result: NotOk,
   step: string,
 ): BookingProviderResult<T> {
-  return result.outcome === "forbidden"
-    ? failed("calendly_scope_missing", false)
-    : refusal(result, step);
+  if (result.outcome !== "forbidden") return refusal(result, step);
+  // A refusal that names no scope (an account or plan Calendly will not let
+  // add webhooks) cannot be fixed by connecting again with every permission.
+  return failed(
+    result.scopeMissing ? "calendly_scope_missing" : "calendly_access_refused",
+    false,
+  );
 }
 
 function callResult<T>(result: CalendlyResult<T>): CalendlyCallResult<T> {

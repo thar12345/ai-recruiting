@@ -132,6 +132,7 @@ export class FakeCalendlyApi {
   readonly #invitees = new Map<string, FakeInvitee[]>();
   readonly #subscriptions = new Map<string, FakeSubscription>();
   readonly #forbidden = new Set<FakeCalendlyEndpoint>();
+  readonly #refused = new Set<FakeCalendlyEndpoint>();
   readonly #rateLimitedNext = new Map<FakeCalendlyEndpoint, number>();
   readonly #failNext = new Map<FakeCalendlyEndpoint, number>();
   #budget: RateBudget | null = null;
@@ -326,6 +327,13 @@ export class FakeCalendlyApi {
 
   allow(endpoint: FakeCalendlyEndpoint): void {
     this.#forbidden.delete(endpoint);
+    this.#refused.delete(endpoint);
+  }
+
+  /** Every later call to the endpoint answers a 403 that names no scope, as
+   * an account Calendly will not let use the endpoint gets. */
+  refuse(endpoint: FakeCalendlyEndpoint): void {
+    this.#refused.add(endpoint);
   }
 
   /** The next call to the endpoint answers 429 with `X-RateLimit-Reset`. */
@@ -443,6 +451,15 @@ export class FakeCalendlyApi {
         budget.headers,
       );
     const extra = budget?.headers ?? {};
+    if (this.#refused.has(endpoint))
+      return json(
+        403,
+        {
+          title: "Permission Denied",
+          message: "You do not have access to this resource.",
+        },
+        extra,
+      );
     if (this.#forbidden.has(endpoint))
       return json(
         403,

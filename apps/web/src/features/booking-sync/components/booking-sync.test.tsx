@@ -415,6 +415,20 @@ describe("public booking connection page", () => {
       screen.getByRole("button", { name: fill(copy.connectOAuth, named) }),
     ).toBeEnabled();
     scope.unmount();
+    const refused = renderWithIntl(
+      <PublicBookingConnection
+        data={bothProviders("failed", {
+          provider: "calendly",
+          errorCode: "calendly_access_refused",
+        })}
+        token={token}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      copy.calendly.accessRefused,
+    );
+    expect(screen.queryByText(copy.calendly.scopeMissing)).toBeNull();
+    refused.unmount();
     renderWithIntl(
       <PublicBookingConnection
         data={bothProviders("failed", {

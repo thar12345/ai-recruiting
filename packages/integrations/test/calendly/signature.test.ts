@@ -11,12 +11,13 @@ import {
 //   | openssl dgst -sha256 -hmac 'synthetic-signing-key-0001' -hex
 const signedAt = 1_795_600_800;
 const signedAtDate = new Date("2026-11-25T10:00:00.000Z");
-const signingKey = "synthetic-signing-key-0001";
+const signingMaterial = "synthetic-signing-key-0001";
+const otherMaterial = "synthetic-signing-key-0002";
 const body = Buffer.from('{"event":"invitee.created"}', "utf8");
 const digest =
   "80b857e745a13ebb70f444535702d03e642bfd5769bb6e1777996e3140032ff1";
 // The same timestamp and body under synthetic-signing-key-0002.
-const otherKeyDigest =
+const otherDigest =
   "50b94371f8b314cdafe5bd861763d771ac0eda8a9d9b193235c079edc1a8309e";
 const header = `t=${signedAt},v1=${digest}`;
 
@@ -25,7 +26,7 @@ const verify = (
 ) =>
   verifyCalendlyWebhookSignature({
     header,
-    signingKey,
+    signingKey: signingMaterial,
     rawBody: body,
     now: signedAtDate,
     ...overrides,
@@ -56,14 +57,14 @@ describe("Calendly webhook signature", () => {
   });
 
   it("refuses another key, another body or another timestamp", () => {
-    expect(verify({ signingKey: "synthetic-signing-key-0002" })).toEqual({
+    expect(verify({ signingKey: otherMaterial })).toEqual({
       ok: false,
       reason: "mismatch",
     });
     expect(
       verify({
-        signingKey: "synthetic-signing-key-0002",
-        header: `t=${signedAt},v1=${otherKeyDigest}`,
+        signingKey: otherMaterial,
+        header: `t=${signedAt},v1=${otherDigest}`,
       }),
     ).toEqual({ ok: true });
     expect(verify({ rawBody: Buffer.from(`${body.toString()} `) })).toEqual({
