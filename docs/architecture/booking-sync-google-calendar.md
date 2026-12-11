@@ -242,22 +242,26 @@ run at a time, with one step per connection.
    `claim_lost` it stops only the channel it opened, never the live one. A
    failed stop is logged and the channel lapses on its own; its pings request
    nothing.
-   When the settle door refuses the watched channel, or the settle call throws
-   and discarding the staged channel shows it never went live, the worker
-   stops the channel it opened.
+   When the settle door refuses the watched channel, or the settle call
+   throws, the worker discards the staged channel and stops the channel it
+   opened only if the discard succeeds under its claim, which shows the
+   channel never went live.
 6. A connection whose renewal keeps failing settles `failed` on the last
-   attempt, and the run goes on to the rest of the batch. A token failure, a
-   refused channel or a last-attempt failure goes to the flag door too, which
-   marks the subscription lost only when the failure is permanent or a day or
-   less is left.
+   attempt, and the run goes on to the rest of the batch. A permanent failure
+   (a refused watch or channel) goes to the flag door at once; a retryable one
+   (a busy token lease, a token or watch failure a retry may fix) only on the
+   last attempt. The door marks the subscription lost only when the failure is
+   permanent or a day or less of the live channel is left.
 
 A setup or teardown wins. While one holds the connection, the store door
 answers `unavailable` and releases the claim, and a settle answers
-`superseded`. One that finishes first clears the staged channel, its token and
-the renewal claim in `private.settle_booking_connection_work`, so the late
-settle and flag answer `claim_lost`, the reconnect's channel stays live, and
-the worker stops only the channel it opened. A retired row keeps no channel
-token. `renewGoogleCalendarChannel` is in
+`superseded`. A setup that connects, or a teardown that finishes, first clears
+the staged channel, its token and the renewal claim in
+`private.settle_booking_connection_work`, so the late settle and flag answer
+`claim_lost`, the reconnect's channel stays live, and the worker stops only the
+channel it opened. A retired row keeps no channel token. A setup that fails for
+good leaves the stored credential and the renewal as they were, so that
+renewal may still settle. `renewGoogleCalendarChannel` is in
 `packages/application/src/booking-sync/google-calendar-renewal.ts`.
 
 ## Doors

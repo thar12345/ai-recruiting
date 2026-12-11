@@ -87,6 +87,7 @@ export function createRenewGoogleCalendarChannels(
                   deps,
                   claim,
                   claimToken,
+                  attempt >= renewGoogleCalendarChannelsRetries,
                 );
               } catch {
                 // Run history keeps the code only: a driver error can carry

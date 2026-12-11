@@ -34,8 +34,8 @@ and how bookings are received and kept. The generic outbox is in
   Calendly; `subscription_resource_id`, `subscription_expires_at`,
   `sync_token`, `sync_requested_at`, the renewal claim and the staged channel
   `pending_subscription_id` for Google; `subscription_lost_at` while a failed
-  reconnect may have removed it, or a Google channel renewal failed close to
-  expiry), every secret as an encrypted envelope, a token
+  reconnect may have removed it, or a Google channel renewal failed for good or
+  close to expiry), every secret as an encrypted envelope, a token
   refresh lease, and the durable setup or teardown intent (`work_operation`,
   `work_status`, a claim token and attempt count).
 - Composite foreign keys on `(provider_connection_id, provider)` hold the

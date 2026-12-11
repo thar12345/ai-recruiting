@@ -107,7 +107,12 @@ function rig(accessTokenExpiresAt = "2026-12-10T04:00:00.000Z") {
 describe("renewGoogleCalendarChannel", () => {
   it("stages the new channel before watching, then settles it and stops the one it replaced", async () => {
     const r = rig();
-    const result = await renewGoogleCalendarChannel(r.deps, claim, claimToken);
+    const result = await renewGoogleCalendarChannel(
+      r.deps,
+      claim,
+      claimToken,
+      true,
+    );
     expect(result).toEqual({
       outcome: "renewed",
       connectionId,
@@ -152,7 +157,7 @@ describe("renewGoogleCalendarChannel", () => {
       retryable: true,
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "renewed",
       stopErrorCode: "google_calendar_unavailable",
@@ -166,7 +171,7 @@ describe("renewGoogleCalendarChannel", () => {
       status: 401,
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "renewed",
       stopErrorCode: "google_calendar_credential_rejected",
@@ -184,7 +189,7 @@ describe("renewGoogleCalendarChannel", () => {
         ...previous,
       });
       expect(
-        await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+        await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
       ).toMatchObject({ outcome: "renewed", stopErrorCode: null });
       expect(r.provider.stopChannel).not.toHaveBeenCalled();
     }
@@ -196,7 +201,7 @@ describe("renewGoogleCalendarChannel", () => {
       outcome: "superseded",
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({ outcome: "superseded", stopErrorCode: null });
     expect(vi.mocked(r.provider.stopChannel).mock.calls).toEqual([
       ["access-1", { channelId: newChannelId, resourceId: "resource-new" }],
@@ -209,7 +214,7 @@ describe("renewGoogleCalendarChannel", () => {
       outcome: "claim_lost",
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({ outcome: "claim_lost" });
     expect(vi.mocked(r.provider.stopChannel).mock.calls).toEqual([
       ["access-1", { channelId: newChannelId, resourceId: "resource-new" }],
@@ -227,7 +232,7 @@ describe("renewGoogleCalendarChannel", () => {
       retryable: true,
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "superseded",
       stopErrorCode: "google_calendar_unavailable",
@@ -237,7 +242,7 @@ describe("renewGoogleCalendarChannel", () => {
 
   it("refreshes an expiring token under the lease before watching", async () => {
     const r = rig("2026-12-10T03:00:30.000Z");
-    await renewGoogleCalendarChannel(r.deps, claim, claimToken);
+    await renewGoogleCalendarChannel(r.deps, claim, claimToken, true);
     expect(r.provider.refreshTokens).toHaveBeenCalledWith("refresh-1");
     expect(r.provider.watchCalendar).toHaveBeenCalledWith(
       "access-2",
@@ -253,7 +258,7 @@ describe("renewGoogleCalendarChannel", () => {
       step: "refresh",
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "credential_rejected",
       errorCode: "google_calendar_credential_rejected",
@@ -271,15 +276,15 @@ describe("renewGoogleCalendarChannel", () => {
         retryable: true,
       };
     });
-    expect(await renewGoogleCalendarChannel(r.deps, claim, claimToken)).toEqual(
-      {
-        outcome: "failed",
-        connectionId,
-        errorCode: "google_calendar_unavailable",
-        retryable: true,
-        stopErrorCode: null,
-      },
-    );
+    expect(
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
+    ).toEqual({
+      outcome: "failed",
+      connectionId,
+      errorCode: "google_calendar_unavailable",
+      retryable: true,
+      stopErrorCode: null,
+    });
     expect(r.calls).toEqual(["store", "watch", "discard", "flag"]);
     expect(r.store.discardGoogleCalendarChannel).toHaveBeenCalledWith(
       connectionId,
@@ -298,7 +303,7 @@ describe("renewGoogleCalendarChannel", () => {
         errorCode: "google_calendar_forbidden",
         retryable,
       });
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken);
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true);
       expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
         connectionId,
         claimToken,
@@ -307,13 +312,43 @@ describe("renewGoogleCalendarChannel", () => {
     }
   });
 
+  it("flags a retryable failure only on the last attempt, and a permanent one at once", async () => {
+    const busy = rig();
+    vi.mocked(busy.store.takeBookingTokenLease).mockResolvedValueOnce({
+      outcome: "busy",
+    });
+    await renewGoogleCalendarChannel(busy.deps, claim, claimToken, false);
+    const transient = rig();
+    vi.mocked(transient.provider.watchCalendar).mockResolvedValueOnce({
+      outcome: "failed",
+      errorCode: "google_calendar_unavailable",
+      retryable: true,
+    });
+    await renewGoogleCalendarChannel(transient.deps, claim, claimToken, false);
+    for (const r of [busy, transient])
+      expect(r.store.flagGoogleCalendarChannelAtRisk).not.toHaveBeenCalled();
+    const permanent = rig();
+    vi.mocked(permanent.provider.watchCalendar).mockResolvedValueOnce({
+      outcome: "failed",
+      errorCode: "google_calendar_forbidden",
+      retryable: false,
+    });
+    await renewGoogleCalendarChannel(permanent.deps, claim, claimToken, false);
+    expect(
+      permanent.store.flagGoogleCalendarChannelAtRisk,
+    ).toHaveBeenCalledWith(connectionId, claimToken, {
+      permanent: true,
+      errorCode: "google_calendar_forbidden",
+    });
+  });
+
   it("leaves a refused credential to the sync and flags nothing", async () => {
     const r = rig();
     vi.mocked(r.provider.watchCalendar).mockResolvedValueOnce({
       outcome: "unauthorized",
       status: 401,
     });
-    await renewGoogleCalendarChannel(r.deps, claim, claimToken);
+    await renewGoogleCalendarChannel(r.deps, claim, claimToken, true);
     expect(r.store.flagGoogleCalendarChannelAtRisk).not.toHaveBeenCalled();
   });
 
@@ -328,7 +363,7 @@ describe("renewGoogleCalendarChannel", () => {
       new Error("database_unavailable"),
     );
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "failed",
       errorCode: "google_calendar_forbidden",
@@ -342,7 +377,7 @@ describe("renewGoogleCalendarChannel", () => {
       return { outcome: "unauthorized", status: 401 };
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "credential_rejected",
       errorCode: "google_calendar_credential_rejected",
@@ -366,7 +401,7 @@ describe("renewGoogleCalendarChannel", () => {
         discard,
       );
       expect(
-        await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+        await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
       ).toMatchObject({
         outcome: "failed",
         errorCode: "google_calendar_unavailable",
@@ -382,7 +417,7 @@ describe("renewGoogleCalendarChannel", () => {
       "claim_lost",
     );
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({ outcome: "claim_lost" });
     expect(r.provider.watchCalendar).not.toHaveBeenCalled();
   });
@@ -393,7 +428,7 @@ describe("renewGoogleCalendarChannel", () => {
       "unavailable",
     );
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({ outcome: "unavailable" });
     expect(r.provider.watchCalendar).not.toHaveBeenCalled();
   });
@@ -404,7 +439,7 @@ describe("renewGoogleCalendarChannel", () => {
       "invalid_request",
     );
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "failed",
       errorCode: "google_calendar_channel_invalid",
@@ -427,7 +462,7 @@ describe("renewGoogleCalendarChannel", () => {
       },
     );
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({
       outcome: "failed",
       errorCode: "google_calendar_channel_invalid",
@@ -458,7 +493,7 @@ describe("renewGoogleCalendarChannel", () => {
       new Error("database_unavailable"),
     );
     await expect(
-      renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).rejects.toThrow("database_unavailable");
     expect(r.store.discardGoogleCalendarChannel).toHaveBeenCalledWith(
       connectionId,
@@ -483,7 +518,7 @@ describe("renewGoogleCalendarChannel", () => {
         discard,
       );
       await expect(
-        renewGoogleCalendarChannel(r.deps, claim, claimToken),
+        renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
       ).rejects.toThrow("connection_reset");
       expect(r.provider.stopChannel).not.toHaveBeenCalled();
     }
@@ -497,7 +532,7 @@ describe("renewGoogleCalendarChannel", () => {
       retryable: true,
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({ outcome: "failed", retryable: true });
     expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
       connectionId,
@@ -513,7 +548,7 @@ describe("renewGoogleCalendarChannel", () => {
       outcome: "busy",
     });
     expect(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     ).toMatchObject({ outcome: "retry", retryable: true });
     expect(r.calls).toEqual(["flag"]);
     expect(r.store.flagGoogleCalendarChannelAtRisk).toHaveBeenCalledWith(
@@ -526,7 +561,7 @@ describe("renewGoogleCalendarChannel", () => {
   it("returns no token or address", async () => {
     const r = rig();
     const serialized = JSON.stringify(
-      await renewGoogleCalendarChannel(r.deps, claim, claimToken),
+      await renewGoogleCalendarChannel(r.deps, claim, claimToken, true),
     );
     for (const secret of [
       "channel-token",

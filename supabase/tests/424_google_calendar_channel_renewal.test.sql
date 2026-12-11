@@ -3,7 +3,7 @@
 -- pings accepted on either channel while it is staged, and the live channel
 -- replaced only when the watched channel settles.
 begin;
-select plan(87);
+select plan(90);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42400000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -425,6 +425,31 @@ select ok((select pending_subscription_id is null and pending_webhook_secret_env
     and subscription_id is null and webhook_secret_envelope is null
   from app.booking_accounts where provider_connection_id = pg_temp.u(50)),
   'the teardown clears the staged channel, its token and the renewal claim');
+
+-- 14. A disconnect that arrives while a setup connects keeps the setup's
+-- channel for the teardown and clears the renewal's.
+update app.booking_accounts set renewal_claim_token = pg_temp.u(98), renewal_claimed_at = now()
+where provider_connection_id = pg_temp.u(49);
+set local role provena_worker;
+select is(private.store_google_calendar_channel(pg_temp.u(49), pg_temp.u(98), 'chan49b', pg_temp.envelope('token49b')),
+  '{"outcome":"stored"}'::jsonb, 'a renewal stages a channel before the reconnect and disconnect');
+set local role provena_migrator;
+update app.booking_accounts set work_operation = 'teardown', work_status = 'claimed', claim_token = pg_temp.u(99),
+  claimed_at = now()
+where provider_connection_id = pg_temp.u(49);
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(49), pg_temp.u(99), pg_catalog.jsonb_build_object(
+    'outcome', 'connected', 'accessTokenEnvelope', pg_temp.envelope('access49s'),
+    'accessTokenExpiresAt', now() + interval '1 hour', 'providerUserId', '4949',
+    'subscriptionId', 'chan49s', 'webhookSecretEnvelope', pg_temp.envelope('token49s'),
+    'subscriptionResourceId', 'res-49s', 'subscriptionExpiresAt', now() + interval '7 days')),
+  'settled', 'the setup that finished under a disconnect settles for the teardown');
+set local role provena_migrator;
+select ok((select subscription_id = 'chan49s' and work_operation = 'teardown' and work_status = 'pending'
+    and pending_subscription_id is null and pending_webhook_secret_envelope is null
+    and renewal_claim_token is null and renewal_claimed_at is null
+  from app.booking_accounts where provider_connection_id = pg_temp.u(49)),
+  'the teardown keeps the setup''s channel to remove and clears the renewal''s staged channel and claim');
 set local role provena_worker;
 select * from finish();
 rollback;

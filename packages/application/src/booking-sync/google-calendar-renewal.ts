@@ -132,6 +132,9 @@ export async function renewGoogleCalendarChannel(
   deps: GoogleCalendarRenewalDependencies,
   claim: GoogleCalendarRenewalClaim,
   claimToken: string,
+  /** Whether a retryable failure will be retried; only the last attempt
+   * surfaces one, so contention a retry absorbs never degrades a connection. */
+  lastAttempt: boolean,
 ): Promise<GoogleCalendarRenewalResult> {
   const done = (
     outcome: GoogleCalendarRenewalResult["outcome"],
@@ -158,14 +161,17 @@ export async function renewGoogleCalendarChannel(
     });
   // Best effort, and only for a failure the next run might not fix in time:
   // the door marks the subscription lost when the failure is permanent or the
-  // live channel has a day or less left.
-  const flag = (permanent: boolean, errorCode: string) =>
-    deps.store
+  // live channel has a day or less left. A retryable failure waits for the
+  // last attempt.
+  const flag = async (retryable: boolean, errorCode: string) => {
+    if (retryable && !lastAttempt) return;
+    await deps.store
       .flagGoogleCalendarChannelAtRisk(claim.connectionId, claimToken, {
-        permanent,
+        permanent: !retryable,
         errorCode,
       })
       .catch(() => undefined);
+  };
   const token = await googleCalendarUsableAccessToken(
     deps,
     claim.connectionId,
@@ -177,11 +183,11 @@ export async function renewGoogleCalendarChannel(
       errorCode: "google_calendar_credential_rejected",
     });
   if (token.outcome === "retry") {
-    await flag(false, token.errorCode);
+    await flag(true, token.errorCode);
     return done("retry", { errorCode: token.errorCode, retryable: true });
   }
   if (token.outcome === "failed") {
-    await flag(!token.retryable, token.errorCode);
+    await flag(token.retryable, token.errorCode);
     return done("failed", {
       errorCode: token.errorCode,
       retryable: token.retryable,
@@ -198,7 +204,7 @@ export async function renewGoogleCalendarChannel(
   );
   if (stored === "unavailable") return done("unavailable");
   if (stored === "invalid_request") {
-    await flag(true, "google_calendar_channel_invalid");
+    await flag(false, "google_calendar_channel_invalid");
     return invalidChannel();
   }
   if (stored !== "stored") return done("claim_lost");
@@ -216,7 +222,7 @@ export async function renewGoogleCalendarChannel(
     // A refused credential is the sync's to revoke; any other refusal that
     // will not pass on a retry, or a channel about to lapse, is surfaced.
     if (watched.outcome === "failed")
-      await flag(!watched.retryable, watched.errorCode);
+      await flag(watched.retryable, watched.errorCode);
     return watched.outcome === "unauthorized"
       ? done("credential_rejected", {
           errorCode: "google_calendar_credential_rejected",
@@ -267,7 +273,7 @@ export async function renewGoogleCalendarChannel(
     const stopErrorCode = await abandon().catch(
       () => "google_calendar_channel_discard_failed",
     );
-    await flag(true, "google_calendar_channel_invalid");
+    await flag(false, "google_calendar_channel_invalid");
     return { ...invalidChannel(), stopErrorCode };
   }
   // A setup or teardown, or another renewal, now owns the connection's
