@@ -106,10 +106,7 @@ export async function syncBookingConnection(
     const loaded =
       (await deps.context?.loadBookingSyncContext(claim.connectionId)) ?? null;
     if (loaded === null) return failed(`${provider}_sync_context_unavailable`);
-    context = {
-      providerUserId: loaded.providerUserId,
-      candidateEmails: loaded.candidateEmails,
-    };
+    context = loaded;
   }
   let cursor = claim.cursor;
   let providerCursor = claim.syncToken;

@@ -494,18 +494,11 @@ export interface BookingSyncStore {
 /** The connected user and the email addresses of the Company's candidacies
  * introduced or later, for a provider whose catch-up queries per candidate.
  * Read inside the sync step and never returned from it. */
-export type BookingSyncContext = Readonly<{
-  providerUserId: string;
-  connectionPublicId: string;
-  subscriptionId: string | null;
-  subscriptionCreator: string | null;
-  candidateEmails: readonly string[];
-}>;
-
 export interface BookingSyncContextStore {
-  loadBookingSyncContext(
-    connectionId: string,
-  ): Promise<BookingSyncContext | null>;
+  loadBookingSyncContext(connectionId: string): Promise<Readonly<{
+    providerUserId: string;
+    candidateEmails: readonly string[];
+  }> | null>;
 }
 
 export type BookingInboxDelivery = Readonly<{

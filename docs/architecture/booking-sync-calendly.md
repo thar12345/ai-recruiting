@@ -96,9 +96,9 @@ the live connection's subscription before creating the new one. The adapter
 says so with `setupRemovesSubscription`. A reconnect that then fails at the
 subscription step, or an OAuth setup retried after an interruption (its code
 is spent and the earlier attempt may have got that far), settles with
-`subscriptionAtRisk`. That leaves a connected connection, or a degraded one
-being reconnected, degraded, which raises the `booking_connection_unhealthy`
-task, and drops any catch-up claim taken before the subscription was removed.
+`subscriptionAtRisk`. That leaves a connected connection degraded, which raises
+the `booking_connection_unhealthy` task, and drops any catch-up claim taken
+before the subscription was removed.
 The catch-up reads bookings, not the subscription, so the next hourly run
 reports the connection healthy again; the hourly subscription check and repair
 (PRO-829) is what notices the subscription is gone and re-creates it.

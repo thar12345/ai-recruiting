@@ -496,11 +496,10 @@ begin
       -- was: its own token and subscription are untouched. A reconnect that
       -- may have removed that subscription leaves it degraded instead, so the
       -- hiring manager is asked to reconnect rather than shown a connection
-      -- that receives nothing. That includes a reconnect of a degraded
-      -- connection, which reads pending while it still holds its token.
+      -- that receives nothing. Only a connected connection is degraded: one
+      -- that reads pending has no live connection to degrade.
       status = case when coalesce((p_result->>'revoked')::boolean, false) then 'revoked'::app.connection_status
-        when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
-          and (status = 'connected' or (status = 'pending' and account.access_token_envelope is not null))
+        when coalesce((p_result->>'subscriptionAtRisk')::boolean, false) and status = 'connected'
           then 'degraded'::app.connection_status
         else status end,
       revoked_at = case when coalesce((p_result->>'revoked')::boolean, false) then now_value else revoked_at end,

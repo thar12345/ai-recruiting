@@ -3352,7 +3352,6 @@ export type {
   BookingSubscription,
   BookingSubscriptionRequest,
   BookingSyncClaim,
-  BookingSyncContext,
   BookingSyncContextStore,
   BookingSyncResult,
   BookingSyncStore,
