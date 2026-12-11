@@ -1261,7 +1261,8 @@
       "waitlistInvalid": "Check your name, email address, and any website you entered.",
       "waitlistRateLimited": "Too many attempts. Please try again later.",
       "waitlistUnavailable": "We couldn’t add you to the waitlist. Please try again.",
-      "memberSignIn": "Member sign-in"
+      "memberSignIn": "Member sign-in",
+      "privacyPolicy": "Privacy policy"
     },
     "Auth": {
       "appName": "Provena OS",
@@ -7568,6 +7569,65 @@
         "scopeMissing": "Calendly did not grant every permission Provena needs. Connect again and leave every permission selected.",
         "accessRefused": "Calendly did not let Provena add a booking notification to your account. Check with your Calendly administrator that your account can use webhooks, then connect again.",
         "failedDescription": "Calendly did not accept the connection. Try again in a moment."
+      }
+    },
+    "Privacy": {
+      "metaTitle": "Privacy policy · Provena",
+      "metaDescription": "How Provena collects, uses, shares and protects personal information, including data from Google Calendar.",
+      "brand": "Provena",
+      "home": "Provena home",
+      "title": "Privacy policy",
+      "updated": "Last updated 11 December 2026",
+      "intro": "Provena is a recruiting service. We find candidates for the companies we work with and introduce them to hiring managers. This policy explains what information we collect, how we use it, who we share it with and the choices you have.",
+      "contactAddress": "tharsihan@useprovena.ai",
+      "collect": {
+        "title": "Information we collect",
+        "website": "If you join the waitlist on our website, we keep your name, your email address and, if you give it, your company website.",
+        "team": "Provena team members sign in with Google. We receive their name and email address so we know who is signed in.",
+        "clients": "People at the companies we work with may give us their name and work email address, details of the roles they are hiring for, and feedback on candidates. Hiring managers can also connect a scheduling tool or calendar, such as cal.com, Calendly or Google Calendar, so we know when a candidate we introduced books a meeting with them.",
+        "candidates": "To find and introduce candidates, we use professional information such as a person's name, current and past roles, employers, public professional profiles and work contact details, and the messages we exchange with them. We get this information from public sources and from data providers that supply professional profiles and contact details."
+      },
+      "use": {
+        "title": "How we use information",
+        "body": "We use information only to run Provena's recruiting service: to find and contact candidates, introduce them to hiring managers, follow their interviews, answer waitlist requests and keep the service secure. We use AI models to help assess how well a candidate fits a role, to research companies and roles, and to sort and draft replies to candidates' messages. We do not sell personal information."
+      },
+      "share": {
+        "title": "Who we share it with",
+        "body": "When we introduce a candidate, we share their details with the company they are introduced to. Service providers process information on our behalf to run Provena, such as our hosting, database, background-job, error-monitoring and team-messaging providers, the AI-model provider we use, the data providers that supply professional profiles, and the email and LinkedIn tools we use to contact candidates. They may use it only to provide their service to us."
+      },
+      "retention": {
+        "title": "How long we keep it",
+        "body": "We keep information only as long as we need it for the purposes in this policy or as the law requires. Then we delete it."
+      },
+      "choices": {
+        "title": "Your choices",
+        "body": "You can ask us what information we hold about you, and ask us to correct or delete it or to stop contacting you. Write to <contactLink>{contact}</contactLink>."
+      },
+      "google": {
+        "title": "Google Calendar data",
+        "intro": "Hiring managers at the companies we work with can choose to connect their Google Calendar to Provena. When they do, Google gives Provena read-only access to the events on the Google calendars they own (“See the events on Google calendars you own”), plus their Google account email address and account identifier. Provena never creates, changes or deletes calendar events.",
+        "accessTitle": "What we access",
+        "access": "Provena reads the events on the hiring manager's primary Google calendar, starting 30 days before they connect and continuing until they disconnect. We use the account email address to show which Google account is connected.",
+        "useTitle": "How we use it",
+        "use": "We use Google Calendar data only to notice when a candidate Provena introduced to the hiring manager's company has a meeting on their calendar, and when that meeting is moved, declined or cancelled. Provena then updates that candidate's status in Provena, for example to “Scheduled”. It also posts a short notice in a private channel of Provena's own Slack workspace, read by our recruiting team. That notice names the candidate, the role, the company and the meeting time. It never includes the event's title, description, location, conference link or other attendees.",
+        "keepTitle": "What we keep",
+        "keep": "Provena checks each event automatically, in memory. If no attendee is a candidate Provena introduced to the hiring manager's company, the event is discarded and never stored. For a matching event we store only its identifier, its start and end time, its status (for example confirmed or cancelled) and the email address of each of those candidates who attends. To keep the connection working, we also store the connection's Google tokens, a sync token and a notification-channel identifier.",
+        "retentionTitle": "How long we keep it",
+        "retention": "Stored meeting records stay with the candidate's record for that company for as long as we keep that record. If our team dismisses a stored meeting that could not be linked to one candidate, its email addresses are deleted 90 days after the meeting ended. When a hiring manager disconnects, Provena stops its notification channel, revokes and deletes its Google tokens, and stops reading the calendar. A hiring manager can disconnect on their Provena connect page, or remove Provena from their Google Account at <connectionsLink>myaccount.google.com/connections</connectionsLink>. To have stored meeting records deleted, write to <contactLink>{contact}</contactLink>.",
+        "peopleTitle": "Who can see it",
+        "people": "No person at Provena reads your calendar. By connecting, a hiring manager agrees that our recruiting team sees the stored meeting details described above, for candidates we introduced, in the meeting notices and in the candidate's record. People at Provena read any other Google user data only with your permission (for example, when you ask for support), when it is needed for security (for example, to investigate abuse or a bug), or when the law requires it.",
+        "sharingTitle": "Sharing",
+        "sharing": "We do not sell Google user data. We do not share it with advertising platforms, data brokers or information resellers, and we do not use it for advertising or to determine creditworthiness. Our hosting, database, background-job and Slack providers (Vercel, Supabase, Inngest and Slack) process it only on our behalf to run this feature.",
+        "aiTitle": "Artificial intelligence",
+        "ai": "We do not use Google user data to develop, improve or train generalized artificial intelligence or machine-learning models, and we do not send Google Calendar data to any AI model.",
+        "securityTitle": "Security",
+        "security": "Google user data is encrypted in transit and at rest. Provena encrypts the Google tokens again with its own key (AES-256-GCM) before storing them.",
+        "limitedUseTitle": "Limited Use",
+        "limitedUse": "Provena's use and transfer to any other app of information received from Google APIs will adhere to the <policyLink>Google API Services User Data Policy</policyLink>, including the <limitedUseLink>Limited Use requirements</limitedUseLink>."
+      },
+      "changes": {
+        "title": "Changes to this policy",
+        "body": "If we change this policy, we will update this page and the date at the top."
       }
     },
     "Compensation": {

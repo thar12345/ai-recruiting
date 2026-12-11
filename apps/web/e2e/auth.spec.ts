@@ -1212,3 +1212,49 @@ authenticatedTest(
     await expect(page).toHaveURL("/not-authorized");
   },
 );
+
+for (const viewport of viewports) {
+  anonymousTest(
+    `opens the public privacy policy from the home footer on ${viewport.label}`,
+    async ({ page }, testInfo) => {
+      const privacy = englishMessages.Product.Privacy;
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+
+      await page.goto("/");
+      const link = page
+        .getByRole("contentinfo")
+        .getByRole("link", { name: landing.privacyPolicy, exact: true });
+      await expect(link).toHaveAttribute("href", "/privacy");
+      await link.click();
+
+      await expect(page).toHaveURL("/privacy");
+      await expect(page).toHaveTitle(privacy.metaTitle);
+      await expect(
+        page.getByRole("heading", { level: 1, name: privacy.title }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { level: 2, name: privacy.google.title }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", {
+          name: "Google API Services User Data Policy",
+          exact: true,
+        }),
+      ).toHaveAttribute(
+        "href",
+        "https://developers.google.com/terms/api-services-user-data-policy",
+      );
+      await expectNoHorizontalOverflow(page, viewport.width);
+      await expectNoAccessibilityViolations({
+        attachmentName: `privacy-${viewport.label}-axe-results`,
+        page,
+        testInfo,
+      });
+
+      const reload = await page.reload();
+      expect(reload?.status()).toBe(200);
+      await expect(page).toHaveURL("/privacy");
+    },
+  );
+}
