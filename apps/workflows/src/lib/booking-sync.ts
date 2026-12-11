@@ -39,7 +39,9 @@ export function createBookingSyncRuntime(
     | "calcomTokenEncryptionKey"
     | "calcomOAuth"
   >,
-  store: BookingConnectionWorkerPort & BookingSyncStore & BookingTokenLeaseStore,
+  store: BookingConnectionWorkerPort &
+    BookingSyncStore &
+    BookingTokenLeaseStore,
   fetchApi: typeof fetch = fetch,
 ): BookingSyncRuntime {
   const hosted = config.appEnv === "staging" || config.appEnv === "production";

@@ -19,7 +19,10 @@ export const notifyMeetingBookingSchedule = "*/5 * * * *";
 export const notifyMeetingBookingRetries = 2;
 const sweepLimit = 10;
 
-async function attempt(ports: MeetingBookingAlertPorts, alertId: string | null) {
+async function attempt(
+  ports: MeetingBookingAlertPorts,
+  alertId: string | null,
+) {
   try {
     const result = await postMeetingBookingAlert(ports, alertId);
     return { outcome: result.outcome, reasonCode: result.reasonCode };
