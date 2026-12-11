@@ -428,6 +428,7 @@ describe("listCalendlyChanges", () => {
       await list(calendly, query(["ada@example.test"]), {
         maxRequests: 4,
         reserve: 5,
+        assumedAllowance: 50,
         maxWaitSeconds: 15,
       }),
     );
@@ -550,6 +551,7 @@ describe("listCalendlyChanges", () => {
       await list(calendly, query(["ada@example.test"], "calendly.v1.0.4"), {
         maxRequests: 2,
         reserve: 5,
+        assumedAllowance: 50,
         maxWaitSeconds: 15,
       }),
     );
@@ -566,6 +568,21 @@ describe("listCalendlyChanges", () => {
       "events",
       "invitees",
     ]);
+  });
+
+  it("counts its own requests against the assumed allowance when Calendly sends no headers", async () => {
+    const calendly = account(
+      { "ada@example.test": 60 },
+      { eventPageSize: 1, inviteePageSize: 100, limit: null },
+    );
+
+    const page = okPage(
+      await list(calendly, query(["ada@example.test"], "calendly.v1.0.50")),
+    );
+
+    expect(calendly.calls).toHaveLength(45);
+    expect(page.changes).toEqual([]);
+    expect(page.nextCursor).toBe("calendly.v1.0.50");
   });
 
   it("stops without waiting when Calendly's allowance reaches the reserve", async () => {
@@ -794,6 +811,7 @@ describe("listCalendlyChanges", () => {
       await list(calendly, query(["ada@example.test", "bo@example.test"]), {
         maxRequests: 3,
         reserve: 5,
+        assumedAllowance: 50,
         maxWaitSeconds: 15,
       }),
     );
@@ -1228,7 +1246,12 @@ describe("listCalendlyChanges", () => {
       const result: Run = await list(
         calendly,
         query(["ada@example.test", "bo@example.test"], cursor),
-        { maxRequests: 3, reserve: 1, maxWaitSeconds: 15 },
+        {
+          maxRequests: 3,
+          reserve: 1,
+          assumedAllowance: 50,
+          maxWaitSeconds: 15,
+        },
       );
       if (result.outcome !== "ok") throw new Error(result.outcome);
       const { nextPageToken, nextCursor, rateLimit } = result.value;

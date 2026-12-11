@@ -176,6 +176,9 @@ the adapter's `listChanges` and
 3. One `listChanges` call is one bounded unit of work and returns no page
    token. It makes at most 40 requests once it has moved past the stored
    position, and stops when Calendly's reported allowance is at five or fewer.
+   Without rate-limit headers, as on the free sandbox, it counts its own
+   requests against the Free plan's 50 a minute and stops at 45, including any
+   it spends re-reading pages to reach the stored position.
    On a 429 it waits once per run for a reset no more than 15 seconds away and
    sends the request again; a longer or unknown wait stops it. Calendly's limit
    is per user, so the reserve stays for the hiring manager's other

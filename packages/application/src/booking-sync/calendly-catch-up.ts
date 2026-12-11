@@ -63,6 +63,10 @@ export type CalendlyCatchUpLimits = Readonly<{
   /** Requests left in Calendly's window at which the run stops. The limit is
    * per user and shared with the hiring manager's other integrations. */
   reserve: number;
+  /** The allowance a run assumes when Calendly sends no rate-limit headers,
+   * as on the free sandbox the spike used: the run then counts its own
+   * requests against it, less the reserve. */
+  assumedAllowance: number;
   /** The longest wait for Calendly's window to reset after a 429 before the
    * request is sent again, once per run. A longer or unknown wait stops the
    * run. */
@@ -78,6 +82,7 @@ export type CalendlyCatchUpLimits = Readonly<{
 export const calendlyCatchUpLimits: CalendlyCatchUpLimits = Object.freeze({
   maxRequests: 40,
   reserve: 5,
+  assumedAllowance: 50,
   maxWaitSeconds: 15,
 });
 
@@ -177,6 +182,7 @@ export const runWideFaultCandidates = 3;
  * each event, so it never requests an unrelated meeting.
  *
  * It stops at `maxRequests` once it has moved, when Calendly's allowance
+ * (or, without rate-limit headers, `assumedAllowance` counted by the run)
  * reaches the reserve, or on a 429, after waiting once for a reset no more than
  * `maxWaitSeconds` away. Stopping is never a failure: the page carries what was
  * read and, as `nextCursor`, the position to resume from next hour. A run
@@ -226,10 +232,13 @@ export async function listCalendlyChanges<
   const progressed = () => visited > 0 || eventOffset !== resumeAt.eventOffset;
   // The cap applies once the run has moved: skipping back to a resumed offset
   // re-reads earlier event pages, and a run that could not get past them would
-  // never progress. Calendly's own allowance always applies.
+  // never progress. Calendly's own allowance always applies; without one, the
+  // run counts its own requests against the assumed allowance.
   const hasRoom = () =>
     (requests < limits.maxRequests || !progressed()) &&
-    hasRequestRoom(rateLimit, limits.reserve);
+    (rateLimit?.remaining == null
+      ? requests < limits.assumedAllowance - limits.reserve
+      : hasRequestRoom(rateLimit, limits.reserve));
 
   /** Notes whether Calendly has answered any request of this run. */
   const answer = <T>(result: CalendlyCallResult<T>): CalendlyCallResult<T> => {
