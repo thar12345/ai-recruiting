@@ -31,6 +31,7 @@ import {
   bookingFailureReason,
   bookingLinkToolLabelKeys,
   bookingProviderLabelKeys,
+  calendlyLinkNotOwned,
   idleBookingDisconnectState,
   idleBookingInviteState,
   linkToolFitsConnection,
@@ -134,8 +135,9 @@ function CopyLink({ path, email }: Readonly<{ path: string; email: string }>) {
 
 /**
  * Each of the hiring manager's Roles with the tool its booking link is on. A
- * link on another tool than the live connection's provider books meetings
- * Provena never hears about, so it is called out in words, not colour.
+ * link on another tool than the live connection's provider, or a Calendly link
+ * that is not the connected user's own page, books meetings Provena never
+ * hears about, so it is called out in words, not colour.
  */
 function RoleLinks({ manager }: Readonly<{ manager: BookingHiringManager }>) {
   const t = useTranslations("Product.Company.bookingSync");
@@ -149,6 +151,7 @@ function RoleLinks({ manager }: Readonly<{ manager: BookingHiringManager }>) {
         const fits =
           connection === null ||
           linkToolFitsConnection(role.linkTool, connection.provider);
+        const notOwned = calendlyLinkNotOwned(role, connection);
         return (
           <li
             key={role.roleId}
@@ -181,6 +184,18 @@ function RoleLinks({ manager }: Readonly<{ manager: BookingHiringManager }>) {
                     ),
                   })}
                 </span>
+              </p>
+            ) : null}
+            {notOwned ? (
+              <p
+                className="flex items-start gap-1.5 text-sm"
+                data-booking-link-not-owned=""
+              >
+                <TriangleAlertIcon
+                  className="mt-0.5 size-4 shrink-0 text-warning"
+                  aria-hidden="true"
+                />
+                <span>{t("calendlyLinkNotOwned", { title: role.title })}</span>
               </p>
             ) : null}
           </li>

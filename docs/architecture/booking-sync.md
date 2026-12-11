@@ -30,11 +30,12 @@ and how bookings are received and kept. The generic outbox is in
 - `app.booking_accounts` holds the detail: `provider`, auth kind (`oauth`, or
   `api_key` for cal.com only), the provider's user id and email, the
   subscription Provena created (`subscription_id`: a cal.com webhook id, a
-  Calendly subscription URI or a Google channel id; `subscription_creator` for
-  Calendly; `subscription_resource_id`, `subscription_expires_at`,
-  `sync_token` and `sync_requested_at` for Google; `subscription_lost_at` while
-  a failed reconnect may have removed it), every secret as an encrypted
-  envelope, a token
+  Calendly subscription URI or a Google channel id; `subscription_creator` and
+  the user's own `provider_scheduling_url` for Calendly;
+  `subscription_resource_id`, `subscription_expires_at` and `sync_requested_at`
+  for Google; `subscription_lost_at` while a failed reconnect may have removed
+  it), the catch-up's own position (`sync_token`: Google's sync token or
+  Calendly's catch-up position), every secret as an encrypted envelope, a token
   refresh lease, and the durable setup or teardown intent (`work_operation`,
   `work_status`, a claim token and attempt count).
 - Composite foreign keys on `(provider_connection_id, provider)` hold the
@@ -69,7 +70,10 @@ codes, never bodies. A catch-up query carries the provider's own cursor, a
 window start and a page token; a provider that refuses the cursor answers
 `cursor_invalid`. A provider whose runtime sets `needsCandidateEmails` also
 receives its user id and the Company's candidate emails, which the sync step
-reads through `private.load_booking_sync_context` and never returns.
+reads through `private.load_booking_sync_context` and never returns. A
+provider whose runtime sets `repairsSubscription` has its subscription checked
+before each catch-up and re-created when missing
+([booking-sync-calendly.md](booking-sync-calendly.md#subscription-repair)).
 
 - A worker holds one runtime per provider it can reach: the adapter, that
   provider's cipher, its webhook URL and a `catchUp` flag that says whether
@@ -248,10 +252,11 @@ fenced on the claim token.
    a timestamped signature and the subscription's creator, is under
    [booking-sync-calendly.md](booking-sync-calendly.md#receiving-bookings).
 5. `reconcile-calcom-bookings-v1` (`apps/workflows/src/inngest/sync-booking-connections.ts`)
-   runs hourly, one run at a time. It claims at most ten live connections across
-   the reachable providers whose `catchUp` flag is on, which leaves Google
-   Calendar out, through `private.claim_booking_sync`,
-   which skips retired rows and also returns Google's `sync_token`.
+   runs hourly, one run at a time. It claims at most ten live connections of
+   each provider the worker can reach whose `catchUp` flag is on, which leaves
+   Google Calendar out, through `private.claim_booking_sync`, so one provider
+   never takes another's turn. The claim skips retired rows and also returns
+   the stored `sync_token`.
    `packages/application/src/booking-sync/sync.ts` then refreshes a token close
    to expiry under the lease, reads changes a page at a time (at most five
    pages) from the stored cursor, and replays them through
@@ -261,7 +266,12 @@ fenced on the claim token.
    [booking-sync-calendly.md](booking-sync-calendly.md#catch-up)). A refused
    provider cursor is dropped and the window read
    again. A rejected credential turns the connection `revoked`; any other
-   failure `degraded`. `private.finish_booking_sync` advances the cursor.
+   failure `degraded`. `private.finish_booking_sync` advances the cursor and
+   stores the provider's next position as `sync_token`. For a provider
+   that checks its subscription (Calendly), a run whose check was refused for
+   rate settles `deferred`: it stores the position and leaves the
+   connection's status, error code and any open unhealthy task as they were,
+   since it never verified the subscription.
 
 ## Personal booking links
 
@@ -382,13 +392,15 @@ answer can post twice rather than miss a booking.
 On the Company page the booking sync card shows each hiring manager's
 connection, marks a `degraded` one as needing attention, and lists ambiguous
 bookings with the candidacies any of their matched attendee emails could belong
-to (`private.load_ambiguous_meeting_bookings`). `private.load_booking_connections`
+to (`private.load_ambiguous_meeting_bookings`). `private.load_booking_connections_v2`
 returns each hiring manager's live connection, or else the most recently retired
-one, with its provider, and each Role's link tool from
-`private.scheduling_link_tool`. The card shows each Role's link tool and warns
-when it does not fit the connection: a Google Calendar connection fits any
-link, and a Role with no known link tool never warns
-(`apps/web/src/features/booking-sync/booking-sync-view.ts`).
+one, with its provider and Calendly scheduling page, and each Role's link with
+its link tool from `private.scheduling_link_tool`. The card shows each Role's
+link tool and warns when it does not fit the connection: a Google Calendar
+connection fits any link, and a Role with no known link tool never warns
+(`apps/web/src/features/booking-sync/booking-sync-view.ts`). It also warns when
+a Role's Calendly link is not the connected Calendly user's own
+([booking-sync-calendly.md](booking-sync-calendly.md#role-links)).
 `private.resolve_meeting_booking` either links an
 ambiguous booking to one of those candidacies, as the Member, moving an
 `introduced` candidacy to `scheduled` the same way a matched booking does, or
@@ -440,8 +452,14 @@ the neutral setup answers `already_connected_other_provider`. Web executes the M
 the worker executes the rest. The token lease doors under [Secrets](#secrets)
 have no wrapper, and neither have the worker doors
 `private.load_booking_webhook_target` and `private.load_booking_sync_context`
-(`supabase/migrations/20261211011906_calendly_booking_sync.sql`).
-have no wrapper. Google Calendar's own doors are listed under
+(`supabase/migrations/20261211011906_calendly_booking_sync.sql`), the worker
+doors `private.replace_booking_subscription` and
+`private.booking_sync_claim_is_live`
+(`supabase/migrations/20261211021505_calendly_catch_up_repair.sql`), and the
+web door `private.load_booking_connections_v2`
+(`supabase/migrations/20261211021508_calendly_link_ownership.sql`).
+`private.load_booking_connections` keeps its shape for earlier web builds.
+Google Calendar's own doors are listed under
 [Doors](booking-sync-google-calendar.md#doors) on its page.
 
 | Neutral door                                          | cal.com wrapper                                      |

@@ -142,6 +142,36 @@ describe("booking connection work", () => {
     });
   });
 
+  it("stores the connected user's own scheduling page the profile names", async () => {
+    const port = adapter({
+      provider: "calendly",
+      readProfile: vi.fn().mockResolvedValue({
+        outcome: "ok",
+        value: {
+          id: "https://api.calendly.com/users/U1",
+          email: "lee@example.com",
+          organizationId: "https://api.calendly.com/organizations/O1",
+          schedulingUrl: "https://calendly.com/lee",
+        },
+      }),
+    });
+    const { result, settle } = run(
+      claim({
+        provider: "calendly",
+        authKind: "oauth",
+        credentialEnvelope: "enc:authorization_code:code",
+      }),
+      port,
+      { providers: { calendly: runtime(port) } },
+    );
+    await expect(result).resolves.toMatchObject({ outcome: "connected" });
+    expect(settledWith(settle)).toMatchObject({
+      outcome: "connected",
+      providerUserId: "https://api.calendly.com/users/U1",
+      providerSchedulingUrl: "https://calendly.com/lee",
+    });
+  });
+
   it("checks a pasted key through the profile, subscribes and stores envelopes", async () => {
     const port = adapter({
       obtainTokens: vi.fn().mockResolvedValue({
@@ -176,6 +206,7 @@ describe("booking connection work", () => {
       accessTokenExpiresAt: null,
       providerUserId: "9",
       providerEmail: "lee@example.com",
+      providerSchedulingUrl: null,
       subscriptionId: "new",
       webhookSecretEnvelope: "enc:webhook_secret:generated-secret",
       subscriptionCreator: null,

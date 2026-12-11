@@ -866,6 +866,8 @@ function databaseHandle(
     loadGoogleCalendarSyncFilter: vi.fn(),
     resetGoogleCalendarSyncToken: vi.fn(),
     requestBookingSync: vi.fn(),
+    replaceBookingSubscription: vi.fn(),
+    bookingSyncClaimIsLive: vi.fn(),
     loadRoleMeetingBookings: vi.fn(),
     loadAmbiguousMeetingBookings: vi.fn(),
     resolveMeetingBooking: vi.fn(),

@@ -77,6 +77,7 @@ function googleCalendarParts(
       needsCandidateEmails: false,
       // Google syncs page by page in sync-google-calendar-v1.
       catchUp: false,
+      repairsSubscription: false,
     }),
   });
 }

@@ -3,6 +3,7 @@ import "server-only";
 import {
   listCalendlyChanges,
   type BookingProviderAdapter,
+  type BookingProviderProfile,
   type BookingProviderResult,
   type BookingRateLimit,
   type BookingSubscription,
@@ -22,6 +23,19 @@ import {
 import { calendlyMaxPageSize } from "./contract.ts";
 
 const calendlyFilterableEmail = /^[^\s@]{1,64}@[^\s@]{1,189}$/u;
+
+/**
+ * The user's own page as the database stores it. Calendly serves every user
+ * page from calendly.com; anything else is not kept, so an unexpected value
+ * only silences the Role link-ownership warning instead of failing setup.
+ */
+const calendlyOwnSchedulingUrl = /^https:\/\/calendly\.com\/[\x21-\x7e]+$/u;
+
+function ownSchedulingUrl(value: string): string | null {
+  return value.length <= 2048 && calendlyOwnSchedulingUrl.test(value)
+    ? value
+    : null;
+}
 
 type NotOk = Exclude<CalendlyResult<unknown>, { outcome: "ok" }>;
 
@@ -96,11 +110,10 @@ function callResult<T>(result: CalendlyResult<T>): CalendlyCallResult<T> {
     // answering and Calendly keeps a subscription that still delivers.
     case "forbidden":
       return {
-        outcome: "failed",
+        outcome: "refused",
         errorCode: result.scopeMissing
           ? "calendly_scope_missing"
           : "calendly_access_refused",
-        retryable: false,
       };
     case "failed":
       return {
@@ -187,10 +200,23 @@ function catchUpWindowStart(windowStart: string, now: Date): string {
     : lookback.toISOString();
 }
 
+/** The clock and the wait the catch-up uses before retrying a 429 whose
+ * window resets within seconds; tests inject both. */
+export type CalendlyAdapterTiming = Readonly<{
+  now?: () => Date;
+  sleep?: (milliseconds: number) => Promise<void>;
+}>;
+
+function sleepFor(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 export function createCalendlyBookingAdapterFromClient(
   client: CalendlyClient,
-  now: () => Date = () => new Date(),
+  timing: CalendlyAdapterTiming = {},
 ): BookingProviderAdapter {
+  const now = timing.now ?? (() => new Date());
+  const sleep = timing.sleep ?? sleepFor;
   const adapter: BookingProviderAdapter = {
     provider: "calendly",
     setupRemovesSubscription: true,
@@ -220,9 +246,18 @@ export function createCalendlyBookingAdapterFromClient(
 
     // The token's `scope` field is not reliable and a user can untick scopes,
     // so setup probes one endpoint of each scope it needs.
-    async readProfile(accessToken) {
+    async readProfile(accessToken, options) {
       const user = await client.getCurrentUser(accessToken);
       if (user.outcome !== "ok") return setupRefusal(user, "profile");
+      const profile: BookingProviderProfile = {
+        id: user.value.uri,
+        email: user.value.email,
+        organizationId: user.value.currentOrganization,
+        schedulingUrl: ownSchedulingUrl(user.value.schedulingUrl),
+      };
+      // The probe lists one of the user's meetings, so only setup sends it.
+      if (options?.verifyAccess === false)
+        return { outcome: "ok", value: profile };
       const events = await client.listScheduledEvents(accessToken, {
         user: user.value.uri,
         count: 1,
@@ -237,14 +272,7 @@ export function createCalendlyBookingAdapterFromClient(
       });
       if (subscriptions.outcome !== "ok")
         return setupRefusal(subscriptions, "list_subscriptions");
-      return {
-        outcome: "ok",
-        value: {
-          id: user.value.uri,
-          email: user.value.email,
-          organizationId: user.value.currentOrganization,
-        },
-      };
+      return { outcome: "ok", value: profile };
     },
 
     async createSubscription(accessToken, request) {
@@ -329,12 +357,17 @@ export function createCalendlyBookingAdapterFromClient(
       if (read.outcome !== "ok") return refusal(read, "read_subscription");
       // Calendly disables a subscription after a day of failed deliveries; it
       // then delivers nothing, as if it were gone.
+      if (read.value === null || read.value.state === "disabled")
+        return { outcome: "ok", value: "missing" };
+      // Deliveries are checked against the stored creator: one that differs
+      // would refuse them all, and one Calendly does not name cannot be
+      // confirmed.
+      if (subscription.creator === null || read.value.creator === null)
+        return { outcome: "ok", value: "unknown" };
       return {
         outcome: "ok",
         value:
-          read.value === null || read.value.state === "disabled"
-            ? "missing"
-            : "active",
+          read.value.creator === subscription.creator ? "active" : "missing",
       };
     },
 
@@ -406,6 +439,7 @@ export function createCalendlyBookingAdapterFromClient(
             calendlyFilterableEmail.test(email),
           ),
         },
+        { now, sleep },
       );
     },
 
@@ -417,10 +451,10 @@ export function createCalendlyBookingAdapterFromClient(
 }
 
 export function createCalendlyBookingAdapter(
-  options: CalendlyClientOptions,
+  options: CalendlyClientOptions & Pick<CalendlyAdapterTiming, "sleep">,
 ): BookingProviderAdapter {
-  return createCalendlyBookingAdapterFromClient(
-    createCalendlyClient(options),
-    options.now,
-  );
+  return createCalendlyBookingAdapterFromClient(createCalendlyClient(options), {
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+  });
 }

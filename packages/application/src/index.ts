@@ -3350,8 +3350,10 @@ export type {
   BookingSecretCipher,
   BookingSecretPurpose,
   BookingSubscription,
+  BookingSubscriptionReplacement,
   BookingSubscriptionRequest,
   BookingSyncClaim,
+  BookingSyncContext,
   BookingSyncContextStore,
   BookingSyncResult,
   BookingSyncStore,
@@ -4505,17 +4507,8 @@ export {
 } from "./client-connection.ts";
 export type { BookingRateLimit } from "./booking-sync/ports.ts";
 export {
-  calendlyCatchUpEmails,
-  calendlyCatchUpLimits,
-  decodeCalendlyCatchUpToken,
-  encodeCalendlyCatchUpToken,
-  hasCalendlyRequestRoom,
   listCalendlyChanges,
   type CalendlyCallResult,
-  type CalendlyCatchUpClient,
-  type CalendlyCatchUpLimits,
-  type CalendlyCatchUpPosition,
-  type CalendlyPage,
 } from "./booking-sync/calendly-catch-up.ts";
 export {
   googleCalendarFirstSyncDays,
@@ -4531,3 +4524,7 @@ export {
   type GoogleCalendarSyncStore,
   type GoogleCalendarTokenDependencies,
 } from "./booking-sync/google-calendar-sync.ts";
+export {
+  calendlyLinkOwnership,
+  type CalendlyLinkOwnership,
+} from "./booking-sync/calendly-link-ownership.ts";

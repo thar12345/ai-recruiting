@@ -140,16 +140,20 @@ function syncContext(
     "subscriptionCreator",
     "candidateEmails",
   ]);
-  readUuid(row.connectionPublicId);
-  readNullableString(row.subscriptionId);
-  readNullableString(row.subscriptionCreator);
+  const subscriptionId = readNullableString(row.subscriptionId);
+  const subscriptionCreator = readNullableString(row.subscriptionCreator);
   if (
+    subscriptionId === "" ||
+    subscriptionCreator === "" ||
     !Array.isArray(row.candidateEmails) ||
     row.candidateEmails.length > maximumCandidateEmails
   )
     fail();
   return {
     providerUserId: readNonEmptyString(row.providerUserId),
+    connectionPublicId: readUuid(row.connectionPublicId),
+    subscriptionId,
+    subscriptionCreator,
     candidateEmails: Object.freeze(
       row.candidateEmails
         .map(candidateEmail)
@@ -159,19 +163,28 @@ function syncContext(
 }
 
 function syncResultJson(result: BookingSyncResult): string {
-  // Only these keys reach the door: it saves no token, so none may ride along.
+  // Only these keys reach the door: it saves no credential, so none may ride
+  // along. The sync token is a provider position, not a secret.
   return JSON.stringify(
     result.outcome === "reconciled"
       ? {
           outcome: result.outcome,
           cursor: result.cursor,
           syncToken: result.syncToken,
+          subscriptionConfirmed: result.subscriptionConfirmed === true,
         }
-      : {
-          outcome: result.outcome,
-          errorCode: result.errorCode,
-          revoked: result.revoked,
-        },
+      : result.outcome === "deferred"
+        ? {
+            outcome: result.outcome,
+            cursor: result.cursor,
+            syncToken: result.syncToken,
+          }
+        : {
+            outcome: result.outcome,
+            errorCode: result.errorCode,
+            revoked: result.revoked,
+            syncToken: result.syncToken ?? null,
+          },
   );
 }
 
@@ -354,5 +367,28 @@ export function createBookingSyncRepository(
           ["settled", "claim_lost"] as const,
         ),
       ),
+    replaceBookingSubscription: (connectionId, claimToken, replacement) =>
+      run(async () => {
+        // Only these keys reach the door; the secret travels as its envelope.
+        const result = JSON.stringify({
+          subscriptionId: replacement.subscriptionId,
+          subscriptionCreator: replacement.subscriptionCreator,
+          webhookSecretEnvelope: envelope(replacement.webhookSecretEnvelope),
+        });
+        return readMember(
+          document(
+            await execute`select private.replace_booking_subscription(${identifier(connectionId)}::uuid, ${identifier(claimToken)}::uuid, ${result}::jsonb) as value`,
+          ),
+          ["replaced", "claim_lost"] as const,
+        );
+      }),
+    bookingSyncClaimIsLive: (connectionId, claimToken) =>
+      run(async () => {
+        const value = document(
+          await execute`select private.booking_sync_claim_is_live(${identifier(connectionId)}::uuid, ${identifier(claimToken)}::uuid) as value`,
+        );
+        if (typeof value !== "boolean") fail();
+        return value;
+      }),
   };
 }

@@ -753,6 +753,8 @@ function databaseHandle(
     loadBookingSyncClaim: vi.fn(),
     applyMeetingBooking: vi.fn(),
     loadBookingSyncContext: vi.fn(),
+    replaceBookingSubscription: vi.fn(),
+    bookingSyncClaimIsLive: vi.fn(),
     finishBookingSync: vi.fn(),
     claimGoogleCalendarSync: vi.fn(),
     requestDueGoogleCalendarSyncs: vi.fn(),

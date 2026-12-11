@@ -81,6 +81,7 @@ function hiringManager(value: unknown): BookingHiringManager {
       "lastErrorCode",
       "connectedAt",
       "emailMismatch",
+      "schedulingUrl",
     ]);
     connection = {
       id: readUuid(item.id),
@@ -99,6 +100,7 @@ function hiringManager(value: unknown): BookingHiringManager {
       lastErrorCode: readNullableString(item.lastErrorCode),
       connectedAt: readNullableTimestampText(item.connectedAt),
       emailMismatch: readBoolean(item.emailMismatch),
+      schedulingUrl: readNullableString(item.schedulingUrl),
     };
   }
   let invitation: BookingHiringManager["invitation"] = null;
@@ -119,11 +121,17 @@ function hiringManager(value: unknown): BookingHiringManager {
   return {
     email: readString(row.email),
     roles: row.roles.map((role: unknown) => {
-      const item = readRecord(role, ["roleId", "title", "linkTool"]);
+      const item = readRecord(role, [
+        "roleId",
+        "title",
+        "linkTool",
+        "schedulingUrl",
+      ]);
       return {
         roleId: readUuid(item.roleId),
         title: readString(item.title),
         linkTool: readNullableLinkTool(item.linkTool),
+        schedulingUrl: readNullableString(item.schedulingUrl),
       };
     }),
     connection,
@@ -266,7 +274,7 @@ export function createBookingConnectionRepository(
       run(async () =>
         connectionList(
           document(
-            await execute`select private.load_booking_connections(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(companyId)}::uuid) as value`,
+            await execute`select private.load_booking_connections_v2(${identifier(actor.actorMemberId)}::uuid, ${identifier(actor.actorAuthUserId)}::uuid, ${identifier(companyId)}::uuid) as value`,
           ),
         ),
       ),
