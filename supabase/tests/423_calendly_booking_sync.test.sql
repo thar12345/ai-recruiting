@@ -4,7 +4,7 @@
 -- and a sync context with the candidate emails a booking could match. A
 -- reconnect that may have removed the live subscription leaves it degraded.
 begin;
-select plan(120);
+select plan(129);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42300000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -583,6 +583,48 @@ select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(84),
 set local role provena_migrator;
 select is((select status::text from app.provider_connections where id = pg_temp.u(41)), 'degraded',
   'so the connection stays degraded');
+select ok((select subscription_lost_at is not null from app.booking_accounts
+  where provider_connection_id = pg_temp.u(41)), 'and its subscription is marked lost');
+update app.booking_accounts set reconcile_claim_token = pg_temp.u(87), reconcile_claimed_at = now()
+where provider_connection_id = pg_temp.u(41);
+set local role provena_worker;
+select is(private.finish_booking_sync(pg_temp.u(41), pg_temp.u(87),
+  '{"outcome":"reconciled","cursor":"2026-12-01T00:00:00Z","syncToken":null}'), 'settled',
+  'a later catch-up that read its bookings settles');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('status', status, 'error', last_error_code)
+  from app.provider_connections where id = pg_temp.u(41)),
+  '{"status":"degraded","error":"calendly_unavailable"}'::jsonb,
+  'but leaves a connection whose subscription is lost degraded with its error');
+select ok(pg_temp.unhealthy_open(pg_temp.u(41)), 'and its unhealthy task open');
+select pg_temp.claim_setup(pg_temp.u(41), pg_temp.u(88));
+set local role provena_worker;
+select is(private.settle_booking_connection_work(pg_temp.u(41), pg_temp.u(88), pg_catalog.jsonb_build_object(
+    'outcome', 'connected', 'accessTokenEnvelope', pg_temp.envelope('access2'),
+    'refreshTokenEnvelope', pg_temp.envelope('refresh2'), 'accessTokenExpiresAt', '2026-12-31T00:00:00Z',
+    'providerUserId', 'https://api.calendly.com/users/USERA', 'providerEmail', 'hm@example.test',
+    'subscriptionId', 'https://api.calendly.com/webhook_subscriptions/SUBA2',
+    'subscriptionCreator', 'https://api.calendly.com/users/USERA',
+    'webhookSecretEnvelope', pg_temp.envelope('secret2'))), 'settled', 'a later reconnect succeeds');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('status', c.status, 'lost', a.subscription_lost_at)
+  from app.provider_connections c join app.booking_accounts a on a.provider_connection_id = c.id
+  where c.id = pg_temp.u(41)),
+  '{"status":"connected","lost":null}'::jsonb, 'which clears the mark and connects it');
+select ok(not pg_temp.unhealthy_open(pg_temp.u(41)), 'and closes its unhealthy task');
+-- cal.com never marks a subscription lost, so a catch-up heals it as before.
+update app.provider_connections set status = 'degraded', last_error_code = 'calcom_unavailable'
+where id = pg_temp.u(42);
+update app.booking_accounts set reconcile_claim_token = pg_temp.u(89), reconcile_claimed_at = now()
+where provider_connection_id = pg_temp.u(42);
+set local role provena_worker;
+select is(private.finish_booking_sync(pg_temp.u(42), pg_temp.u(89),
+  '{"outcome":"reconciled","cursor":"2026-12-01T00:00:00Z","syncToken":null}'), 'settled',
+  'a cal.com catch-up settles');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_object('status', status, 'error', last_error_code)
+  from app.provider_connections where id = pg_temp.u(42)),
+  '{"status":"connected","error":null}'::jsonb, 'and a degraded cal.com connection is healthy again');
 
 select pg_temp.claim_setup(pg_temp.u(45), pg_temp.u(83));
 set local role provena_worker;

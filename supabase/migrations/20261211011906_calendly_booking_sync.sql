@@ -3,8 +3,10 @@
 -- creation naming its original, in either order. The worker gains a webhook
 -- target read that tells a removed connection from an unknown one, and a sync
 -- context read for the Calendly catch-up. A reconnect that fails after it may
--- have removed the live subscription leaves that connection degraded, and a
--- Calendly connection is never settled without its subscription's creator.
+-- have removed the live subscription leaves that connection degraded and
+-- marks the subscription lost, which keeps a catch-up from reporting it healthy
+-- until a setup replaces it. A Calendly connection is never settled
+-- without its subscription's creator.
 begin;
 
 set local lock_timeout = '5s';
@@ -19,6 +21,7 @@ begin
     or pg_catalog.to_regclass('app.candidacy_booking_refs') is null
     or pg_catalog.to_regprocedure('private.apply_meeting_booking(uuid,jsonb,uuid)') is null
     or pg_catalog.to_regprocedure('private.settle_booking_connection_work(uuid,uuid,jsonb)') is null
+    or pg_catalog.to_regprocedure('private.finish_booking_sync(uuid,uuid,jsonb)') is null
     or pg_catalog.to_regprocedure('private.booking_identifier_is_valid(text,text,text)') is null
     or pg_catalog.to_regprocedure('private.schedule_candidacy_from_booking(uuid,uuid,app.actor_kind,uuid,uuid,text,uuid)') is null
     or pg_catalog.to_regprocedure('private.load_booking_webhook_secret(text,uuid)') is null then
@@ -26,6 +29,11 @@ begin
   end if;
 end
 $check$;
+
+alter table app.booking_accounts add column subscription_lost_at timestamptz;
+
+comment on column app.booking_accounts.subscription_lost_at is
+  'When a reconnect that removes the old subscription before creating its own failed, so the subscription the row names may be gone. While set, a catch-up never reports the connection healthy. A successful setup or a teardown clears it.';
 
 -- Calendly cancels the original invitee of a reschedule and names the new
 -- one. A stored row moves onto the successor's uid at once, keeping its time
@@ -405,7 +413,7 @@ begin
       subscription_creator = p_result->>'subscriptionCreator',
       subscription_resource_id = p_result->>'subscriptionResourceId',
       subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
-      sync_token = p_result->>'syncToken',
+      sync_token = p_result->>'syncToken', subscription_lost_at = null,
       -- A catch-up still running holds the replaced credential, so it loses its
       -- claim rather than writing that credential over this one.
       reconcile_claim_token = null, reconcile_claimed_at = null,
@@ -434,6 +442,7 @@ begin
       subscription_creator = p_result->>'subscriptionCreator',
       subscription_resource_id = p_result->>'subscriptionResourceId',
       subscription_expires_at = (p_result->>'subscriptionExpiresAt')::timestamptz,
+      subscription_lost_at = null,
       reconcile_claim_token = null, reconcile_claimed_at = null,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
@@ -460,7 +469,7 @@ begin
       access_token_envelope = null, refresh_token_envelope = null, access_token_expires_at = null,
       subscription_id = null, webhook_secret_envelope = null, subscription_creator = null,
       subscription_resource_id = null, subscription_expires_at = null, sync_token = null,
-      token_lease_token = null, token_lease_expires_at = null,
+      subscription_lost_at = null, token_lease_token = null, token_lease_expires_at = null,
       -- A catch-up still running loses its claim, so it cannot write a token
       -- back once the secrets are gone.
       reconcile_claim_token = null, reconcile_claimed_at = null, updated_at = now_value
@@ -489,6 +498,8 @@ begin
         then null else reconcile_claim_token end,
       reconcile_claimed_at = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
         then null else reconcile_claimed_at end,
+      subscription_lost_at = case when coalesce((p_result->>'subscriptionAtRisk')::boolean, false)
+        then coalesce(subscription_lost_at, now_value) else subscription_lost_at end,
       updated_at = now_value
     where provider_connection_id = p_connection_id;
     update app.provider_connections set
@@ -529,7 +540,64 @@ end
 $function$;
 
 comment on function private.settle_booking_connection_work(uuid, uuid, jsonb) is
-  'Worker door. Fenced on the claim token: records a finished setup (tokens, provider user and email, subscription and its provider-specific detail), a teardown, or a failure; a failed reconnect that may have removed the live subscription leaves the connection degraded. Returns settled or claim_lost. Worker only.';
+  'Worker door. Fenced on the claim token: records a finished setup (tokens, provider user and email, subscription and its provider-specific detail), a teardown, or a failure; a failed reconnect that may have removed the live subscription leaves the connection degraded and marks the subscription lost, and a successful setup or a teardown clears that mark. Returns settled or claim_lost. Worker only.';
+
+create or replace function private.finish_booking_sync(p_connection_id uuid, p_claim_token uuid, p_result jsonb)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  account app.booking_accounts%rowtype;
+  now_value timestamptz := pg_catalog.transaction_timestamp();
+  error_code text := p_result->>'errorCode';
+begin
+  select * into account from app.booking_accounts where provider_connection_id = p_connection_id for update;
+  if account.provider_connection_id is null or account.reconcile_claim_token is distinct from p_claim_token then
+    return 'claim_lost';
+  end if;
+  if error_code is not null and error_code !~ '^[a-z][a-z0-9_]{0,63}$' then
+    raise exception 'booking sync error code is invalid';
+  end if;
+  if p_result->>'outcome' = 'reconciled' then
+    if p_result->>'syncToken' is not null and (account.provider <> 'google_calendar'
+      or not (p_result->>'syncToken' ~ '^[[:graph:]]+$' and pg_catalog.length(p_result->>'syncToken') <= 2048)) then
+      raise exception 'booking sync token is malformed';
+    end if;
+    update app.booking_accounts set reconcile_claim_token = null, reconcile_claimed_at = null,
+      reconciled_at = now_value,
+      booking_cursor = greatest(booking_cursor, (p_result->>'cursor')::timestamptz),
+      sync_token = coalesce(p_result->>'syncToken', sync_token),
+      updated_at = now_value
+    where provider_connection_id = p_connection_id;
+    -- Reading bookings says nothing of the subscription: one marked lost keeps
+    -- the connection degraded with its error until a setup replaces it.
+    update app.provider_connections set
+      status = case when account.subscription_lost_at is null then 'connected'::app.connection_status
+        else status end,
+      last_health_check_at = now_value,
+      last_error_code = case when account.subscription_lost_at is null then null else last_error_code end,
+      updated_at = now_value
+    where id = p_connection_id and status in ('connected', 'degraded');
+    return 'settled';
+  end if;
+  update app.booking_accounts set reconcile_claim_token = null, reconcile_claimed_at = null,
+    reconciled_at = now_value, updated_at = now_value
+  where provider_connection_id = p_connection_id;
+  update app.provider_connections set
+    status = case when coalesce((p_result->>'revoked')::boolean, false) then 'revoked'::app.connection_status
+      else 'degraded'::app.connection_status end,
+    revoked_at = case when coalesce((p_result->>'revoked')::boolean, false) then now_value else revoked_at end,
+    last_health_check_at = now_value, last_error_code = coalesce(error_code, 'booking_sync_failed'),
+    updated_at = now_value
+  where id = p_connection_id and status in ('connected', 'degraded');
+  return 'settled';
+end
+$function$;
+
+comment on function private.finish_booking_sync(uuid, uuid, jsonb) is
+  'Worker door. Fenced on the catch-up claim: advances the cursor (and Google sync token) and marks the connection healthy unless its subscription is marked lost, or marks it degraded or revoked. Tokens are saved only through store_booking_tokens. Returns settled or claim_lost. Worker only.';
 
 revoke all on function private.apply_meeting_booking_successor(uuid, text, text, text, text, timestamptz, timestamptz)
   from public, anon, authenticated, service_role, authenticator, supabase_auth_admin, provena_web, provena_worker,

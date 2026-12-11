@@ -297,6 +297,25 @@ describe("Calendly booking adapter", () => {
       expect(fake.subscriptions()).toHaveLength(0);
     });
 
+    it("fails setup the same way when removing a creatorless subscription fails", async () => {
+      const { fake, adapter, tokens } = setup();
+      const profile = await profileOf(adapter, tokens.accessToken);
+      fake.omitCreatorNext();
+      fake.failNext("webhook_subscription_delete", 503);
+      await expect(
+        adapter.createSubscription(tokens.accessToken, {
+          authKind: "oauth",
+          callbackUrl,
+          secret,
+          profile,
+        }),
+      ).resolves.toEqual({
+        outcome: "failed",
+        errorCode: "calendly_subscription_creator_missing",
+        retryable: false,
+      });
+    });
+
     it("replaces its own earlier subscription and leaves another URL's alone", async () => {
       const { fake, adapter, tokens } = setup();
       const profile = await profileOf(adapter, tokens.accessToken);
