@@ -190,13 +190,19 @@ the adapter's `listChanges` and
    events read before it: reconnecting cannot fix candidate data, so the
    connection stays healthy and later candidates are still reached. The same
    code on three candidates in a row is a fault of the whole connection, not
-   of their data: the run then ends degraded with that code, keeping the
-   position where the streak began. A failure worth retrying (a 5xx, a
-   timeout) ends the run degraded too, after replaying what it read and
-   storing where it stopped; when the resumed candidate fails that way again
-   before the next run has moved, it is skipped like a data fault, so one
-   candidate that keeps timing out never pins the Company. The run's result
-   counts the candidates skipped (`skippedCandidates`).
+   of their data: the run then ends degraded with that code and stores the
+   position past the third, so the next run moves on. A fault of the whole
+   connection fails the next three too and keeps it degraded; so does a run
+   that reaches the end of the list without reading any candidate, every one
+   it tried failing with the same code, which also means a Company whose only
+   candidates all fail that way stays degraded. A failure worth retrying (a
+   5xx, a timeout) ends the run degraded too, after replaying what it read and
+   storing where it stopped, so the next run retries that candidate. It is
+   skipped like a data fault in one case only: the run resumed at a stored
+   position past the cycle's start, and its very first candidate fails that
+   way again before anything was read. A run from the cycle's start never
+   skips a candidate for a retryable failure. The run's result counts the
+   candidates skipped (`skippedCandidates`).
 5. The call returns where it stopped, `calendly.v1.<email index>.<event offset>`,
    as the next position. `private.finish_booking_sync` stores it as the
    account's `sync_token`, and the next run resumes from it. A run whose

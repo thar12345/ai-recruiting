@@ -212,10 +212,10 @@ export async function listCalendlyChanges<
   let waited = false;
   let rateLimit: BookingRateLimit | null = null;
   let skippedCandidates = 0;
+  let readAnyCandidate = false;
   let faultStreak: Readonly<{
     errorCode: string;
     candidates: number;
-    from: CalendlyCatchUpPosition;
   }> | null = null;
 
   const progressed = () =>
@@ -247,14 +247,13 @@ export async function listCalendlyChanges<
    * on a failure that should mark the connection unhealthy, that failure. */
   const page = (
     failure: Readonly<{ errorCode: string }> | null = null,
-    at: CalendlyCatchUpPosition = { emailIndex, eventOffset },
   ): BookingProviderResult<BookingChangePage> => ({
     outcome: "ok",
     value: {
       changes,
       nextPageToken: null,
       nextCursor: encodeCalendlyCatchUpToken(
-        at.emailIndex < emails.length ? at : start,
+        emailIndex < emails.length ? { emailIndex, eventOffset } : start,
       ),
       rateLimit,
       skippedCandidates,
@@ -288,22 +287,35 @@ export async function listCalendlyChanges<
   // cycle, the events read before it are kept, and the next cycle tries it
   // again. Connection refusals and credential refusals still end the run.
   //
-  // A failure worth retrying (a 5xx, a timeout) after the run has moved ends
-  // the run at that candidate, keeping its position. The same failure before
-  // the run has moved is the candidate the last run stopped at failing again,
-  // so it is skipped like a fault in its data: one candidate whose requests
-  // keep timing out can then never pin the Company at that email.
+  // A failure worth retrying (a 5xx, a timeout) ends the run unhealthy at
+  // that candidate, keeping its position, so the next run retries it. One
+  // case is skipped like a fault in its data instead: the run resumed at a
+  // stored position past the cycle's start and its very first candidate
+  // fails that way again before anything was read. That is most likely the
+  // candidate the last run stopped at, and skipping it keeps one candidate
+  // whose requests keep timing out from pinning the Company at its email. A
+  // run from the cycle's start never skips that way.
   //
   // The same code on several candidates in a row is no longer about their
   // data: a response Calendly changed shape for, or a refusal of the user, fails
-  // every candidate alike. Consecutive candidates rather than every candidate
-  // of the run decide it, so one bad address never marks a connection with few
-  // candidates unhealthy, while a fault for everyone stops at the third
-  // candidate it reaches, keeping the position where the streak began.
+  // every candidate alike. Consecutive candidates decide it, so one bad
+  // address among candidates that read never marks the connection unhealthy,
+  // while a fault for everyone stops at the third candidate it reaches (a run
+  // that meets fewer before the list ends is handled after the loop). The run then ends unhealthy but stores the position
+  // past the third, so the next run moves on: a fault of the whole connection
+  // fails the next three as well and keeps the connection degraded, while three
+  // bad addresses side by side no longer pin every run to them.
+  const resumedMidCycle =
+    from.emailIndex !== start.emailIndex ||
+    from.eventOffset !== start.eventOffset;
   const candidateFault = (
     result: Exclude<CalendlyCallResult<unknown>, { outcome: "ok" }>,
   ): result is Extract<CalendlyCallResult<unknown>, { outcome: "failed" }> =>
-    result.outcome === "failed" && (!result.retryable || !progressed());
+    result.outcome === "failed" &&
+    (!result.retryable || (resumedMidCycle && !progressed()));
+  // Read through a function: the streak is updated inside closures, which
+  // flow analysis at the end of the loop does not see.
+  const endingStreak = (): typeof faultStreak => faultStreak;
   const skipEmail = () => {
     emailIndex += 1;
     eventOffset = 0;
@@ -317,11 +329,11 @@ export async function listCalendlyChanges<
     faultStreak =
       faultStreak?.errorCode === errorCode
         ? { ...faultStreak, candidates: faultStreak.candidates + 1 }
-        : { errorCode, candidates: 1, from: { emailIndex, eventOffset } };
-    if (faultStreak.candidates >= runWideFaultCandidates)
-      return page({ errorCode }, faultStreak.from);
+        : { errorCode, candidates: 1 };
     skipEmail();
-    return null;
+    return faultStreak.candidates >= runWideFaultCandidates
+      ? page({ errorCode })
+      : null;
   };
 
   emails: while (emailIndex < emails.length) {
@@ -347,6 +359,7 @@ export async function listCalendlyChanges<
         continue emails;
       }
       rateLimit = events.rateLimit ?? rateLimit;
+      readAnyCandidate = true;
 
       const items = events.value.items;
       for (
@@ -395,6 +408,19 @@ export async function listCalendlyChanges<
     skipEmail();
   }
 
+  // Fewer than three candidates can be left before the cycle wraps. A run that
+  // reached the end of the list without reading a single candidate, every one
+  // it tried failing with the same code, is the same fault of the connection
+  // cut short, and ends unhealthy rather than marking it healthy until the
+  // next run meets the streak again.
+  const streak = endingStreak();
+  if (
+    emailIndex >= emails.length &&
+    !readAnyCandidate &&
+    streak !== null &&
+    streak.candidates === skippedCandidates
+  )
+    return page({ errorCode: streak.errorCode });
   return page();
 }
 

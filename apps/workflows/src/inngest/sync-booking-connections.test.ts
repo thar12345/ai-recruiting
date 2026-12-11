@@ -546,12 +546,22 @@ describe("reconcile-calcom-bookings-v1 with Calendly", () => {
       outcomes: { failed: 1 },
       skippedCandidates: 3,
     });
-    const streakStart = "calendly.v1.0.0";
+    const pastStreak = "calendly.v1.3.0";
     expect(r.state).toMatchObject({
       status: "degraded",
       errorCode: "calendly_response_invalid",
     });
-    expect(r.state.syncToken).toBe(streakStart);
+    expect(r.state.syncToken).toBe(pastStreak);
+
+    // The two candidates left before the cycle wraps fail alike too, so the
+    // connection stays degraded rather than turning healthy for an hour.
+    const second = await r.hour();
+    expect(second).toMatchObject({
+      outcomes: { failed: 1 },
+      skippedCandidates: 2,
+    });
+    expect(r.state.status).toBe("degraded");
+    expect(r.state.syncToken).toBe("calendly.v1.0.0");
     expect(r.applied).toEqual([]);
   });
 
