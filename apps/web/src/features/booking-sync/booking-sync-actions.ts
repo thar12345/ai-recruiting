@@ -11,13 +11,17 @@ import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
-import { loadCalcomWebRuntime } from "./calcom-runtime.server";
-import { createCalcomToken } from "./calcom-token.server";
+import { bookingConnectionPath } from "./booking-oauth-return";
+import {
+  loadBookingWebRuntimes,
+  offeredBookingProviders,
+} from "./booking-runtime.server";
+import { createBookingToken } from "./booking-token.server";
 import type {
-  CalcomDisconnectState,
-  CalcomInviteState,
-  CalcomResolveState,
-} from "./calcom-view";
+  BookingDisconnectState,
+  BookingInviteState,
+  MeetingBookingResolveState,
+} from "./booking-sync-view";
 
 const inviteSchema = z
   .object({
@@ -57,22 +61,22 @@ function refreshCompany(): void {
   }
 }
 
-export async function inviteCalcomAction(
-  _previous: CalcomInviteState,
+export async function inviteBookingAction(
+  _previous: BookingInviteState,
   form: FormData,
-): Promise<CalcomInviteState> {
+): Promise<BookingInviteState> {
   const actor = await requireActiveMember();
   const parsed = inviteSchema.safeParse(fields(form));
   if (!parsed.success) return { status: "error", code: "invalid" };
-  if (loadCalcomWebRuntime() === null)
+  if (offeredBookingProviders(loadBookingWebRuntimes()).length === 0)
     return { status: "error", code: "unavailable" };
   let database: Database | undefined;
   try {
-    const link = createCalcomToken();
+    const link = createBookingToken();
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.createCalcomInvitation(
+    const result = await database.createBookingInvitation(
       { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
       {
         companyId: parsed.data.companyId,
@@ -87,7 +91,7 @@ export async function inviteCalcomAction(
         refreshCompany();
         return {
           status: "success",
-          connectionPath: `/connect/calcom/${link.token}`,
+          connectionPath: bookingConnectionPath(link.token),
           email: parsed.data.email,
         };
       case "actor_forbidden":
@@ -106,10 +110,10 @@ export async function inviteCalcomAction(
   }
 }
 
-export async function disconnectCalcomAction(
-  _previous: CalcomDisconnectState,
+export async function disconnectBookingAction(
+  _previous: BookingDisconnectState,
   form: FormData,
-): Promise<CalcomDisconnectState> {
+): Promise<BookingDisconnectState> {
   const actor = await requireActiveMember();
   const parsed = disconnectSchema.safeParse(fields(form));
   if (!parsed.success) return { status: "error", code: "invalid" };
@@ -119,7 +123,7 @@ export async function disconnectCalcomAction(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.disconnectCalcomConnection(
+    const result = await database.disconnectBookingConnection(
       { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
       { connectionId: parsed.data.connectionId, correlationId },
     );
@@ -151,10 +155,10 @@ export async function disconnectCalcomAction(
   }
 }
 
-export async function resolveCalcomBookingAction(
-  _previous: CalcomResolveState,
+export async function resolveMeetingBookingAction(
+  _previous: MeetingBookingResolveState,
   form: FormData,
-): Promise<CalcomResolveState> {
+): Promise<MeetingBookingResolveState> {
   const actor = await requireActiveMember();
   const parsed = resolveSchema.safeParse(fields(form));
   if (!parsed.success) return { status: "error", code: "invalid" };
@@ -163,7 +167,7 @@ export async function resolveCalcomBookingAction(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.resolveCalcomBooking(
+    const result = await database.resolveMeetingBooking(
       { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
       {
         bookingId: parsed.data.bookingId,

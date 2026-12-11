@@ -1,0 +1,109 @@
+import type {
+  BookingConnectionList,
+  PublicBookingInvitation,
+} from "@provena/application";
+import type { BookingLinkTool, BookingProvider } from "@provena/contracts";
+
+export type BookingConnectionsData =
+  | Readonly<{
+      status: "ready";
+      view: Extract<BookingConnectionList, { outcome: "loaded" }>;
+    }>
+  | Readonly<{ status: "not_configured" | "not_found" | "unavailable" }>;
+
+/** A provider this deployment offers on the hiring manager's page. */
+export type OfferedBookingProvider = Readonly<{
+  provider: BookingProvider;
+  oauth: boolean;
+  apiKey: boolean;
+}>;
+
+export type PublicBookingInvitationData =
+  | Readonly<{
+      status: "ready";
+      view: Extract<PublicBookingInvitation, { outcome: "loaded" }>;
+      providers: readonly OfferedBookingProvider[];
+    }>
+  | Readonly<{ status: "unavailable" }>;
+
+export type BookingInviteState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "success"; connectionPath: string; email: string }>
+  | Readonly<{
+      status: "error";
+      code: "invalid" | "forbidden" | "not_found" | "unavailable";
+    }>;
+
+export type BookingDisconnectState =
+  | Readonly<{ status: "idle" | "success" }>
+  | Readonly<{
+      status: "error";
+      code: "invalid" | "forbidden" | "not_found" | "unavailable";
+    }>;
+
+export type PublicBookingState =
+  | Readonly<{ status: "idle" | "pending" | "disconnected" }>
+  | Readonly<{ status: "error"; code: "invalid_key" | "unavailable" }>
+  | Readonly<{
+      status: "error";
+      code: "already_connected_other_provider";
+      /** The provider live for the hiring manager, when it could be read. */
+      liveProvider: BookingProvider | null;
+    }>;
+
+export const idleBookingInviteState: BookingInviteState = Object.freeze({
+  status: "idle",
+});
+export const idleBookingDisconnectState: BookingDisconnectState = Object.freeze(
+  { status: "idle" },
+);
+export const idlePublicBookingState: PublicBookingState = Object.freeze({
+  status: "idle",
+});
+
+export type MeetingBookingResolveState =
+  | Readonly<{ status: "idle" | "success" }>
+  | Readonly<{
+      status: "error";
+      code: "invalid" | "forbidden" | "not_found" | "conflict" | "unavailable";
+    }>;
+
+export const idleMeetingBookingResolveState: MeetingBookingResolveState =
+  Object.freeze({ status: "idle" });
+
+/** The query the OAuth callback adds when setup was refused because another
+ * provider is live for the hiring manager. */
+export const otherProviderRefusalQuery = Object.freeze({
+  name: "setup",
+  value: "other_provider",
+});
+
+/**
+ * Whether a connection sees the bookings a Role's link makes. A Google
+ * Calendar connection sees every meeting that lands on the calendar, whatever
+ * tool booked it; an unknown link tool gives nothing to compare.
+ */
+export function linkToolFitsConnection(
+  linkTool: BookingLinkTool | null,
+  provider: BookingProvider,
+): boolean {
+  return (
+    linkTool === null || provider === "google_calendar" || linkTool === provider
+  );
+}
+
+/** Catalogue keys under `Product.BookingSync.providers`, one per provider, so
+ * a provider added to the contract fails to compile until it has a name. */
+export const bookingProviderLabelKeys = Object.freeze({
+  calcom: "calcom",
+  calendly: "calendly",
+  google_calendar: "google_calendar",
+} as const satisfies Record<BookingProvider, string>);
+
+/** Catalogue keys under `Product.BookingSync.linkTools`. */
+export const bookingLinkToolLabelKeys = Object.freeze({
+  calcom: "calcom",
+  calendly: "calendly",
+  google_calendar: "google_calendar",
+  other: "other",
+} as const satisfies Record<BookingLinkTool, string>);

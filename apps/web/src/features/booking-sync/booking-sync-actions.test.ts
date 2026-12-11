@@ -12,11 +12,13 @@ const mocks = vi.hoisted(() => ({
   submit: vi.fn(),
   begin: vi.fn(),
   publicDisconnect: vi.fn(),
+  loadInvitation: vi.fn(),
   resolve: vi.fn(),
   revalidate: vi.fn(),
   wake: vi.fn(),
   redirect: vi.fn(),
   cookieSet: vi.fn(),
+  runtimes: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/require-member", () => ({
@@ -34,19 +36,27 @@ vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ set: mocks.cookieSet }),
 }));
+vi.mock("./booking-runtime.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./booking-runtime.server")>()),
+  loadBookingWebRuntimes: mocks.runtimes,
+}));
 
-import { createCalcomSecretCipher } from "@provena/integrations/calcom/ingress";
+import { createBookingSecretCipher } from "@provena/integrations/booking-sync/ingress";
+
+const { loadBookingWebRuntimes: realRuntimes } = await vi.importActual<
+  typeof import("./booking-runtime.server")
+>("./booking-runtime.server");
 
 import {
-  disconnectCalcomAction,
-  inviteCalcomAction,
-  resolveCalcomBookingAction,
-} from "./calcom-actions";
+  disconnectBookingAction,
+  inviteBookingAction,
+  resolveMeetingBookingAction,
+} from "./booking-sync-actions";
 import {
-  disconnectCalcomPublicAction,
-  startCalcomOAuthAction,
+  disconnectBookingPublicAction,
+  startBookingOAuthAction,
   submitCalcomApiKeyAction,
-} from "./public-calcom-actions";
+} from "./public-booking-actions";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const authId = "00000000-0000-4000-8000-000000000002";
@@ -56,6 +66,27 @@ const token = "x".repeat(43);
 const key = randomBytes(32).toString("base64");
 const apiKey = "cal_live_0123456789abcdef";
 
+const oauthConfig = {
+  appOrigin: "https://app.example.test",
+  databaseUrl: "postgresql://test-only",
+  calcomTokenEncryptionKey: key,
+  calcomOAuth: { clientId: "client", clientSecret: "secret" },
+};
+
+function invitation(liveProvider: string | null) {
+  return {
+    outcome: "loaded",
+    invitationId: id,
+    companyName: "Synthetic Co",
+    email: "manager@example.test",
+    expiresAt: "2026-12-20T00:00:00Z",
+    status: "pending",
+    errorCode: null,
+    provider: null,
+    liveProvider,
+  };
+}
+
 function form(value: Record<string, string>) {
   const data = new FormData();
   for (const [name, item] of Object.entries(value)) data.set(name, item);
@@ -64,6 +95,7 @@ function form(value: Record<string, string>) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.runtimes.mockImplementation(realRuntimes);
   mocks.actor.mockResolvedValue({ id, authUserId: authId });
   mocks.config.mockReturnValue({
     appOrigin: "https://app.example.test",
@@ -73,12 +105,13 @@ beforeEach(() => {
   mocks.close.mockResolvedValue(undefined);
   mocks.create.mockReturnValue({
     close: mocks.close,
-    createCalcomInvitation: mocks.invite,
-    disconnectCalcomConnection: mocks.disconnect,
+    createBookingInvitation: mocks.invite,
+    disconnectBookingConnection: mocks.disconnect,
     submitCalcomApiKey: mocks.submit,
-    beginCalcomOAuth: mocks.begin,
-    disconnectCalcomByInvitation: mocks.publicDisconnect,
-    resolveCalcomBooking: mocks.resolve,
+    beginBookingOAuth: mocks.begin,
+    disconnectBookingByInvitation: mocks.publicDisconnect,
+    loadBookingInvitation: mocks.loadInvitation,
+    resolveMeetingBooking: mocks.resolve,
   });
   mocks.invite.mockResolvedValue({
     outcome: "accepted",
@@ -92,9 +125,9 @@ beforeEach(() => {
   });
 });
 
-describe("cal.com Member commands", () => {
+describe("booking sync Member commands", () => {
   it("stores only the hash of a fresh link and returns the path once", async () => {
-    const result = await inviteCalcomAction(
+    const result = await inviteBookingAction(
       idle,
       form({ companyId: id, email: "Lee@Example.com", idempotencyKey: id }),
     );
@@ -102,7 +135,7 @@ describe("cal.com Member commands", () => {
     if (result.status !== "success") throw new Error("expected success");
     const linkToken = result.connectionPath.split("/").at(-1) ?? "";
     expect(result.connectionPath).toMatch(
-      /^\/connect\/calcom\/[A-Za-z0-9_-]{43}$/u,
+      /^\/connect\/calendar\/[A-Za-z0-9_-]{43}$/u,
     );
     const [actor, command] = mocks.invite.mock.calls[0] ?? [];
     expect(actor).toEqual({ actorMemberId: id, actorAuthUserId: authId });
@@ -126,7 +159,7 @@ describe("cal.com Member commands", () => {
       },
     ],
   ])("refuses malformed input before opening the database", async (value) => {
-    await expect(inviteCalcomAction(idle, form(value))).resolves.toEqual({
+    await expect(inviteBookingAction(idle, form(value))).resolves.toEqual({
       status: "error",
       code: "invalid",
     });
@@ -141,7 +174,7 @@ describe("cal.com Member commands", () => {
     ] as const) {
       mocks.invite.mockResolvedValueOnce({ outcome });
       await expect(
-        inviteCalcomAction(
+        inviteBookingAction(
           idle,
           form({ companyId: id, email: "lee@example.com", idempotencyKey: id }),
         ),
@@ -149,7 +182,7 @@ describe("cal.com Member commands", () => {
     }
     mocks.config.mockReturnValue({ databaseUrl: "postgresql://test-only" });
     await expect(
-      inviteCalcomAction(
+      inviteBookingAction(
         idle,
         form({ companyId: id, email: "lee@example.com", idempotencyKey: id }),
       ),
@@ -159,7 +192,7 @@ describe("cal.com Member commands", () => {
   it("checks the Member before anything else", async () => {
     mocks.actor.mockRejectedValue(new Error("NEXT_REDIRECT"));
     await expect(
-      disconnectCalcomAction(idle, form({ connectionId: id })),
+      disconnectBookingAction(idle, form({ connectionId: id })),
     ).rejects.toThrow("NEXT_REDIRECT");
     expect(mocks.create).not.toHaveBeenCalled();
   });
@@ -170,7 +203,7 @@ describe("cal.com Member commands", () => {
       outboxEventId: outbox,
     });
     await expect(
-      disconnectCalcomAction(idle, form({ connectionId: id })),
+      disconnectBookingAction(idle, form({ connectionId: id })),
     ).resolves.toEqual({
       status: "success",
     });
@@ -179,7 +212,7 @@ describe("cal.com Member commands", () => {
     );
     mocks.disconnect.mockRejectedValue(new Error("db"));
     await expect(
-      disconnectCalcomAction(idle, form({ connectionId: id })),
+      disconnectBookingAction(idle, form({ connectionId: id })),
     ).resolves.toEqual({
       status: "error",
       code: "unavailable",
@@ -193,7 +226,7 @@ describe("resolving an ambiguous booking", () => {
   it("links to the chosen candidacy and dismisses without one", async () => {
     mocks.resolve.mockResolvedValue({ outcome: "accepted" });
     await expect(
-      resolveCalcomBookingAction(
+      resolveMeetingBookingAction(
         idle,
         form({ bookingId: id, action: "link", candidacyId: candidacy }),
       ),
@@ -207,7 +240,7 @@ describe("resolving an ambiguous booking", () => {
       }),
     );
     await expect(
-      resolveCalcomBookingAction(
+      resolveMeetingBookingAction(
         idle,
         form({ bookingId: id, action: "dismiss" }),
       ),
@@ -226,7 +259,7 @@ describe("resolving an ambiguous booking", () => {
       { bookingId: "nope", action: "dismiss" },
     ])
       await expect(
-        resolveCalcomBookingAction(idle, form(value)),
+        resolveMeetingBookingAction(idle, form(value)),
       ).resolves.toEqual({ status: "error", code: "invalid" });
     expect(mocks.create).not.toHaveBeenCalled();
   });
@@ -240,7 +273,7 @@ describe("resolving an ambiguous booking", () => {
     ] as const) {
       mocks.resolve.mockResolvedValueOnce({ outcome });
       await expect(
-        resolveCalcomBookingAction(
+        resolveMeetingBookingAction(
           idle,
           form({ bookingId: id, action: "dismiss" }),
         ),
@@ -248,7 +281,7 @@ describe("resolving an ambiguous booking", () => {
     }
     mocks.resolve.mockRejectedValueOnce(new Error("db"));
     await expect(
-      resolveCalcomBookingAction(
+      resolveMeetingBookingAction(
         idle,
         form({ bookingId: id, action: "dismiss" }),
       ),
@@ -256,7 +289,7 @@ describe("resolving an ambiguous booking", () => {
   });
 });
 
-describe("cal.com public link commands", () => {
+describe("booking sync public link commands", () => {
   it("encrypts the pasted key before it reaches the database", async () => {
     await expect(
       submitCalcomApiKeyAction(idle, form({ token, apiKey: ` ${apiKey} ` })),
@@ -265,7 +298,7 @@ describe("cal.com public link commands", () => {
     expect(hash).toBe(createHash("sha256").update(token).digest("hex"));
     expect(envelope).not.toContain(apiKey);
     expect(
-      createCalcomSecretCipher([{ version: 1, key }]).decrypt(
+      createBookingSecretCipher("calcom", [{ version: 1, key }]).decrypt(
         "api_key",
         envelope,
       ),
@@ -289,43 +322,140 @@ describe("cal.com public link commands", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it("offers no OAuth without the client pair", async () => {
+  it("offers no OAuth without the client pair or for a provider with no runtime", async () => {
     await expect(
-      startCalcomOAuthAction(idle, form({ token })),
+      startBookingOAuthAction(idle, form({ token, provider: "calcom" })),
     ).resolves.toEqual({
       status: "error",
       code: "unavailable",
     });
+    mocks.config.mockReturnValue(oauthConfig);
+    for (const provider of ["calendly", "google_calendar", "zoom"])
+      await expect(
+        startBookingOAuthAction(idle, form({ token, provider })),
+      ).resolves.toEqual({ status: "error", code: "unavailable" });
+    await expect(
+      startBookingOAuthAction(idle, form({ token })),
+    ).resolves.toEqual({ status: "error", code: "unavailable" });
     expect(mocks.begin).not.toHaveBeenCalled();
   });
 
   it("records a hashed state and encrypted verifier, then redirects to cal.com", async () => {
-    mocks.config.mockReturnValue({
-      appOrigin: "https://app.example.test",
-      databaseUrl: "postgresql://test-only",
-      calcomTokenEncryptionKey: key,
-      calcomOAuth: { clientId: "client", clientSecret: "secret" },
-    });
+    mocks.config.mockReturnValue(oauthConfig);
     mocks.begin.mockResolvedValue({ outcome: "accepted" });
-    await startCalcomOAuthAction(idle, form({ token }));
+    await startBookingOAuthAction(idle, form({ token, provider: "calcom" }));
     const target = new URL(String(mocks.redirect.mock.calls[0]?.[0]));
     expect(target.origin).toBe("https://app.cal.com");
     expect(target.searchParams.get("redirect_uri")).toBe(
       "https://app.example.test/connect/calcom/callback",
     );
     const state = target.searchParams.get("state") ?? "";
-    expect(mocks.begin.mock.calls[0]?.[1]).toBe(
-      createHash("sha256").update(state).digest("hex"),
-    );
+    const [provider, command] = mocks.begin.mock.calls[0] ?? [];
+    expect(provider).toBe("calcom");
+    expect(command).toMatchObject({
+      tokenHash: createHash("sha256").update(token).digest("hex"),
+      stateHash: createHash("sha256").update(state).digest("hex"),
+    });
+    expect(
+      createBookingSecretCipher("calcom", [{ version: 1, key }]).decrypt(
+        "pkce_verifier",
+        command.verifierEnvelope,
+      ),
+    ).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+    // Scoped to the callback alone: a /connect path would send the link
+    // token to every other connect page.
+    expect(mocks.cookieSet).toHaveBeenCalledTimes(1);
     expect(mocks.cookieSet).toHaveBeenCalledWith(
       "provena_calcom_connect",
       token,
-      expect.objectContaining({
+      {
         httpOnly: true,
-        path: "/connect/calcom",
+        maxAge: 600,
+        path: "/connect/calcom/callback",
+        sameSite: "lax",
         secure: true,
-      }),
+      },
     );
+  });
+
+  it("hands the attempt's PKCE verifier to the provider's consent URL", async () => {
+    mocks.config.mockReturnValue(oauthConfig);
+    mocks.begin.mockResolvedValue({ outcome: "accepted" });
+    const real = realRuntimes().calcom;
+    if (real?.oauth == null) throw new Error("expected cal.com OAuth");
+    const authorizationUrl = vi.fn<
+      (state: string, verifier: string) => `https://${string}`
+    >((state) => `https://consent.example.test/?state=${state}`);
+    mocks.runtimes.mockReturnValue({
+      calcom: { ...real, oauth: { ...real.oauth, authorizationUrl } },
+    });
+    await startBookingOAuthAction(idle, form({ token, provider: "calcom" }));
+    const [state, verifier] = authorizationUrl.mock.calls[0] ?? [];
+    const [, command] = mocks.begin.mock.calls[0] ?? [];
+    expect(command.stateHash).toBe(
+      createHash("sha256")
+        .update(state ?? "")
+        .digest("hex"),
+    );
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+    expect(
+      createBookingSecretCipher("calcom", [{ version: 1, key }]).decrypt(
+        "pkce_verifier",
+        command.verifierEnvelope,
+      ),
+    ).toBe(verifier);
+    expect(mocks.redirect).toHaveBeenCalledWith(
+      `https://consent.example.test/?state=${state}`,
+    );
+  });
+
+  it("names the live provider when OAuth setup is refused for another provider", async () => {
+    mocks.config.mockReturnValue(oauthConfig);
+    mocks.begin.mockResolvedValue({
+      outcome: "already_connected_other_provider",
+    });
+    mocks.loadInvitation.mockResolvedValueOnce(invitation("calendly"));
+    await expect(
+      startBookingOAuthAction(idle, form({ token, provider: "calcom" })),
+    ).resolves.toEqual({
+      status: "error",
+      code: "already_connected_other_provider",
+      liveProvider: "calendly",
+    });
+    mocks.loadInvitation.mockResolvedValueOnce({ outcome: "unavailable" });
+    await expect(
+      startBookingOAuthAction(idle, form({ token, provider: "calcom" })),
+    ).resolves.toEqual({
+      status: "error",
+      code: "already_connected_other_provider",
+      liveProvider: null,
+    });
+    expect(mocks.cookieSet).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("names the live provider when the key door refuses while another provider is live", async () => {
+    mocks.submit.mockResolvedValue({ outcome: "unavailable" });
+    mocks.loadInvitation.mockResolvedValueOnce(invitation("google_calendar"));
+    await expect(
+      submitCalcomApiKeyAction(idle, form({ token, apiKey })),
+    ).resolves.toEqual({
+      status: "error",
+      code: "already_connected_other_provider",
+      liveProvider: "google_calendar",
+    });
+    // An unusable link, or cal.com itself live, stays a plain refusal.
+    for (const loaded of [
+      { outcome: "unavailable" },
+      invitation(null),
+      invitation("calcom"),
+    ]) {
+      mocks.loadInvitation.mockResolvedValueOnce(loaded);
+      await expect(
+        submitCalcomApiKeyAction(idle, form({ token, apiKey })),
+      ).resolves.toEqual({ status: "error", code: "unavailable" });
+    }
+    expect(mocks.wake).not.toHaveBeenCalled();
   });
 
   it("disconnects through the link and reports an unusable link", async () => {
@@ -335,13 +465,13 @@ describe("cal.com public link commands", () => {
       correlationId: id,
     });
     await expect(
-      disconnectCalcomPublicAction(idle, form({ token })),
+      disconnectBookingPublicAction(idle, form({ token })),
     ).resolves.toEqual({
       status: "disconnected",
     });
     mocks.publicDisconnect.mockResolvedValueOnce({ outcome: "unavailable" });
     await expect(
-      disconnectCalcomPublicAction(idle, form({ token })),
+      disconnectBookingPublicAction(idle, form({ token })),
     ).resolves.toEqual({
       status: "error",
       code: "unavailable",

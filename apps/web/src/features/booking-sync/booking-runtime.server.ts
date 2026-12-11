@@ -1,0 +1,109 @@
+import "server-only";
+
+import type { BookingSecretCipher } from "@provena/application";
+import { loadWebServerConfig } from "@provena/config/web-server";
+import { bookingProviders, type BookingProvider } from "@provena/contracts";
+import { createBookingSecretCipher } from "@provena/integrations/booking-sync/ingress";
+import { calcomAuthorizationUrl } from "@provena/integrations/calcom/ingress";
+
+import { bookingOAuthReturns } from "./booking-oauth-return";
+
+type WebServerConfig = ReturnType<typeof loadWebServerConfig>;
+
+export type BookingProviderWebRuntime = Readonly<{
+  provider: BookingProvider;
+  /** Encrypts under this provider's own key. */
+  cipher: BookingSecretCipher;
+  /** Whether the provider takes a pasted API key (cal.com only). */
+  apiKey: boolean;
+  oauth: Readonly<{
+    redirectUri: string;
+    /** The provider's consent URL for one attempt. A provider that sends a
+     * PKCE challenge derives it from `verifier`; cal.com sends none. */
+    authorizationUrl: (state: string, verifier: string) => `https://${string}`;
+  }> | null;
+}>;
+
+export type BookingWebRuntimes = Readonly<
+  Partial<Record<BookingProvider, BookingProviderWebRuntime>>
+>;
+
+/**
+ * cal.com needs its encryption key: without it cal.com is not offered and
+ * nothing is stored. OAuth is offered only when its client pair is set; web
+ * never uses the client secret beyond its presence.
+ */
+function calcomRuntime(
+  config: WebServerConfig,
+): BookingProviderWebRuntime | null {
+  if (config.calcomTokenEncryptionKey === undefined) return null;
+  const callback = bookingOAuthReturns.calcom;
+  const oauth = config.calcomOAuth;
+  const redirectUri =
+    callback === undefined
+      ? null
+      : new URL(callback.callbackPath, config.appOrigin).toString();
+  return Object.freeze({
+    provider: "calcom",
+    cipher: createBookingSecretCipher("calcom", [
+      { version: 1, key: config.calcomTokenEncryptionKey },
+    ]),
+    apiKey: true,
+    oauth:
+      oauth === undefined || redirectUri === null
+        ? null
+        : Object.freeze({
+            redirectUri,
+            authorizationUrl: (state: string) =>
+              calcomAuthorizationUrl({
+                clientId: oauth.clientId,
+                redirectUri,
+                state,
+              }),
+          }),
+  });
+}
+
+const builders: Readonly<
+  Partial<
+    Record<
+      BookingProvider,
+      (config: WebServerConfig) => BookingProviderWebRuntime | null
+    >
+  >
+> = Object.freeze({ calcom: calcomRuntime });
+
+/**
+ * Every booking provider this deployment can offer, keyed by provider. A
+ * provider whose configuration is missing or unreadable is left out, so it is
+ * never offered.
+ */
+export function loadBookingWebRuntimes(): BookingWebRuntimes {
+  let config: WebServerConfig;
+  try {
+    config = loadWebServerConfig();
+  } catch {
+    return Object.freeze({});
+  }
+  const runtimes: Partial<Record<BookingProvider, BookingProviderWebRuntime>> =
+    {};
+  for (const provider of bookingProviders) {
+    try {
+      const runtime = builders[provider]?.(config) ?? null;
+      if (runtime !== null) runtimes[provider] = runtime;
+    } catch {
+      /* A provider with an unusable key is not offered. */
+    }
+  }
+  return Object.freeze(runtimes);
+}
+
+/** The offered providers in a stable order. */
+export function offeredBookingProviders(
+  runtimes: BookingWebRuntimes,
+): readonly BookingProviderWebRuntime[] {
+  return bookingProviders.flatMap((provider) => {
+    const runtime = runtimes[provider];
+    return runtime === undefined ? [] : [runtime];
+  });
+}

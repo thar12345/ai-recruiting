@@ -3,27 +3,25 @@
 import { useActionState, useId } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 
-import type { CalcomAmbiguousBooking } from "@provena/application";
+import type { AmbiguousMeetingBooking as Booking } from "@provena/application";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
-import { resolveCalcomBookingAction } from "../calcom-actions";
-import { idleCalcomResolveState } from "../calcom-view";
+import { resolveMeetingBookingAction } from "../booking-sync-actions";
+import { idleMeetingBookingResolveState } from "../booking-sync-view";
 
-function AmbiguousBooking({
-  booking,
-}: Readonly<{ booking: CalcomAmbiguousBooking }>) {
-  const t = useTranslations("Product.Company.calcom.ambiguous");
+function AmbiguousBooking({ booking }: Readonly<{ booking: Booking }>) {
+  const t = useTranslations("Product.Company.bookingSync.ambiguous");
   const format = useFormatter();
   const selectId = useId();
   const [link, linkAction, linking] = useActionState(
-    resolveCalcomBookingAction,
-    idleCalcomResolveState,
+    resolveMeetingBookingAction,
+    idleMeetingBookingResolveState,
   );
   const [dismiss, dismissAction, dismissing] = useActionState(
-    resolveCalcomBookingAction,
-    idleCalcomResolveState,
+    resolveMeetingBookingAction,
+    idleMeetingBookingResolveState,
   );
   const error =
     link.status === "error"
@@ -39,7 +37,7 @@ function AmbiguousBooking({
   return (
     <li
       className="flex min-w-0 flex-col gap-2 rounded-lg border p-3"
-      data-calcom-ambiguous={booking.id}
+      data-ambiguous-meeting-booking={booking.id}
     >
       <p className="text-sm">{t("booking", { date: when, email: who })}</p>
       {booking.options.length > 0 ? (
@@ -99,18 +97,18 @@ function AmbiguousBooking({
   );
 }
 
-export function CalcomAmbiguousBookings({
+export function AmbiguousMeetingBookings({
   bookings,
-}: Readonly<{ bookings: readonly CalcomAmbiguousBooking[] }>) {
-  const t = useTranslations("Product.Company.calcom.ambiguous");
+}: Readonly<{ bookings: readonly Booking[] }>) {
+  const t = useTranslations("Product.Company.bookingSync.ambiguous");
   if (bookings.length === 0) return null;
   return (
     <section
-      aria-labelledby="calcom-ambiguous-title"
+      aria-labelledby="ambiguous-meeting-bookings-title"
       className="flex flex-col gap-2"
     >
       <h3
-        id="calcom-ambiguous-title"
+        id="ambiguous-meeting-bookings-title"
         className="type-section-title font-semibold"
       >
         {t("title")}

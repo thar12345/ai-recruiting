@@ -3092,17 +3092,21 @@
           "submit": "Add to channel"
         }
       },
-      "calcom": {
+      "bookingSync": {
         "title": "Booking sync",
-        "description": "Connect each hiring manager's cal.com so Provena sees when an introduced candidate books a call.",
+        "description": "Connect each hiring manager's booking tool so Provena sees when an introduced candidate books a call.",
         "loading": "Loading booking sync",
         "notConfigured": "Booking sync is not set up in this environment.",
         "empty": "No hiring manager email is set on this Company's Roles yet.",
+        "rolesLabel": "Roles and their booking links",
+        "roleLink": "{title} · booking link on {tool}",
+        "roleNoLink": "{title} · no booking link",
+        "connectionProvider": "Connected through {provider}",
+        "linkToolMismatch": "{title}'s booking link is on {tool}, but this hiring manager connected {provider}. Meetings booked through that link will not sync.",
         "unavailable": {
           "title": "Booking sync is unavailable",
           "description": "Try again in a moment."
         },
-        "roles": "Roles: {titles}",
         "status": {
           "none": "Not connected",
           "invited": "Link sent",
@@ -3125,7 +3129,7 @@
         "copyFailed": "Copy failed. Select the link and copy it.",
         "disconnect": "Disconnect",
         "disconnecting": "Disconnecting…",
-        "emailMismatch": "The connected cal.com account uses a different email from the one on the Role.",
+        "emailMismatch": "The connected {provider} account uses a different email from the one on the Role.",
         "errors": {
           "invalid": "Check the details and try again.",
           "forbidden": "You no longer have access.",
@@ -3134,7 +3138,7 @@
         },
         "ambiguous": {
           "title": "Bookings to resolve",
-          "description": "These cal.com bookings match more than one candidate. Choose who booked, or dismiss the booking.",
+          "description": "These bookings match more than one candidate. Choose who booked, or dismiss the booking.",
           "booking": "{date} · {email}",
           "emailRemoved": "Address removed",
           "candidate": "Candidate",
@@ -5906,9 +5910,11 @@
         "delivery": "Could not deliver {candidate}'s card — {reason}",
         "channel": "{company}'s Slack channel needs attention — {reason}",
         "chaseWithoutAge": "{candidate}'s card is waiting for a decision — chase {company}",
-        "bookingAmbiguous": "A cal.com booking at {company} matches more than one candidate — choose one",
+        "bookingAmbiguous": "A {provider} booking at {company} matches more than one candidate — choose one",
+        "bookingAmbiguousUnnamed": "A booking at {company} matches more than one candidate — choose one",
         "meetingCancelled": "{candidate} cancelled their call with {company} — decide what's next",
-        "calcomUnhealthy": "A hiring manager's cal.com at {company} stopped syncing — send a new connect link",
+        "bookingUnhealthy": "A hiring manager's {provider} at {company} stopped syncing — send a new connect link",
+        "bookingUnhealthyUnnamed": "A hiring manager's booking calendar at {company} stopped syncing — send a new connect link",
         "notBooked": "{candidate} hasn't booked a call with {company} after three business days — follow up"
       },
       "reasons": {
@@ -7493,40 +7499,62 @@
       "googleHandoff": "Google opens in a new tab. After approving access, return here to see your connection status.",
       "footer": "Questions? Contact the person who sent you this invitation."
     },
-    "CalcomConnection": {
-      "title": "Connect your cal.com",
+    "BookingSync": {
+      "providers": {
+        "calcom": "cal.com",
+        "calendly": "Calendly",
+        "google_calendar": "Google Calendar"
+      },
+      "linkTools": {
+        "calcom": "cal.com",
+        "calendly": "Calendly",
+        "google_calendar": "Google Calendar",
+        "other": "another tool"
+      }
+    },
+    "BookingConnection": {
+      "title": "Connect your calendar",
       "brand": "Provena",
       "eyebrow": "Private link",
-      "description": "Connect your cal.com so Provena knows when a candidate we introduced books a call with you.",
+      "description": "Connect the tool you take bookings with so Provena knows when a candidate we introduced books a call with you.",
       "invitedFor": "For {company}",
       "email": "Hiring manager",
       "expires": "This link expires {date}.",
+      "anyProvider": "booking tool",
       "privacyTitle": "What Provena can see",
-      "privacyRead": "Provena reads your cal.com bookings, not your Google or Outlook calendar.",
       "privacyKeep": "Bookings with people Provena did not introduce are ignored and never stored.",
-      "privacyWebhook": "Provena adds one notification in your cal.com so it hears about new, moved and cancelled bookings. You do not need to change your event types.",
       "noLogin": "You do not need a Provena account.",
-      "connectOAuth": "Connect with cal.com",
-      "orApiKey": "Or paste a cal.com API key",
-      "apiKeyLabel": "cal.com API key",
-      "apiKeyHelp": "In cal.com, open Settings, then Developer, then API keys. Create a key and paste it here. Provena stores it encrypted.",
-      "apiKeyInvalid": "That does not look like a cal.com API key. It starts with cal_.",
-      "submitApiKey": "Connect cal.com",
+      "connectOAuth": "Connect with {provider}",
       "submitting": "Connecting…",
-      "pendingTitle": "Connecting your cal.com",
+      "pendingTitle": "Connecting your {provider}",
       "pendingDescription": "This takes a few seconds. This page updates on its own.",
-      "completeTitle": "Your cal.com is connected",
+      "completeTitle": "Your {provider} is connected",
       "completeDescription": "You can close this page. Your Provena team will see bookings from the candidates they introduce to you.",
-      "revokeHelp": "You can revoke Provena's access at any time in cal.com: delete the API key under Settings, then Developer, or remove Provena from your installed apps.",
-      "disconnect": "Disconnect cal.com",
+      "disconnect": "Disconnect {provider}",
       "disconnecting": "Disconnecting…",
-      "disconnectedTitle": "Your cal.com is disconnected",
+      "disconnectedTitle": "Your {provider} is disconnected",
       "disconnectedDescription": "Provena no longer receives your bookings. Ask your Provena contact for a new link to connect again.",
-      "failedTitle": "Your cal.com is not connected yet",
-      "failedDescription": "cal.com did not accept the connection. Check the key or try again.",
+      "failedTitle": "Your {provider} is not connected yet",
+      "failedDescription": "{provider} did not accept the connection. Check the key or try again.",
+      "otherProvider": {
+        "title": "{provider} is already connected",
+        "description": "Provena already receives your bookings from {provider}. Disconnect {provider} first, with the link you connected it through or by asking your Provena contact, then connect here.",
+        "unknownTitle": "Another booking tool is already connected",
+        "unknownDescription": "Disconnect it first, with the link you connected it through or by asking your Provena contact, then connect here."
+      },
       "unavailableTitle": "This connection link is unavailable",
       "unavailableDescription": "It may have expired or been replaced. Ask your Provena contact for a new link.",
-      "requestFailed": "We could not save that. Try again in a moment."
+      "requestFailed": "We could not save that. Try again in a moment.",
+      "calcom": {
+        "privacyRead": "Provena reads your cal.com bookings, not your Google or Outlook calendar.",
+        "privacyWebhook": "Provena adds one notification in your cal.com so it hears about new, moved and cancelled bookings. You do not need to change your event types.",
+        "revokeHelp": "You can revoke Provena's access at any time in cal.com: delete the API key under Settings, then Developer, or remove Provena from your installed apps.",
+        "orApiKey": "Or paste a cal.com API key",
+        "apiKeyLabel": "cal.com API key",
+        "apiKeyHelp": "In cal.com, open Settings, then Developer, then API keys. Create a key and paste it here. Provena stores it encrypted.",
+        "apiKeyInvalid": "That does not look like a cal.com API key. It starts with cal_.",
+        "submitApiKey": "Connect cal.com"
+      }
     },
     "Compensation": {
       "includeAboveBudget": "Include {count, number} above-budget candidates",

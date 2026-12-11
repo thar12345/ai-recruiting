@@ -1,30 +1,36 @@
 import "server-only";
 
+import type { AmbiguousMeetingBookings } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
+import type { BookingProvider } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
 
-import { loadCalcomWebRuntime } from "./calcom-runtime.server";
-import { calcomTokenSchema, hashCalcomToken } from "./calcom-token.server";
+import {
+  loadBookingWebRuntimes,
+  offeredBookingProviders,
+} from "./booking-runtime.server";
+import { bookingTokenSchema, hashBookingToken } from "./booking-token.server";
 import type {
-  CalcomConnectionsData,
-  PublicCalcomInvitationData,
-} from "./calcom-view";
+  BookingConnectionsData,
+  PublicBookingInvitationData,
+} from "./booking-sync-view";
 
-export async function loadCalcomConnectionsData(
+export async function loadBookingConnectionsData(
   companyId: string,
-): Promise<CalcomConnectionsData> {
+): Promise<BookingConnectionsData> {
   const actor = await requireActiveMember();
   if (!z.uuid().safeParse(companyId).success) return { status: "not_found" };
-  if (loadCalcomWebRuntime() === null) return { status: "not_configured" };
+  if (offeredBookingProviders(loadBookingWebRuntimes()).length === 0)
+    return { status: "not_configured" };
   let database: Database | undefined;
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.loadCalcomConnections(
+    const result = await database.loadBookingConnections(
       { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
       companyId,
     );
@@ -39,26 +45,29 @@ export async function loadCalcomConnectionsData(
 }
 
 /** The private link is the capability; nothing here reads a Member session. */
-export async function loadPublicCalcomInvitationData(
+export async function loadPublicBookingInvitationData(
   token: string,
-): Promise<PublicCalcomInvitationData> {
-  const parsed = calcomTokenSchema.safeParse(token);
-  const runtime = loadCalcomWebRuntime();
-  if (!parsed.success || runtime === null) return { status: "unavailable" };
+): Promise<PublicBookingInvitationData> {
+  const parsed = bookingTokenSchema.safeParse(token);
+  const providers = offeredBookingProviders(loadBookingWebRuntimes()).map(
+    (runtime) => ({
+      provider: runtime.provider,
+      oauth: runtime.oauth !== null,
+      apiKey: runtime.apiKey,
+    }),
+  );
+  if (!parsed.success || providers.length === 0)
+    return { status: "unavailable" };
   let database: Database | undefined;
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.loadCalcomInvitation(
-      hashCalcomToken(parsed.data),
+    const result = await database.loadBookingInvitation(
+      hashBookingToken(parsed.data),
     );
     return result.outcome === "loaded"
-      ? {
-          status: "ready",
-          view: result,
-          oauthAvailable: runtime.oauth !== null,
-        }
+      ? { status: "ready", view: result, providers }
       : { status: "unavailable" };
   } catch {
     return { status: "unavailable" };
@@ -67,19 +76,26 @@ export async function loadPublicCalcomInvitationData(
   }
 }
 
-export type RoleCalcomBookingsData =
+export type RoleMeetingBookingsData =
   | Readonly<{
       status: "ready";
       byCandidacy: Readonly<
-        Record<string, Readonly<{ startAt: string; cancelled: boolean }>>
+        Record<
+          string,
+          Readonly<{
+            provider: BookingProvider;
+            startAt: string;
+            cancelled: boolean;
+          }>
+        >
       >;
     }>
   | Readonly<{ status: "unavailable" }>;
 
 /** Each candidacy's latest kept booking on the Role, for the stages table. */
-export async function loadRoleCalcomBookingsData(
+export async function loadRoleMeetingBookingsData(
   roleId: string,
-): Promise<RoleCalcomBookingsData> {
+): Promise<RoleMeetingBookingsData> {
   const actor = await requireActiveMember();
   if (!z.uuid().safeParse(roleId).success) return { status: "unavailable" };
   let database: Database | undefined;
@@ -87,7 +103,7 @@ export async function loadRoleCalcomBookingsData(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.loadRoleCalcomBookings(
+    const result = await database.loadRoleMeetingBookings(
       { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
       roleId,
     );
@@ -100,6 +116,7 @@ export async function loadRoleCalcomBookingsData(
           .map((booking) => [
             booking.candidacyId,
             {
+              provider: booking.provider,
               startAt: booking.startAt,
               cancelled: booking.status === "cancelled",
             },
@@ -113,19 +130,19 @@ export async function loadRoleCalcomBookingsData(
   }
 }
 
-export type CalcomAmbiguousBookingsData =
+export type AmbiguousMeetingBookingsData =
   | Readonly<{
       status: "ready";
       bookings: Extract<
-        import("@provena/application").CalcomAmbiguousBookings,
+        AmbiguousMeetingBookings,
         { outcome: "loaded" }
       >["bookings"];
     }>
   | Readonly<{ status: "unavailable" }>;
 
-export async function loadCalcomAmbiguousBookingsData(
+export async function loadAmbiguousMeetingBookingsData(
   companyId: string,
-): Promise<CalcomAmbiguousBookingsData> {
+): Promise<AmbiguousMeetingBookingsData> {
   const actor = await requireActiveMember();
   if (!z.uuid().safeParse(companyId).success) return { status: "unavailable" };
   let database: Database | undefined;
@@ -133,7 +150,7 @@ export async function loadCalcomAmbiguousBookingsData(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.loadCalcomAmbiguousBookings(
+    const result = await database.loadAmbiguousMeetingBookings(
       { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
       companyId,
     );

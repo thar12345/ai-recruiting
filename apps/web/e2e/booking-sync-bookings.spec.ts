@@ -4,9 +4,9 @@ import { expect, test } from "./authenticated-test";
 import {
   createAmbiguousBookingFixture,
   readCandidacyState,
-} from "./calcom-fixture";
+} from "./booking-sync-fixture";
 
-const ambiguous = englishMessages.Product.Company.calcom.ambiguous;
+const ambiguous = englishMessages.Product.Company.bookingSync.ambiguous;
 const progress = englishMessages.Product.Role.candidates.progress;
 
 test.use({ video: { mode: "on", size: { width: 1440, height: 1000 } } });
@@ -27,10 +27,10 @@ for (const width of [1440, 320]) {
     await expectNoAccessibilityViolations({
       page,
       testInfo,
-      attachmentName: `calcom-ambiguous-axe-${width}`,
+      attachmentName: `booking-sync-ambiguous-axe-${width}`,
     });
-    await testInfo.attach(`calcom-ambiguous-${width}`, {
-      body: await page.locator("[data-calcom-card]").screenshot(),
+    await testInfo.attach(`booking-sync-ambiguous-${width}`, {
+      body: await page.locator("[data-booking-sync-card]").screenshot(),
       contentType: "image/png",
     });
 
@@ -48,7 +48,7 @@ for (const width of [1440, 320]) {
     await expect(
       page.locator("[data-calcom-meeting='booked']").filter({ visible: true }),
     ).toHaveText(new RegExp(`^${progress.meetingAt.split("{date}")[0]}`, "u"));
-    await testInfo.attach(`calcom-meeting-${width}`, {
+    await testInfo.attach(`booking-sync-meeting-${width}`, {
       body: await page.screenshot({ fullPage: true }),
       contentType: "image/png",
     });

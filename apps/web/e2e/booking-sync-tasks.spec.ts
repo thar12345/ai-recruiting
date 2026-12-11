@@ -4,11 +4,12 @@ import { expect, test } from "./authenticated-test";
 import {
   createAmbiguousBookingFixture,
   runUnbookedSweepAfter,
-} from "./calcom-fixture";
+} from "./booking-sync-fixture";
 import { waitForLandmark } from "./landmarks";
 
 const sentences = englishMessages.Product.Tasks.sentences;
-const ambiguous = englishMessages.Product.Company.calcom.ambiguous;
+const providerNames = englishMessages.Product.BookingSync.providers;
+const ambiguous = englishMessages.Product.Company.bookingSync.ambiguous;
 
 test("booking-sync tasks link to their screens and close once the booking is resolved", async ({
   page,
@@ -27,7 +28,9 @@ test("booking-sync tasks link to their screens and close once the booking is res
   );
   const open = tasks.getByRole("list", { name: "Open tasks" });
   const ambiguousTask = open.getByRole("link").filter({
-    hasText: sentences.bookingAmbiguous.replace("{company}", companyName),
+    hasText: sentences.bookingAmbiguous
+      .replace("{provider}", providerNames.calcom)
+      .replace("{company}", companyName),
   });
   await expect(ambiguousTask).toHaveAttribute(
     "href",
@@ -45,7 +48,7 @@ test("booking-sync tasks link to their screens and close once the booking is res
   await expectNoAccessibilityViolations({
     page,
     testInfo,
-    attachmentName: "calcom-tasks-axe",
+    attachmentName: "booking-sync-tasks-axe",
   });
 
   await ambiguousTask.click();
@@ -63,7 +66,7 @@ test("booking-sync tasks link to their screens and close once the booking is res
   await expect(
     open.locator(`a[href="/roles/${fixture.designerRoleId}/candidates"]`),
   ).toHaveCount(0);
-  await testInfo.attach("calcom-tasks", {
+  await testInfo.attach("booking-sync-tasks", {
     body: await page.screenshot({ fullPage: true }),
     contentType: "image/png",
   });

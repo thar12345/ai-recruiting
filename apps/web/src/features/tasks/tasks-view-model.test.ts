@@ -4,10 +4,33 @@ import {
   linkedInTaskDestination,
   mergeTaskRows,
   taskAge,
+  taskBookingProvider,
   taskDestination,
   taskReasonKey,
 } from "./tasks-view-model";
 describe("Tasks projection", () => {
+  it("reads the booking tool only from the two booking tasks' reason", () => {
+    for (const type of [
+      "booking_ambiguous",
+      "booking_connection_unhealthy",
+    ] as const) {
+      for (const provider of ["calcom", "calendly", "google_calendar"] as const)
+        expect(
+          taskBookingProvider(taskFixture({ type, reason: provider })),
+        ).toBe(provider);
+      expect(taskBookingProvider(taskFixture({ type, reason: null }))).toBe(
+        null,
+      );
+      expect(
+        taskBookingProvider(taskFixture({ type, reason: "outlook" })),
+      ).toBe(null);
+    }
+    expect(
+      taskBookingProvider(
+        taskFixture({ type: "slack_channel_unhealthy", reason: "calcom" }),
+      ),
+    ).toBe(null);
+  });
   it.each([
     ["not_in_channel", "bot_removed"],
     ["is_archived", "archived"],

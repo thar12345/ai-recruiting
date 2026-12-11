@@ -1,0 +1,502 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  BookingHiringManager,
+  PublicBookingInvitation,
+} from "@provena/application";
+import type { BookingLinkTool, BookingProvider } from "@provena/contracts";
+
+import englishMessages from "../../../../messages/en.json";
+import { renderWithIntl } from "@/test/render-with-intl";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("../public-booking-actions", () => ({
+  submitCalcomApiKeyAction: vi.fn(),
+  startBookingOAuthAction: vi.fn(),
+  disconnectBookingPublicAction: vi.fn(),
+}));
+vi.mock("../booking-sync-actions", () => ({
+  inviteBookingAction: vi.fn(),
+  disconnectBookingAction: vi.fn(),
+  resolveMeetingBookingAction: vi.fn(),
+}));
+
+import {
+  startBookingOAuthAction,
+  submitCalcomApiKeyAction,
+} from "../public-booking-actions";
+import {
+  bookingStatus,
+  CompanyBookingSyncCard,
+} from "./company-booking-sync-card";
+import { PublicBookingConnection } from "./public-booking-connection";
+
+const copy = englishMessages.Product.BookingConnection;
+const card = englishMessages.Product.Company.bookingSync;
+const providerNames = englishMessages.Product.BookingSync.providers;
+const toolNames = englishMessages.Product.BookingSync.linkTools;
+const id = "00000000-0000-4000-8000-000000000001";
+const token = "x".repeat(43);
+
+const fill = (template: string, values: Record<string, string>) =>
+  Object.entries(values).reduce(
+    (text, [name, value]) => text.replaceAll(`{${name}}`, value),
+    template,
+  );
+
+function view(
+  status: "pending" | "connecting" | "connected" | "failed" | "disconnected",
+  overrides: Partial<
+    Extract<PublicBookingInvitation, { outcome: "loaded" }>
+  > = {},
+  oauth = false,
+) {
+  return {
+    status: "ready" as const,
+    providers: [{ provider: "calcom" as const, oauth, apiKey: true }],
+    view: {
+      outcome: "loaded" as const,
+      invitationId: id,
+      companyName: "Synthetic Co",
+      email: "manager@example.test",
+      expiresAt: "2026-12-02T00:00:00Z",
+      status,
+      errorCode: null,
+      provider: status === "pending" ? null : ("calcom" as const),
+      liveProvider: status === "connected" ? ("calcom" as const) : null,
+      ...overrides,
+    },
+  };
+}
+
+describe("public booking connection page", () => {
+  it("offers cal.com's API key form with a labelled password field", () => {
+    renderWithIntl(
+      <PublicBookingConnection data={view("pending")} token={token} />,
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: copy.title }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { level: 2, name: providerNames.calcom }),
+    ).toBeVisible();
+    const field = screen.getByLabelText(copy.calcom.apiKeyLabel);
+    expect(field).toHaveAttribute("type", "password");
+    expect(
+      screen.getByRole("button", { name: copy.calcom.submitApiKey }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", {
+        name: fill(copy.connectOAuth, { provider: providerNames.calcom }),
+      }),
+    ).toBeNull();
+    expect(screen.getByText(copy.privacyKeep)).toBeVisible();
+    expect(screen.getByText(copy.calcom.privacyRead)).toBeVisible();
+  });
+
+  it("offers OAuth first when it is configured, naming the provider", () => {
+    const { container } = renderWithIntl(
+      <PublicBookingConnection
+        data={view("pending", {}, true)}
+        token={token}
+      />,
+    );
+    expect(
+      screen.getByRole("button", {
+        name: fill(copy.connectOAuth, { provider: providerNames.calcom }),
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(copy.calcom.orApiKey)).toBeVisible();
+    expect(container.querySelector('input[name="provider"]')).toHaveAttribute(
+      "value",
+      "calcom",
+    );
+  });
+
+  it("shows progress, success with disconnect, failure, and an unusable link", () => {
+    const named = { provider: providerNames.calcom };
+    const { unmount } = renderWithIntl(
+      <PublicBookingConnection data={view("connecting")} token={token} />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      fill(copy.pendingTitle, named),
+    );
+    unmount();
+    const connected = renderWithIntl(
+      <PublicBookingConnection data={view("connected")} token={token} />,
+    );
+    expect(screen.getByText(fill(copy.completeTitle, named))).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: fill(copy.disconnect, named) }),
+    ).toBeVisible();
+    expect(screen.getByText(copy.calcom.revokeHelp)).toBeVisible();
+    expect(
+      screen.queryByText(fill(copy.otherProvider.title, named)),
+    ).toBeNull();
+    connected.unmount();
+    const failed = renderWithIntl(
+      <PublicBookingConnection data={view("failed")} token={token} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      fill(copy.failedTitle, named),
+    );
+    failed.unmount();
+    renderWithIntl(
+      <PublicBookingConnection
+        data={{ status: "unavailable" }}
+        token={token}
+      />,
+    );
+    expect(screen.getByText(copy.unavailableTitle)).toBeVisible();
+    expect(screen.queryByLabelText(copy.calcom.apiKeyLabel)).toBeNull();
+  });
+
+  it("says up front that another provider must be disconnected, and offers no form", () => {
+    renderWithIntl(
+      <PublicBookingConnection
+        data={view("pending", { liveProvider: "calendly" })}
+        token={token}
+      />,
+    );
+    const named = { provider: providerNames.calendly };
+    expect(
+      screen.getByText(fill(copy.otherProvider.title, named)),
+    ).toBeVisible();
+    expect(
+      screen.getByText(fill(copy.otherProvider.description, named)),
+    ).toBeVisible();
+    expect(screen.queryByLabelText(copy.calcom.apiKeyLabel)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("names the live provider when the OAuth door refuses for another provider", async () => {
+    vi.mocked(startBookingOAuthAction).mockResolvedValueOnce({
+      status: "error",
+      code: "already_connected_other_provider",
+      liveProvider: "google_calendar",
+    });
+    renderWithIntl(
+      <PublicBookingConnection
+        data={view("pending", {}, true)}
+        token={token}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: fill(copy.connectOAuth, { provider: providerNames.calcom }),
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      fill(copy.otherProvider.title, {
+        provider: providerNames.google_calendar,
+      }),
+    );
+    expect(screen.queryByText(copy.requestFailed)).toBeNull();
+  });
+
+  it("names the live provider when the API key door refuses for another provider", async () => {
+    vi.mocked(submitCalcomApiKeyAction).mockResolvedValueOnce({
+      status: "error",
+      code: "already_connected_other_provider",
+      liveProvider: "calendly",
+    });
+    renderWithIntl(
+      <PublicBookingConnection data={view("pending")} token={token} />,
+    );
+    fireEvent.change(screen.getByLabelText(copy.calcom.apiKeyLabel), {
+      target: { value: "cal_live_0123456789abcdef" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: copy.calcom.submitApiKey }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      fill(copy.otherProvider.description, {
+        provider: providerNames.calendly,
+      }),
+    );
+  });
+
+  it("explains a callback refused for another provider, even when it cannot name it", () => {
+    const { unmount } = renderWithIntl(
+      <PublicBookingConnection
+        data={view("pending")}
+        token={token}
+        refusedForOtherProvider
+      />,
+    );
+    expect(screen.getByText(copy.otherProvider.unknownTitle)).toBeVisible();
+    unmount();
+    renderWithIntl(
+      <PublicBookingConnection
+        data={view("pending", { liveProvider: "calendly" })}
+        token={token}
+        refusedForOtherProvider
+      />,
+    );
+    expect(
+      screen.getByText(
+        fill(copy.otherProvider.title, { provider: providerNames.calendly }),
+      ),
+    ).toBeVisible();
+  });
+});
+
+function manager(
+  overrides: Partial<BookingHiringManager> = {},
+): BookingHiringManager {
+  return {
+    email: "manager@example.test",
+    roleTitles: ["Engineer"],
+    roles: [{ roleId: id, title: "Engineer", linkTool: null }],
+    connection: null,
+    invitation: null,
+    ...overrides,
+  };
+}
+
+const connection = {
+  id,
+  provider: "calcom" as BookingProvider,
+  status: "connected" as const,
+  workOperation: null,
+  lastErrorCode: null,
+  connectedAt: null,
+  emailMismatch: false,
+};
+
+describe("Company booking sync card", () => {
+  it("derives one status per hiring manager", () => {
+    expect(bookingStatus(manager())).toBe("none");
+    expect(
+      bookingStatus(
+        manager({
+          invitation: {
+            id,
+            status: "pending",
+            expiresAt: "2026-12-02T00:00:00Z",
+          },
+        }),
+      ),
+    ).toBe("invited");
+    expect(bookingStatus(manager({ connection }))).toBe("connected");
+    expect(
+      bookingStatus(
+        manager({ connection: { ...connection, status: "revoked" } }),
+      ),
+    ).toBe("revoked");
+    expect(
+      bookingStatus(
+        manager({
+          connection: {
+            ...connection,
+            status: "pending",
+            workOperation: "setup",
+          },
+        }),
+      ),
+    ).toBe("connecting");
+  });
+
+  it("lists hiring managers with their action, provider and an email mismatch", () => {
+    renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{
+          outcome: "loaded",
+          companyId: id,
+          hiringManagers: [
+            manager(),
+            manager({
+              email: "other@example.test",
+              connection: { ...connection, emailMismatch: true },
+            }),
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: card.createLink })).toBeVisible();
+    expect(screen.getByRole("button", { name: card.disconnect })).toBeVisible();
+    expect(
+      screen.getByText(
+        fill(card.connectionProvider, { provider: providerNames.calcom }),
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        fill(card.emailMismatch, { provider: providerNames.calcom }),
+      ),
+    ).toBeVisible();
+  });
+
+  const mismatch = (
+    title: string,
+    tool: BookingLinkTool,
+    provider: BookingProvider,
+  ) =>
+    fill(card.linkToolMismatch, {
+      title,
+      tool: toolNames[tool],
+      provider: providerNames[provider],
+    });
+
+  it.each<[BookingLinkTool | null, BookingProvider, boolean]>([
+    ["calcom", "calcom", false],
+    ["calendly", "calcom", true],
+    ["other", "calcom", true],
+    ["google_calendar", "calendly", true],
+    ["calendly", "google_calendar", false],
+    ["other", "google_calendar", false],
+    [null, "calcom", false],
+  ])(
+    "shows a %s link beside a %s connection, warning in words: %s",
+    (tool, provider, warns) => {
+      const { container } = renderWithIntl(
+        <CompanyBookingSyncCard
+          view={{
+            outcome: "loaded",
+            companyId: id,
+            hiringManagers: [
+              manager({
+                roles: [{ roleId: id, title: "Engineer", linkTool: tool }],
+                connection: { ...connection, provider },
+              }),
+            ],
+          }}
+        />,
+      );
+      const roles = screen.getByRole("list", { name: card.rolesLabel });
+      expect(
+        within(roles).getByText(
+          tool === null
+            ? fill(card.roleNoLink, { title: "Engineer" })
+            : fill(card.roleLink, {
+                title: "Engineer",
+                tool: toolNames[tool],
+              }),
+        ),
+      ).toBeVisible();
+      if (tool !== null && warns)
+        expect(
+          within(roles).getByText(mismatch("Engineer", tool, provider)),
+        ).toBeVisible();
+      expect(
+        container.querySelectorAll("[data-booking-link-mismatch]"),
+      ).toHaveLength(warns ? 1 : 0);
+    },
+  );
+
+  it("does not warn about a link when the connection is disconnected or absent", () => {
+    const { container } = renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{
+          outcome: "loaded",
+          companyId: id,
+          hiringManagers: [
+            manager({
+              roles: [{ roleId: id, title: "Engineer", linkTool: "calendly" }],
+              connection: { ...connection, status: "disconnected" },
+            }),
+            manager({
+              email: "new@example.test",
+              roles: [{ roleId: id, title: "Designer", linkTool: "calendly" }],
+            }),
+          ],
+        }}
+      />,
+    );
+    expect(
+      container.querySelectorAll("[data-booking-link-mismatch]"),
+    ).toHaveLength(0);
+  });
+
+  it("explains an empty Company", () => {
+    renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{ outcome: "loaded", companyId: id, hiringManagers: [] }}
+      />,
+    );
+    expect(screen.getByText(card.empty)).toBeVisible();
+  });
+
+  it("flags a degraded connection as needing attention", () => {
+    expect(
+      bookingStatus(
+        manager({
+          connection: {
+            ...connection,
+            status: "degraded",
+            lastErrorCode: "webhook_unhealthy",
+          },
+        }),
+      ),
+    ).toBe("attention");
+  });
+
+  it("lists bookings to resolve with a labelled candidate choice", () => {
+    const { container } = renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{ outcome: "loaded", companyId: id, hiringManagers: [] }}
+        ambiguous={[
+          {
+            id,
+            provider: "calcom",
+            startAt: "2026-12-01T15:00:00.000Z",
+            status: "accepted",
+            attendeeEmail: "shared@example.test",
+            options: [
+              {
+                candidacyId: id,
+                candidateName: "Ada Lovelace",
+                roleTitle: "Staff Engineer",
+                pipelineState: "introduced",
+              },
+            ],
+          },
+          {
+            id: "00000000-0000-4000-8000-000000000009",
+            provider: "calcom",
+            startAt: "2026-12-02T15:00:00.000Z",
+            status: "cancelled",
+            attendeeEmail: null,
+            options: [],
+          },
+        ]}
+      />,
+    );
+    expect(container.querySelector("#booking-sync")).not.toBeNull();
+    expect(
+      screen.getByRole("heading", { name: card.ambiguous.title }),
+    ).toBeVisible();
+    expect(screen.getByLabelText(card.ambiguous.candidate)).toHaveTextContent(
+      "Ada Lovelace · Staff Engineer",
+    );
+    expect(
+      screen.getAllByRole("button", {
+        name: /^Link booking on Dec 1, 2026, .* from shared@example\.test$/u,
+      }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: /^Dismiss booking on Dec \d/u }),
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole("button", {
+        name: /^Dismiss booking on Dec 2, 2026, .* from Address removed$/u,
+      }),
+    ).toHaveTextContent(card.ambiguous.dismiss);
+    expect(screen.getByText(/shared@example\.test/)).toBeVisible();
+    expect(
+      screen.getByText(new RegExp(card.ambiguous.emailRemoved)),
+    ).toBeVisible();
+  });
+
+  it("shows no booking list when nothing needs resolving", () => {
+    renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{ outcome: "loaded", companyId: id, hiringManagers: [] }}
+      />,
+    );
+    expect(
+      screen.queryByRole("heading", { name: card.ambiguous.title }),
+    ).toBeNull();
+  });
+});

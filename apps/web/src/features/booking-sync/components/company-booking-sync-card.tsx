@@ -5,9 +5,9 @@ import { useFormatter, useTranslations } from "next-intl";
 import { TriangleAlertIcon } from "lucide-react";
 
 import type {
-  CalcomAmbiguousBooking,
-  CalcomConnectionList,
-  CalcomHiringManager,
+  AmbiguousMeetingBooking,
+  BookingConnectionList,
+  BookingHiringManager,
 } from "@provena/application";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -23,14 +23,20 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-import { disconnectCalcomAction, inviteCalcomAction } from "../calcom-actions";
-import { CalcomAmbiguousBookings } from "./calcom-ambiguous-bookings";
 import {
-  idleCalcomDisconnectState,
-  idleCalcomInviteState,
-} from "../calcom-view";
+  disconnectBookingAction,
+  inviteBookingAction,
+} from "../booking-sync-actions";
+import {
+  bookingLinkToolLabelKeys,
+  bookingProviderLabelKeys,
+  idleBookingDisconnectState,
+  idleBookingInviteState,
+  linkToolFitsConnection,
+} from "../booking-sync-view";
+import { AmbiguousMeetingBookings } from "./ambiguous-meeting-bookings";
 
-type Loaded = Extract<CalcomConnectionList, { outcome: "loaded" }>;
+type Loaded = Extract<BookingConnectionList, { outcome: "loaded" }>;
 type StatusKey =
   | "none"
   | "invited"
@@ -43,7 +49,7 @@ type StatusKey =
   | "attention";
 
 /** One status per hiring manager: a live connection wins over its link. */
-export function calcomStatus(manager: CalcomHiringManager): StatusKey {
+export function bookingStatus(manager: BookingHiringManager): StatusKey {
   const connection = manager.connection;
   if (connection !== null) {
     if (connection.status === "connected") return "connected";
@@ -86,7 +92,7 @@ const readOrigin = () => location.origin;
 const serverOrigin = () => "";
 
 function CopyLink({ path, email }: Readonly<{ path: string; email: string }>) {
-  const t = useTranslations("Product.Company.calcom");
+  const t = useTranslations("Product.Company.bookingSync");
   const id = useId();
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   // The browser's origin is where the Member is; a forwarded Host header
@@ -124,28 +130,90 @@ function CopyLink({ path, email }: Readonly<{ path: string; email: string }>) {
   );
 }
 
+/**
+ * Each of the hiring manager's Roles with the tool its booking link is on. A
+ * link on another tool than the live connection's provider books meetings
+ * Provena never hears about, so it is called out in words, not colour.
+ */
+function RoleLinks({ manager }: Readonly<{ manager: BookingHiringManager }>) {
+  const t = useTranslations("Product.Company.bookingSync");
+  const providers = useTranslations("Product.BookingSync.providers");
+  const tools = useTranslations("Product.BookingSync.linkTools");
+  const connection =
+    manager.connection !== null && manager.connection.status !== "disconnected"
+      ? manager.connection
+      : null;
+  if (manager.roles.length === 0) return null;
+  return (
+    <ul className="flex min-w-0 flex-col gap-1.5" aria-label={t("rolesLabel")}>
+      {manager.roles.map((role) => {
+        const fits =
+          connection === null ||
+          linkToolFitsConnection(role.linkTool, connection.provider);
+        return (
+          <li
+            key={role.roleId}
+            className="flex min-w-0 flex-col gap-1"
+            data-booking-role={role.roleId}
+          >
+            <span className="type-caption text-muted-foreground">
+              {role.linkTool === null
+                ? t("roleNoLink", { title: role.title })
+                : t("roleLink", {
+                    title: role.title,
+                    tool: tools(bookingLinkToolLabelKeys[role.linkTool]),
+                  })}
+            </span>
+            {!fits && connection !== null && role.linkTool !== null ? (
+              <p
+                className="flex items-start gap-1.5 text-sm"
+                data-booking-link-mismatch=""
+              >
+                <TriangleAlertIcon
+                  className="mt-0.5 size-4 shrink-0 text-warning"
+                  aria-hidden="true"
+                />
+                <span>
+                  {t("linkToolMismatch", {
+                    title: role.title,
+                    tool: tools(bookingLinkToolLabelKeys[role.linkTool]),
+                    provider: providers(
+                      bookingProviderLabelKeys[connection.provider],
+                    ),
+                  })}
+                </span>
+              </p>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function HiringManagerRow({
   companyId,
   manager,
-}: Readonly<{ companyId: string; manager: CalcomHiringManager }>) {
-  const t = useTranslations("Product.Company.calcom");
+}: Readonly<{ companyId: string; manager: BookingHiringManager }>) {
+  const t = useTranslations("Product.Company.bookingSync");
+  const providers = useTranslations("Product.BookingSync.providers");
   const format = useFormatter();
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID(),
   );
   const [invite, inviteAction, inviting] = useActionState(
-    async (...args: Parameters<typeof inviteCalcomAction>) => {
-      const result = await inviteCalcomAction(...args);
+    async (...args: Parameters<typeof inviteBookingAction>) => {
+      const result = await inviteBookingAction(...args);
       setIdempotencyKey(crypto.randomUUID());
       return result;
     },
-    idleCalcomInviteState,
+    idleBookingInviteState,
   );
   const [disconnect, disconnectAction, disconnecting] = useActionState(
-    disconnectCalcomAction,
-    idleCalcomDisconnectState,
+    disconnectBookingAction,
+    idleBookingDisconnectState,
   );
-  const status = calcomStatus(manager);
+  const status = bookingStatus(manager);
   const error =
     invite.status === "error"
       ? invite.code
@@ -155,16 +223,11 @@ function HiringManagerRow({
   return (
     <li
       className="flex min-w-0 flex-col gap-3 rounded-lg border p-3"
-      data-calcom-manager={manager.email}
+      data-booking-manager={manager.email}
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-medium break-all">{manager.email}</span>
-          {manager.roleTitles.length > 0 ? (
-            <span className="type-caption text-muted-foreground">
-              {t("roles", { titles: manager.roleTitles.join(", ") })}
-            </span>
-          ) : null}
           {status === "invited" && manager.invitation !== null ? (
             <span className="type-caption text-muted-foreground">
               {t("invitedUntil", {
@@ -177,10 +240,26 @@ function HiringManagerRow({
         </div>
         <Badge variant={badgeVariant[status]}>{t(`status.${status}`)}</Badge>
       </div>
+      {manager.connection !== null ? (
+        <p className="type-caption text-muted-foreground">
+          {t("connectionProvider", {
+            provider: providers(
+              bookingProviderLabelKeys[manager.connection.provider],
+            ),
+          })}
+        </p>
+      ) : null}
+      <RoleLinks manager={manager} />
       {manager.connection?.emailMismatch === true ? (
         <Alert>
           <TriangleAlertIcon aria-hidden="true" />
-          <AlertDescription>{t("emailMismatch")}</AlertDescription>
+          <AlertDescription>
+            {t("emailMismatch", {
+              provider: providers(
+                bookingProviderLabelKeys[manager.connection.provider],
+              ),
+            })}
+          </AlertDescription>
         </Alert>
       ) : null}
       {invite.status === "success" ? (
@@ -209,7 +288,7 @@ function HiringManagerRow({
               {disconnecting ? t("disconnecting") : t("disconnect")}
             </Button>
           </form>
-        ) : status !== "connecting" && manager.roleTitles.length > 0 ? (
+        ) : status !== "connecting" && manager.roles.length > 0 ? (
           <form action={inviteAction}>
             <input type="hidden" name="companyId" value={companyId} />
             <input type="hidden" name="email" value={manager.email} />
@@ -233,13 +312,16 @@ function HiringManagerRow({
   );
 }
 
-export function CompanyCalcomCard({
+export function CompanyBookingSyncCard({
   view,
   ambiguous = [],
-}: Readonly<{ view: Loaded; ambiguous?: readonly CalcomAmbiguousBooking[] }>) {
-  const t = useTranslations("Product.Company.calcom");
+}: Readonly<{
+  view: Loaded;
+  ambiguous?: readonly AmbiguousMeetingBooking[];
+}>) {
+  const t = useTranslations("Product.Company.bookingSync");
   return (
-    <Card data-calcom-card="" id="booking-sync">
+    <Card data-booking-sync-card="" id="booking-sync">
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
@@ -258,7 +340,7 @@ export function CompanyCalcomCard({
             ))}
           </ul>
         )}
-        <CalcomAmbiguousBookings bookings={ambiguous} />
+        <AmbiguousMeetingBookings bookings={ambiguous} />
       </CardContent>
     </Card>
   );

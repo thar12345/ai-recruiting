@@ -2,6 +2,10 @@ import type {
   LinkedInSenderTask,
   SlackOperatorTask,
 } from "@provena/application";
+import {
+  bookingProviderSchema,
+  type BookingProvider,
+} from "@provena/contracts";
 
 import type { TaskRowState } from "./tasks-state";
 
@@ -31,6 +35,23 @@ export function taskReasonKey(
   return reason !== null && Object.hasOwn(reasonKeys, reason)
     ? reasonKeys[reason as keyof typeof reasonKeys]
     : "unknown";
+}
+
+/**
+ * The booking tool a booking task names. `private.slack_task_document` carries
+ * the connection's provider in `reason` for these two kinds only, because the
+ * deployed reader takes an exact key set; anything else names no provider.
+ */
+export function taskBookingProvider(
+  task: Pick<SlackOperatorTask, "type" | "reason">,
+): BookingProvider | null {
+  if (
+    task.type !== "booking_ambiguous" &&
+    task.type !== "booking_connection_unhealthy"
+  )
+    return null;
+  const parsed = bookingProviderSchema.safeParse(task.reason);
+  return parsed.success ? parsed.data : null;
 }
 
 export function taskDestination(task: SlackOperatorTask): string | null {

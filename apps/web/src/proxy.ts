@@ -76,6 +76,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       pathname,
     ) ||
     /^\/connect\/calcom\/(?:[A-Za-z0-9_-]{43}|callback)$/u.test(pathname) ||
+    /^\/connect\/calendar\/[A-Za-z0-9_-]{43}$/u.test(pathname) ||
     // The consent page for an assistant sign-in. Its two capabilities are the
     // handle in the path and the cookie the client connect leaf set, so this
     // leaf sets no cookie of its own.
