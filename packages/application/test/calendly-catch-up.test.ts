@@ -810,7 +810,7 @@ describe("listCalendlyChanges", () => {
     expect(calendly.calls).toHaveLength(1);
   });
 
-  it("ends on a failure worth retrying with what it read and where it stopped, for the caller to degrade", async () => {
+  it("skips a candidate whose request fails retryably and ends the run past it, keeping what was read, for the caller to degrade", async () => {
     const calendly = account({
       "ada@example.test": 1,
       "bo@example.test": 2,
@@ -834,38 +834,45 @@ describe("listCalendlyChanges", () => {
       "https://api.calendly.com/scheduled_events/bo-0/invitees/1",
     ]);
     expect(page.failure).toEqual({ errorCode: "calendly_unavailable" });
-    expect(page.nextCursor).toBe("calendly.v1.1.1");
+    expect(page.skippedCandidates).toBe(1);
+    expect(page.nextCursor).toBe("calendly.v1.2.0");
     expect(calendly.calls).toHaveLength(5);
   });
 
-  it("skips the resumed candidate when its request fails again before the run has moved", async () => {
+  it("moves past a first candidate that times out every hour, so it never pins the cycle", async () => {
     const calendly = account({
       "ada@example.test": 1,
       "bo@example.test": 1,
       "cy@example.test": 1,
     });
-    calendly.interrupts.set(1, {
-      outcome: "failed",
-      errorCode: "calendly_timeout",
-      retryable: true,
-    });
+    const listEvents = calendly.listScheduledEvents.bind(calendly);
+    calendly.listScheduledEvents = async (request) =>
+      request.inviteeEmail === "ada@example.test"
+        ? { outcome: "failed", errorCode: "calendly_timeout", retryable: true }
+        : listEvents(request);
+    const emails = ["ada@example.test", "bo@example.test", "cy@example.test"];
 
-    const page = okPage(
-      await list(
-        calendly,
-        query(
-          ["ada@example.test", "bo@example.test", "cy@example.test"],
-          "calendly.v1.1.0",
-        ),
-      ),
+    const first = okPage(await list(calendly, query(emails)));
+    expect(first.failure).toEqual({ errorCode: "calendly_timeout" });
+    expect(first.changes).toEqual([]);
+    expect(first.skippedCandidates).toBe(1);
+    expect(first.nextCursor).toBe("calendly.v1.1.0");
+
+    const second = okPage(
+      await list(calendly, query(emails, first.nextCursor)),
     );
-
-    expect(page.failure).toBeNull();
-    expect(page.skippedCandidates).toBe(1);
-    expect(uids(page)).toEqual([
+    expect(second.failure).toBeNull();
+    expect(uids(second)).toEqual([
+      "https://api.calendly.com/scheduled_events/bo-0/invitees/1",
       "https://api.calendly.com/scheduled_events/cy-0/invitees/1",
     ]);
-    expect(page.nextCursor).toBe(startToken);
+    expect(second.nextCursor).toBe(startToken);
+
+    const third = okPage(
+      await list(calendly, query(emails, second.nextCursor)),
+    );
+    expect(third.failure).toEqual({ errorCode: "calendly_timeout" });
+    expect(third.nextCursor).toBe("calendly.v1.1.0");
   });
 
   it.each([
@@ -937,35 +944,7 @@ describe("listCalendlyChanges", () => {
     expect(second.nextCursor).toBe(startToken);
   });
 
-  it.each([
-    ["no stored position", null],
-    ["the cycle's start", "calendly.v1.0.0"],
-  ] as const)(
-    "retries, never skips, a first candidate that fails retryably on a run from %s",
-    async (_case, cursor) => {
-      const calendly = account({ "ada@example.test": 1, "bo@example.test": 1 });
-      calendly.interrupts.set(1, {
-        outcome: "failed",
-        errorCode: "calendly_timeout",
-        retryable: true,
-      });
-
-      const page = okPage(
-        await list(
-          calendly,
-          query(["ada@example.test", "bo@example.test"], cursor),
-        ),
-      );
-
-      expect(page.failure).toEqual({ errorCode: "calendly_timeout" });
-      expect(page.skippedCandidates).toBe(0);
-      expect(page.changes).toEqual([]);
-      expect(page.nextCursor).toBe(startToken);
-      expect(calendly.calls).toHaveLength(1);
-    },
-  );
-
-  it("stops at a later candidate that fails retryably on a resumed run, keeping its position", async () => {
+  it("skips a later candidate that fails retryably on a resumed run and ends past it", async () => {
     const calendly = account({
       "ada@example.test": 1,
       "bo@example.test": 1,
@@ -988,11 +967,11 @@ describe("listCalendlyChanges", () => {
     );
 
     expect(page.failure).toEqual({ errorCode: "calendly_timeout" });
-    expect(page.skippedCandidates).toBe(0);
+    expect(page.skippedCandidates).toBe(1);
     expect(uids(page)).toEqual([
       "https://api.calendly.com/scheduled_events/bo-0/invitees/1",
     ]);
-    expect(page.nextCursor).toBe("calendly.v1.2.0");
+    expect(page.nextCursor).toBe(startToken);
   });
 
   it("ends unhealthy when a run reaches the end of the list without reading anyone, every try failing alike", async () => {

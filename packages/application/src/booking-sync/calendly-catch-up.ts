@@ -262,57 +262,36 @@ export async function listCalendlyChanges<
   });
 
   const refused = (
-    result: Exclude<CalendlyCallResult<unknown>, { outcome: "ok" }>,
+    result: Exclude<CalendlyCallResult<unknown>, { outcome: "ok" | "failed" }>,
     step: CalendlyStep,
   ): BookingProviderResult<BookingChangePage> => {
     if (result.outcome === "unauthorized") {
       return { outcome: "unauthorized", status: result.status, step };
     }
     if (result.outcome === "refused") return failed(result.errorCode, false);
-    // A failure worth retrying (a 5xx, a timeout) ends the run unhealthy but
-    // keeps what was read and where it stopped, so one candidate whose
-    // requests keep failing cannot pin every later run to the first email.
-    if (result.outcome === "failed")
-      return page({ errorCode: result.errorCode });
     rateLimit = { remaining: 0, resetAt: result.rateLimit?.resetAt ?? null };
     return page();
   };
 
-  // A request Calendly will never answer for this candidate (a 400 for an
-  // address it will not filter on, an answer that does not parse) is a fault in
-  // that candidate's data, not in the connection: reconnecting cannot fix it,
-  // so marking the connection unhealthy would ask the hiring manager for the
-  // wrong action, and failing the run would resume at the same email every
-  // hour and never reach the candidates after it. The email is skipped for this
-  // cycle, the events read before it are kept, and the next cycle tries it
-  // again. Connection refusals and credential refusals still end the run.
+  // Any other failure of one candidate's request skips that candidate for the
+  // cycle and keeps the events read before it; the next cycle tries it again.
+  // A refusal of the credential (401) or of the connection (403) and a 429
+  // keep their own handling above.
   //
-  // A failure worth retrying (a 5xx, a timeout) ends the run unhealthy at
-  // that candidate, keeping its position, so the next run retries it. One
-  // case is skipped like a fault in its data instead: the run resumed at a
-  // stored position past the cycle's start and its very first candidate
-  // fails that way again before anything was read. That is most likely the
-  // candidate the last run stopped at, and skipping it keeps one candidate
-  // whose requests keep timing out from pinning the Company at its email. A
-  // run from the cycle's start never skips that way.
+  // A failure Calendly will repeat (a 400 for an address it will not filter
+  // on, an answer that does not parse) is a fault in that candidate's data:
+  // reconnecting cannot fix it, so the run carries on and the connection stays
+  // healthy. The same code on three candidates in a row is no longer about
+  // their data (a response Calendly changed shape for fails every candidate
+  // alike): the run then ends degraded with that code, storing the position
+  // past the third, so the next run moves on while a fault of the whole
+  // connection fails the next three as well and keeps it degraded. A run that
+  // meets fewer before the list ends is handled after the loop.
   //
-  // The same code on several candidates in a row is no longer about their
-  // data: a response Calendly changed shape for, or a refusal of the user, fails
-  // every candidate alike. Consecutive candidates decide it, so one bad
-  // address among candidates that read never marks the connection unhealthy,
-  // while a fault for everyone stops at the third candidate it reaches (a run
-  // that meets fewer before the list ends is handled after the loop). The run then ends unhealthy but stores the position
-  // past the third, so the next run moves on: a fault of the whole connection
-  // fails the next three as well and keeps the connection degraded, while three
-  // bad addresses side by side no longer pin every run to them.
-  const resumedMidCycle =
-    from.emailIndex !== start.emailIndex ||
-    from.eventOffset !== start.eventOffset;
-  const candidateFault = (
-    result: Exclude<CalendlyCallResult<unknown>, { outcome: "ok" }>,
-  ): result is Extract<CalendlyCallResult<unknown>, { outcome: "failed" }> =>
-    result.outcome === "failed" &&
-    (!result.retryable || (resumedMidCycle && !progressed()));
+  // A failure worth retrying (a 5xx, a timeout) ends the run degraded with its
+  // code, storing the position past that candidate. The candidate is retried
+  // next cycle, so one that times out every hour, the cycle's first included,
+  // can never pin the Company at its email.
   // Read through a function: the streak is updated inside closures, which
   // flow analysis at the end of the loop does not see.
   const endingStreak = (): typeof faultStreak => faultStreak;
@@ -320,17 +299,20 @@ export async function listCalendlyChanges<
     emailIndex += 1;
     eventOffset = 0;
   };
-  /** Skips the candidate, or answers the page that stops the run when the
-   * same fault has now failed `runWideFaultCandidates` candidates in a row. */
+  /** Skips the candidate, and answers the page that ends the run for a
+   * retryable failure or when one non-retryable code has now failed
+   * `runWideFaultCandidates` candidates in a row. */
   const skipForFault = (
-    errorCode: string,
+    fault: Extract<CalendlyCallResult<unknown>, { outcome: "failed" }>,
   ): BookingProviderResult<BookingChangePage> | null => {
+    const { errorCode } = fault;
     skippedCandidates += 1;
+    skipEmail();
+    if (fault.retryable) return page({ errorCode });
     faultStreak =
       faultStreak?.errorCode === errorCode
         ? { ...faultStreak, candidates: faultStreak.candidates + 1 }
         : { errorCode, candidates: 1 };
-    skipEmail();
     return faultStreak.candidates >= runWideFaultCandidates
       ? page({ errorCode })
       : null;
@@ -352,9 +334,9 @@ export async function listCalendlyChanges<
         }),
       );
       if (events.outcome !== "ok") {
-        if (!candidateFault(events))
+        if (events.outcome !== "failed")
           return refused(events, "list_scheduled_events");
-        const stopped = skipForFault(events.errorCode);
+        const stopped = skipForFault(events);
         if (stopped !== null) return stopped;
         continue emails;
       }
@@ -382,9 +364,9 @@ export async function listCalendlyChanges<
               }),
             );
           if (invitees.outcome !== "ok") {
-            if (!candidateFault(invitees))
+            if (invitees.outcome !== "failed")
               return refused(invitees, "list_event_invitees");
-            const stopped = skipForFault(invitees.errorCode);
+            const stopped = skipForFault(invitees);
             if (stopped !== null) return stopped;
             continue emails;
           }

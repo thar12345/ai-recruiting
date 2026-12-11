@@ -668,32 +668,56 @@ describe("booking sync subscription repair", () => {
     );
   });
 
+  const rateRefusal = (extra: object = {}) =>
+    vi.fn().mockResolvedValue({
+      outcome: "failed",
+      errorCode: "calendly_rate_limited",
+      retryable: true,
+      ...extra,
+    });
+
   it.each([
-    ["with", { rateLimit: { remaining: 0, resetAt: null } }],
-    ["without", {}],
+    [
+      "the profile read, with an allowance",
+      "readProfile",
+      { rateLimit: { remaining: 0, resetAt: null } },
+    ],
+    ["the profile read, without an allowance", "readProfile", {}],
+    ["the create", "createSubscription", {}],
   ] as const)(
-    "skips the repair until next hour when Calendly refuses it for rate %s an allowance",
-    async (_case, extra) => {
-      const port = missing({
-        readProfile: vi.fn().mockResolvedValue({
-          outcome: "failed",
-          errorCode: "calendly_rate_limited",
-          retryable: true,
-          ...extra,
-        }),
-      });
+    "degrades a connection whose subscription is known missing when Calendly refuses %s for rate",
+    async (_case, operation, extra) => {
+      const port = missing({ [operation]: rateRefusal(extra) });
       const { result, store } = calendlyRun(port);
       await expect(result).resolves.toMatchObject({
-        outcome: "reconciled",
+        outcome: "failed",
+        errorCode: "calendly_subscription_missing",
         subscriptionRepaired: false,
       });
-      expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
-        outcome: "reconciled",
-        syncToken: "calendly.v1.2.0",
+      const reached = "calendly.v1.2.0";
+      expect(store.finishBookingSync.mock.calls[0]?.[2]).toEqual({
+        outcome: "failed",
+        errorCode: "calendly_subscription_missing",
+        revoked: false,
+        syncToken: reached,
       });
-      expect(port.createSubscription).not.toHaveBeenCalled();
+      expect(port.listChanges).toHaveBeenCalledTimes(1);
+      expect(store.replaceBookingSubscription).not.toHaveBeenCalled();
     },
   );
+
+  it("leaves the repair to the next run, healthy, when Calendly refuses the check itself for rate", async () => {
+    const port = missing({ checkSubscription: rateRefusal() });
+    const { result, store } = calendlyRun(port);
+    await expect(result).resolves.toMatchObject({
+      outcome: "reconciled",
+      subscriptionRepaired: false,
+    });
+    expect(store.finishBookingSync.mock.calls[0]?.[2]).toMatchObject({
+      outcome: "reconciled",
+    });
+    expect(port.readProfile).not.toHaveBeenCalled();
+  });
 
   it("ends the run as claim_lost before creating when its claim is gone, so a settled reconnect keeps its subscription", async () => {
     const port = missing();

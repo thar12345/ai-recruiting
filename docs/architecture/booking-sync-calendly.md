@@ -184,25 +184,25 @@ the adapter's `listChanges` and
    so a spent allowance never marks the connection unhealthy. A 401 marks the
    connection revoked; a 403 is a scope or account refusal and marks it
    degraded with `calendly_scope_missing` or `calendly_access_refused`, so the
-   webhook route keeps answering. Any other request Calendly will never answer
-   for one candidate, such as a 400 for an address it will not filter on or an
-   answer that does not parse, skips that candidate for the cycle and keeps the
-   events read before it: reconnecting cannot fix candidate data, so the
-   connection stays healthy and later candidates are still reached. The same
-   code on three candidates in a row is a fault of the whole connection, not
-   of their data: the run then ends degraded with that code and stores the
-   position past the third, so the next run moves on. A fault of the whole
-   connection fails the next three too and keeps it degraded; so does a run
-   that reaches the end of the list without reading any candidate, every one
-   it tried failing with the same code, which also means a Company whose only
-   candidates all fail that way stays degraded. A failure worth retrying (a
-   5xx, a timeout) ends the run degraded too, after replaying what it read and
-   storing where it stopped, so the next run retries that candidate. It is
-   skipped like a data fault in one case only: the run resumed at a stored
-   position past the cycle's start, and its very first candidate fails that
-   way again before anything was read. A run from the cycle's start never
-   skips a candidate for a retryable failure. The run's result counts the
-   candidates skipped (`skippedCandidates`).
+   webhook route keeps answering. Any other failure of one candidate's request
+   skips that candidate for the cycle and keeps the events read before it; the
+   next cycle tries it again. The run's result counts the candidates skipped
+   (`skippedCandidates`).
+   - A failure Calendly will repeat, such as a 400 for an address it will not
+     filter on or an answer that does not parse, is a fault in that
+     candidate's data: reconnecting cannot fix it, so the run carries on and
+     the connection stays healthy. The same code on three candidates in a row
+     is a fault of the whole connection instead: the run ends degraded with
+     that code and stores the position past the third, so the next run moves
+     on, while a fault of the whole connection fails the next three as well
+     and keeps it degraded. So does a run that reaches the end of the list
+     without reading any candidate, every one it tried failing with the same
+     code, which also means a Company whose only candidates all fail that way
+     stays degraded.
+   - A failure worth retrying, such as a 5xx or a timeout, ends the run
+     degraded with its code and stores the position past that candidate. A
+     candidate that times out every hour, the cycle's first included, is
+     retried next cycle and never pins the Company at its email.
 5. The call returns where it stopped, `calendly.v1.<email index>.<event offset>`,
    as the next position. `private.finish_booking_sync` stores it as the
    account's `sync_token`, and the next run resumes from it. A run whose
@@ -250,7 +250,11 @@ the catch-up.
    (`subscriptionCleanupsFailed`). A leftover's deliveries fail the signature
    check, and the next re-create at that callback URL deletes it.
 5. A refusal for rate (`calendly_rate_limited`, with or without a reset time)
-   leaves the repair to the next run. Any other failure does not stop the
+   leaves the repair to the next run. When the subscription was already known
+   missing, webhooks are not arriving, so the run still settles `degraded`
+   with `calendly_subscription_missing`, keeping the catch-up's position; a
+   check that was itself refused for rate leaves the connection as the
+   catch-up finds it. Any other failure does not stop the
    catch-up: the run then settles `revoked` for a rejected credential and
    `degraded` otherwise, keeping the position the catch-up reached. A claim
    lost when the re-created subscription is stored ends the run before the

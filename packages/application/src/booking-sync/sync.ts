@@ -53,8 +53,10 @@ type ProviderFailure = Exclude<
   { outcome: "ok" }
 >;
 
+/** `skipped`: refused for rate before the subscription was known missing;
+ * `deferred`: known missing, but the re-create was refused for rate. */
 type SubscriptionRepair =
-  | Readonly<{ outcome: "healthy" | "repaired" | "skipped" }>
+  | Readonly<{ outcome: "healthy" | "repaired" | "skipped" | "deferred" }>
   | Readonly<{ outcome: "claim_lost"; cleanupFailed: boolean }>
   | Readonly<{ outcome: "failed"; failure: ProviderFailure }>;
 
@@ -94,17 +96,20 @@ async function repairSubscription(
     creator: context.subscriptionCreator,
     resourceId: null,
   };
-  const failure = (result: ProviderFailure): SubscriptionRepair =>
+  const failure = (
+    result: ProviderFailure,
+    missing: boolean,
+  ): SubscriptionRepair =>
     result.outcome === "failed" &&
     result.errorCode === `${claim.provider}_rate_limited`
-      ? { outcome: "skipped" }
+      ? { outcome: missing ? "deferred" : "skipped" }
       : { outcome: "failed", failure: result };
 
   const checked = await adapter.checkSubscription(accessToken, stored);
-  if (checked.outcome !== "ok") return failure(checked);
+  if (checked.outcome !== "ok") return failure(checked, false);
   if (checked.value !== "missing") return { outcome: "healthy" };
   const profile = await adapter.readProfile(accessToken);
-  if (profile.outcome !== "ok") return failure(profile);
+  if (profile.outcome !== "ok") return failure(profile, true);
   // Fails closed before the provider side effect: a hiring manager who
   // disconnected mid-run, or a reconnect that took over, must not be handed a
   // new subscription this run could neither store nor, once the tokens are
@@ -121,7 +126,7 @@ async function repairSubscription(
     secret,
     profile: profile.value,
   });
-  if (created.outcome !== "ok") return failure(created);
+  if (created.outcome !== "ok") return failure(created, true);
   const replaced = await deps.store.replaceBookingSubscription(
     claim.connectionId,
     claimToken,
@@ -235,6 +240,7 @@ export async function syncBookingConnection(
         }
       : { providerUserId: null, candidateEmails: [] };
   let repairFailure: ProviderFailure | null = null;
+  let subscriptionMissing = false;
   if (runtime.repairsSubscription && context !== null) {
     const repair = await repairSubscription(
       deps,
@@ -249,6 +255,7 @@ export async function syncBookingConnection(
       return summary("claim_lost", null);
     }
     if (repair.outcome === "failed") repairFailure = repair.failure;
+    subscriptionMissing = repair.outcome === "deferred";
     subscriptionRepaired = repair.outcome === "repaired";
   }
   let cursor = claim.cursor;
@@ -305,9 +312,13 @@ export async function syncBookingConnection(
       revoked: true,
       syncToken: nextCursor,
     });
+  // A subscription known to be missing means webhooks are not arriving, so a
+  // re-create left to the next run for rate still marks the connection
+  // unhealthy rather than reporting it healthy until then.
   const failureCode =
     catchUpFailure?.errorCode ??
-    (repairFailure?.outcome === "failed" ? repairFailure.errorCode : null);
+    (repairFailure?.outcome === "failed" ? repairFailure.errorCode : null) ??
+    (subscriptionMissing ? `${provider}_subscription_missing` : null);
   if (failureCode !== null)
     return finish({
       outcome: "failed",
