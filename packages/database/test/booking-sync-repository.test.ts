@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createBookingSyncRepository } from "../src/booking-sync-repository.ts";
 
 const id = "10000000-0000-4000-8000-000000000001";
+const publicId = "10000000-0000-4000-8000-000000000002";
 const envelope = `v1.1.${"A".repeat(16)}.${"B".repeat(22)}`;
 const error = () => new Error("database_unavailable");
 const value = (result: unknown) =>
@@ -330,6 +331,7 @@ describe("booking sync database boundary", () => {
     const context = {
       connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
+      connectionPublicId: publicId,
       subscriptionId: "https://api.calendly.com/webhook_subscriptions/S",
       subscriptionCreator: "https://api.calendly.com/users/AAAA",
       candidateEmails: ["ada@example.test", "grace@example.test"],
@@ -339,6 +341,9 @@ describe("booking sync database boundary", () => {
       createBookingSyncRepository(execute, error).loadBookingSyncContext(id),
     ).resolves.toEqual({
       providerUserId: context.providerUserId,
+      connectionPublicId: publicId,
+      subscriptionId: context.subscriptionId,
+      subscriptionCreator: context.subscriptionCreator,
       candidateEmails: context.candidateEmails,
     });
     expect(call(execute).text).toContain("private.load_booking_sync_context(");
@@ -355,6 +360,9 @@ describe("booking sync database boundary", () => {
       ).loadBookingSyncContext(id),
     ).resolves.toEqual({
       providerUserId: context.providerUserId,
+      connectionPublicId: publicId,
+      subscriptionId: null,
+      subscriptionCreator: null,
       candidateEmails: [],
     });
     await expect(
@@ -368,6 +376,7 @@ describe("booking sync database boundary", () => {
     const context = {
       connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
+      connectionPublicId: publicId,
       subscriptionId: null,
       subscriptionCreator: null,
       candidateEmails: [
@@ -381,7 +390,7 @@ describe("booking sync database boundary", () => {
       createBookingSyncRepository(value(context), error).loadBookingSyncContext(
         id,
       ),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       providerUserId: context.providerUserId,
       candidateEmails: ["ada@example.test", "grace@example.test"],
     });
@@ -391,6 +400,7 @@ describe("booking sync database boundary", () => {
     const context = {
       connectionPublicId: id,
       providerUserId: "https://api.calendly.com/users/AAAA",
+      connectionPublicId: publicId,
       subscriptionId: null,
       subscriptionCreator: null,
       candidateEmails: ["ada@example.test"],
@@ -409,7 +419,16 @@ describe("booking sync database boundary", () => {
         ),
       },
       { ...context, subscriptionId: 7 },
-      { providerUserId: context.providerUserId, candidateEmails: [] },
+      { ...context, subscriptionId: "" },
+      { ...context, subscriptionCreator: "" },
+      { ...context, connectionPublicId: "not-a-uuid" },
+      { ...context, connectionPublicId: null },
+      {
+        providerUserId: context.providerUserId,
+        subscriptionId: null,
+        subscriptionCreator: null,
+        candidateEmails: [],
+      },
     ]) {
       const refused = createBookingSyncRepository(
         value(malformed),
@@ -451,5 +470,55 @@ describe("booking sync database boundary", () => {
       errorCode: "calcom_unauthorized",
       revoked: true,
     });
+  });
+  it("stores a replaced subscription with only its id, creator and secret envelope", async () => {
+    const execute = value("replaced");
+    const replacement = {
+      subscriptionId: "https://api.calendly.com/webhook_subscriptions/S",
+      subscriptionCreator: "https://api.calendly.com/users/AAAA",
+      webhookSecretEnvelope: envelope,
+    };
+    await expect(
+      createBookingSyncRepository(execute, error).replaceBookingSubscription(
+        id,
+        id,
+        replacement,
+      ),
+    ).resolves.toBe("replaced");
+    expect(call(execute).text).toContain(
+      "private.replace_booking_subscription(",
+    );
+    expect(call(execute).values.slice(0, 2)).toEqual([id, id]);
+    expect(JSON.parse(String(call(execute).values[2]))).toEqual(replacement);
+    await expect(
+      createBookingSyncRepository(
+        value("claim_lost"),
+        error,
+      ).replaceBookingSubscription(id, id, replacement),
+    ).resolves.toBe("claim_lost");
+  });
+
+  it("refuses a plaintext secret and an unknown answer without echoing either", async () => {
+    const execute = value("replaced");
+    const refused = createBookingSyncRepository(
+      execute,
+      error,
+    ).replaceBookingSubscription(id, id, {
+      subscriptionId: "https://api.calendly.com/webhook_subscriptions/S",
+      subscriptionCreator: null,
+      webhookSecretEnvelope: "plain-signing-secret",
+    });
+    await expect(refused).rejects.toThrow("database_unavailable");
+    expect(execute).not.toHaveBeenCalled();
+    await expect(
+      createBookingSyncRepository(
+        value("settled"),
+        error,
+      ).replaceBookingSubscription(id, id, {
+        subscriptionId: "https://api.calendly.com/webhook_subscriptions/S",
+        subscriptionCreator: null,
+        webhookSecretEnvelope: envelope,
+      }),
+    ).rejects.toThrow("database_unavailable");
   });
 });

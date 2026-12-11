@@ -102,22 +102,28 @@ describe("booking connection database boundary", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("reads the hiring manager list with roles, link tools and provider strictly", async () => {
+  it("reads the hiring manager list with roles, links and provider strictly", async () => {
     const manager = {
       email: "lee@example.com",
       roleTitles: ["Engineer", "Designer"],
       roles: [
-        { roleId: id, title: "Engineer", linkTool: "calendly" },
-        { roleId: id, title: "Designer", linkTool: null },
+        {
+          roleId: id,
+          title: "Engineer",
+          linkTool: "calendly",
+          schedulingUrl: "https://calendly.com/acme-team/intro",
+        },
+        { roleId: id, title: "Designer", linkTool: null, schedulingUrl: null },
       ],
       connection: {
         id,
-        provider: "calcom",
+        provider: "calendly",
         status: "connected",
         workOperation: null,
         lastErrorCode: null,
         connectedAt: "2026-11-25T00:00:00+00:00",
         emailMismatch: false,
+        schedulingUrl: "https://calendly.com/lee",
       },
       invitation: {
         id,
@@ -141,12 +147,50 @@ describe("booking connection database boundary", () => {
       // The door still returns roleTitles for older builds; nothing reads it.
       hiringManagers: [{ ...manager, roleTitles: undefined }],
     });
-    expect(call(execute).text).toContain("private.load_booking_connections(");
+    // The first door's exact-key reader in deployed builds never sees the
+    // scheduling links.
+    expect(call(execute).text).toContain(
+      "private.load_booking_connections_v2(",
+    );
     for (const malformed of [
       { ...manager, extra: 1 },
       {
         ...manager,
-        roles: [{ roleId: id, title: "Engineer", linkTool: "zoom" }],
+        roles: [
+          {
+            roleId: id,
+            title: "Engineer",
+            linkTool: "zoom",
+            schedulingUrl: null,
+          },
+        ],
+      },
+      {
+        ...manager,
+        roles: [{ roleId: id, title: "Engineer", linkTool: "calendly" }],
+      },
+      {
+        ...manager,
+        roles: [
+          {
+            roleId: id,
+            title: "Engineer",
+            linkTool: "calendly",
+            schedulingUrl: 7,
+          },
+        ],
+      },
+      {
+        ...manager,
+        connection: Object.fromEntries(
+          Object.entries(manager.connection).filter(
+            ([key]) => key !== "schedulingUrl",
+          ),
+        ),
+      },
+      {
+        ...manager,
+        connection: { ...manager.connection, schedulingUrl: false },
       },
       {
         ...manager,
@@ -343,6 +387,7 @@ describe("booking connection worker database boundary", () => {
       accessTokenExpiresAt: null,
       providerUserId: "42",
       providerEmail: "lee@example.com",
+      providerSchedulingUrl: null,
       subscriptionId: "7",
       webhookSecretEnvelope: envelope,
       subscriptionCreator: null,
