@@ -401,7 +401,9 @@ describe("CreateRoleDialog", () => {
       within(dialog).getByText("Enter a valid hiring manager email."),
     ).toBeVisible();
     expect(
-      within(dialog).getByText("Enter a valid Calendly or Cal.com HTTPS link."),
+      within(dialog).getByText(
+        "Enter a valid Cal.com, Calendly or Google Calendar booking link.",
+      ),
     ).toBeVisible();
     expect(
       within(dialog).getByText("Enter a weekly target from 1 to 50."),

@@ -1404,7 +1404,12 @@ describe("schema compatibility", () => {
     // minimum moves because this build names the two booking task kinds by their new names: against
     // an older head its Tasks reader would skip every booking task, so it fails readiness instead.
     // No worker reads a task kind or calls a new door yet, so the worker minimum stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261210044021");
+    // The Google Calendar scheduling link revision keeps the signatures of the four doors it patches
+    // and only widens which links they accept. A web build that sends a Google link against a database
+    // without it would fail at the Member's save, so the web minimum follows the head and readiness
+    // fails first. No worker sends a scheduling link and an older build never sends a Google one, so the
+    // worker minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261210235213");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1651,7 +1656,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210044021");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261210235213");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });
