@@ -165,18 +165,21 @@ The hourly reconcile run (see
    of the stored cursor and seven days ago, sorted by start time and with no
    status filter, then that invitee on each event. It never asks for an
    unrelated meeting.
-3. One `listChanges` call makes at most 20 requests once it has progressed, and
-   stops while Calendly's reported allowance is at five or fewer. A 429 after
-   progress returns what was read; before any progress it fails the run with
-   `calendly_rate_limited`.
+3. One `listChanges` call makes at most 20 requests once it has progressed and
+   returns a page token to continue. When Calendly's reported allowance is at
+   five or fewer, or on a 429, it returns what it read with no token, which ends
+   the run as reconciled: a spent allowance never marks the connection
+   unhealthy, and the reserve stays for the hiring manager's other
+   integrations.
 4. The page token is `calendly.v1.<email index>.<event offset>`: numbers only,
    so it never holds an email. Calendly's own page tokens are not kept. An
    event cut short is read again, which the booking door absorbs.
 
 ## Known gaps
 
-- The catch-up position is not kept between runs. A run reads at most five
-  pages, and when they run out the page token is dropped, so the next run starts
-  again from the first candidate email.
+- The catch-up position is not kept between runs. A run ends after five pages
+  or when Calendly's allowance runs low, and the next run starts again from the
+  first candidate email, so on a small allowance later candidates may not be
+  reached.
 - `checkSubscription` reports a disabled Calendly subscription as missing, but no
   worker calls it, so a disabled or deleted subscription is not recreated.

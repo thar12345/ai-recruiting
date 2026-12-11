@@ -4,7 +4,6 @@ import type { MeetingBookingChange } from "@provena/contracts";
 
 import {
   calendlyCatchUpEmails,
-  calendlyRateLimitPause,
   decodeCalendlyCatchUpToken,
   encodeCalendlyCatchUpToken,
   hasCalendlyRequestRoom,
@@ -19,11 +18,11 @@ import type {
   BookingProviderResult,
   BookingRateLimit,
 } from "../src/booking-sync/ports.ts";
+import { bookingSyncPageLimit } from "../src/booking-sync/sync.ts";
 
 const userUri = "https://api.calendly.com/users/host-1";
 const windowStart = "2026-12-03T12:00:00.000Z";
 const resetAt = "2026-12-10T12:00:30.000Z";
-const now = new Date("2026-12-10T12:00:00.000Z");
 
 type FakeEvent = Readonly<{ uri: string }>;
 type FakeInvitee = Readonly<{ uri: string; email: string; eventUri: string }>;
@@ -264,46 +263,6 @@ describe("Calendly rate-limit pacing", () => {
     expect(hasCalendlyRequestRoom({ remaining: 5, resetAt }, 5)).toBe(false);
     expect(hasCalendlyRequestRoom({ remaining: 0, resetAt }, 5)).toBe(false);
   });
-
-  it("continues, waits until the reset, or stops for a long wait", () => {
-    expect(calendlyRateLimitPause(undefined, now)).toEqual({
-      action: "continue",
-    });
-    expect(calendlyRateLimitPause({ remaining: 40, resetAt }, now)).toEqual({
-      action: "continue",
-    });
-    expect(calendlyRateLimitPause({ remaining: 5, resetAt }, now)).toEqual({
-      action: "wait",
-      seconds: 30,
-    });
-    expect(
-      calendlyRateLimitPause(
-        { remaining: 0, resetAt: "2026-12-10T12:00:00.200Z" },
-        now,
-      ),
-    ).toEqual({ action: "wait", seconds: 1 });
-    expect(
-      calendlyRateLimitPause(
-        { remaining: 0, resetAt: "2026-12-10T11:59:00.000Z" },
-        now,
-      ),
-    ).toEqual({ action: "wait", seconds: 1 });
-    expect(
-      calendlyRateLimitPause(
-        { remaining: 0, resetAt: "2026-12-10T12:05:00.000Z" },
-        now,
-      ),
-    ).toEqual({ action: "stop" });
-  });
-
-  it("waits one window when Calendly gives no reset time", () => {
-    expect(
-      calendlyRateLimitPause({ remaining: 0, resetAt: null }, now),
-    ).toEqual({ action: "wait", seconds: 60 });
-    expect(
-      calendlyRateLimitPause({ remaining: 0, resetAt: "not a time" }, now),
-    ).toEqual({ action: "wait", seconds: 60 });
-  });
 });
 
 describe("listCalendlyChanges", () => {
@@ -509,7 +468,66 @@ describe("listCalendlyChanges", () => {
     expect(calendly.calls).toEqual([]);
   });
 
-  it("drops an event cut short by the allowance and reads it again next page", async () => {
+  it("drops an event cut short by the request cap and reads it again from the token", async () => {
+    const calendly = new FakeCalendly(
+      new Map([
+        [
+          "ada@example.test",
+          [
+            "https://api.calendly.com/scheduled_events/ada-0",
+            "https://api.calendly.com/scheduled_events/ada-1",
+          ],
+        ],
+      ]),
+      new Map([
+        [
+          "https://api.calendly.com/scheduled_events/ada-0",
+          [
+            {
+              uri: "https://api.calendly.com/scheduled_events/ada-0/invitees/1",
+              email: "ada@example.test",
+              eventUri: "https://api.calendly.com/scheduled_events/ada-0",
+            },
+          ],
+        ],
+        [
+          "https://api.calendly.com/scheduled_events/ada-1",
+          [1, 2, 3].map((n) => ({
+            uri: `https://api.calendly.com/scheduled_events/ada-1/invitees/${n}`,
+            email: "ada@example.test",
+            eventUri: "https://api.calendly.com/scheduled_events/ada-1",
+          })),
+        ],
+      ]),
+      { eventPageSize: 100, inviteePageSize: 1, limit: null },
+    );
+    const limits = { maxRequests: 3, reserve: 5 };
+
+    const first = okPage(
+      await listCalendlyChanges(calendly, query(["ada@example.test"]), limits),
+    );
+    expect(calendly.calls).toHaveLength(3);
+    expect(uids(first)).toEqual([
+      "https://api.calendly.com/scheduled_events/ada-0/invitees/1",
+    ]);
+    expect(first.nextPageToken).toBe("calendly.v1.0.1");
+
+    const second = okPage(
+      await listCalendlyChanges(
+        calendly,
+        query(["ada@example.test"], first.nextPageToken),
+        limits,
+      ),
+    );
+    expect(uids(second)).toEqual(
+      [1, 2, 3].map(
+        (n) => `https://api.calendly.com/scheduled_events/ada-1/invitees/${n}`,
+      ),
+    );
+    expect(second.nextPageToken).toBeNull();
+  });
+
+  it("drops an event cut short by the allowance and ends the run, so the next run reads it from the first email", async () => {
     const eventUri = "https://api.calendly.com/scheduled_events/ada-0";
     const calendly = new FakeCalendly(
       new Map([["ada@example.test", [eventUri]]]),
@@ -531,15 +549,12 @@ describe("listCalendlyChanges", () => {
     );
     expect(calendly.calls).toHaveLength(3);
     expect(first.changes).toEqual([]);
-    expect(first.nextPageToken).toBe("calendly.v1.0.0");
+    expect(first.nextPageToken).toBeNull();
     expect(first.rateLimit).toEqual({ remaining: 5, resetAt });
 
     calendly.remaining = 50;
     const second = okPage(
-      await listCalendlyChanges(
-        calendly,
-        query(["ada@example.test"], first.nextPageToken),
-      ),
+      await listCalendlyChanges(calendly, query(["ada@example.test"])),
     );
     expect(uids(second)).toEqual([
       `${eventUri}/invitees/1`,
@@ -577,7 +592,7 @@ describe("listCalendlyChanges", () => {
     ]);
   });
 
-  it("stops when Calendly's allowance reaches the reserve and reports it", async () => {
+  it("ends the run with no token when Calendly's allowance reaches the reserve, and reports it", async () => {
     const calendly = account(
       { "ada@example.test": 10 },
       { eventPageSize: 100, inviteePageSize: 100, limit: 9 },
@@ -589,12 +604,9 @@ describe("listCalendlyChanges", () => {
 
     expect(calendly.calls).toHaveLength(4);
     expect(page.changes).toHaveLength(3);
-    expect(page.nextPageToken).toBe("calendly.v1.0.3");
+    expect(page.nextPageToken).toBeNull();
     expect(page.rateLimit).toEqual({ remaining: 5, resetAt });
-    expect(calendlyRateLimitPause(page.rateLimit, now)).toEqual({
-      action: "wait",
-      seconds: 30,
-    });
+    expect(calendly.remaining).toBe(5);
   });
 
   it("always makes the first request of a call, whatever the last call saw", async () => {
@@ -609,11 +621,18 @@ describe("listCalendlyChanges", () => {
 
     expect(calendly.calls).toHaveLength(1);
     expect(page.changes).toEqual([]);
-    expect(page.nextPageToken).toBe("calendly.v1.0.0");
+    expect(page.nextPageToken).toBeNull();
     expect(page.rateLimit).toEqual({ remaining: 5, resetAt });
+
+    const again = okPage(
+      await listCalendlyChanges(calendly, query(["ada@example.test"])),
+    );
+    expect(calendly.calls).toHaveLength(2);
+    expect(again.nextPageToken).toBeNull();
+    expect(again.rateLimit).toEqual({ remaining: 4, resetAt });
   });
 
-  it("fails retryably with the reset time on a 429 before any progress", async () => {
+  it("ends the run with an empty last page and the reset time on a 429 before any progress", async () => {
     const calendly = account({ "ada@example.test": 2 });
     calendly.interrupts.set(1, {
       outcome: "rate_limited",
@@ -626,15 +645,15 @@ describe("listCalendlyChanges", () => {
     );
 
     expect(result).toEqual({
-      outcome: "failed",
-      errorCode: "calendly_rate_limited",
-      retryable: true,
-      rateLimit: { remaining: 0, resetAt },
+      outcome: "ok",
+      value: {
+        changes: [],
+        nextPageToken: null,
+        nextCursor: null,
+        rateLimit: { remaining: 0, resetAt },
+      },
     });
-    expect(
-      result.outcome === "failed" &&
-        calendlyRateLimitPause(result.rateLimit, now),
-    ).toEqual({ action: "wait", seconds: 30 });
+    expect(calendly.calls).toHaveLength(1);
   });
 
   it("treats a 429 without a reset header as an exhausted window of unknown end", async () => {
@@ -647,18 +666,17 @@ describe("listCalendlyChanges", () => {
     );
 
     expect(result).toEqual({
-      outcome: "failed",
-      errorCode: "calendly_rate_limited",
-      retryable: true,
-      rateLimit: { remaining: 0, resetAt: null },
+      outcome: "ok",
+      value: {
+        changes: [],
+        nextPageToken: null,
+        nextCursor: null,
+        rateLimit: { remaining: 0, resetAt: null },
+      },
     });
-    expect(
-      result.outcome === "failed" &&
-        calendlyRateLimitPause(result.rateLimit, now),
-    ).toEqual({ action: "wait", seconds: 60 });
   });
 
-  it("returns the progress made before a 429 with an exhausted allowance", async () => {
+  it("returns the progress made before a 429 with an exhausted allowance and no token", async () => {
     const calendly = account({ "ada@example.test": 3 });
     calendly.interrupts.set(4, {
       outcome: "rate_limited",
@@ -670,8 +688,9 @@ describe("listCalendlyChanges", () => {
     );
 
     expect(page.changes).toHaveLength(2);
-    expect(page.nextPageToken).toBe("calendly.v1.0.2");
+    expect(page.nextPageToken).toBeNull();
     expect(page.rateLimit).toEqual({ remaining: 0, resetAt });
+    expect(calendly.calls).toHaveLength(4);
   });
 
   it.each([
@@ -732,61 +751,84 @@ describe("listCalendlyChanges", () => {
     expect(calendly.calls).toEqual([]);
   });
 
-  it("completes a Company with many candidates over several hourly runs inside a Free-plan allowance", async () => {
-    const shape: Record<string, number> = {};
+  describe("a Company with many candidates", () => {
     const emails: string[] = [];
+    const shape: Record<string, number> = {};
     for (let index = 0; index < 40; index += 1) {
       const email = `candidate${String(index).padStart(2, "0")}@example.test`;
       shape[email] = index % 3;
       emails.push(email);
     }
     const expected = Object.values(shape).reduce((sum, n) => sum + n, 0);
-    const calendly = account(shape, {
-      eventPageSize: 100,
-      inviteePageSize: 100,
-      limit: 50,
-    });
 
-    const replayed = new Set<string>();
-    const tokens: (string | null)[] = [];
-    let pageToken: string | null = null;
-    let runs = 0;
-    let finished = false;
-    // Each hourly run reads at most three pages, sleeping when the loop is
-    // told to wait and stopping when told to stop, as the Inngest function will.
-    while (!finished && runs < 20) {
-      runs += 1;
-      calendly.resetWindow();
-      for (let pageInRun = 0; pageInRun < 3; pageInRun += 1) {
-        const result: BookingProviderResult<BookingChangePage> =
-          await listCalendlyChanges(calendly, query(emails, pageToken));
-        if (result.outcome === "unauthorized") throw new Error("unexpected");
-        const rateLimit =
-          result.outcome === "ok" ? result.value.rateLimit : result.rateLimit;
-        if (result.outcome === "ok") {
-          for (const change of result.value.changes) replayed.add(change.uid);
-          pageToken = result.value.nextPageToken;
-          tokens.push(pageToken);
-          if (pageToken === null) {
-            finished = true;
-            break;
-          }
-        }
-        const pause = calendlyRateLimitPause(rateLimit, now);
-        if (pause.action === "stop") break;
-        if (pause.action === "wait") calendly.resetWindow();
+    // One hourly run as the sync loop drives it: at most
+    // `bookingSyncPageLimit` pages, from no token, following each page token.
+    async function hourlyRun(calendly: FakeCalendly) {
+      const replayed = new Set<string>();
+      const pages: BookingChangePage[] = [];
+      let pageToken: string | null = null;
+      for (let page = 0; page < bookingSyncPageLimit; page += 1) {
+        const listed = okPage(
+          await listCalendlyChanges(calendly, query(emails, pageToken)),
+        );
+        pages.push(listed);
+        for (const change of listed.changes) replayed.add(change.uid);
+        pageToken = listed.nextPageToken;
+        if (pageToken === null) break;
       }
+      return { replayed, pages, finished: pageToken === null };
     }
 
-    expect(finished).toBe(true);
-    expect(runs).toBeGreaterThan(1);
-    expect(replayed.size).toBe(expected);
-    expectNoEmail(tokens);
-    expect(
-      calendly.calls.every(
-        (call) => call.kind === "invitees" || call.userUri === userUri,
-      ),
-    ).toBe(true);
+    it("reads every candidate in one run over capped pages when the allowance covers it", async () => {
+      const calendly = account(shape, {
+        eventPageSize: 100,
+        inviteePageSize: 100,
+        limit: 100,
+      });
+
+      const run = await hourlyRun(calendly);
+
+      expect(run.finished).toBe(true);
+      expect(run.pages.length).toBeGreaterThan(1);
+      expect(run.replayed.size).toBe(expected);
+      expect(run.pages.at(-1)!.nextPageToken).toBeNull();
+      expectNoEmail(run.pages.map((page) => page.nextPageToken));
+      expect(
+        calendly.calls.every(
+          (call) => call.kind === "invitees" || call.userUri === userUri,
+        ),
+      ).toBe(true);
+    });
+
+    it("keeps the reserve when a Free-plan allowance runs out, and starts the next run from the first email", async () => {
+      const calendly = account(shape, {
+        eventPageSize: 100,
+        inviteePageSize: 100,
+        limit: 50,
+      });
+
+      const first = await hourlyRun(calendly);
+
+      expect(first.finished).toBe(true);
+      expect(first.replayed.size).toBeGreaterThan(0);
+      expect(first.replayed.size).toBeLessThan(expected);
+      expect(first.pages.at(-1)).toMatchObject({
+        nextPageToken: null,
+        rateLimit: { remaining: 5, resetAt },
+      });
+      expect(calendly.remaining).toBe(5);
+      const firstRunCalls = calendly.calls.length;
+      expect(firstRunCalls).toBe(45);
+
+      calendly.resetWindow();
+      const second = await hourlyRun(calendly);
+
+      expect(calendly.calls[firstRunCalls]).toMatchObject({
+        kind: "events",
+        inviteeEmail: emails[0],
+      });
+      expect([...second.replayed]).toEqual([...first.replayed]);
+    });
   });
 
   it("never puts an email address in anything it returns", async () => {

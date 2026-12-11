@@ -122,44 +122,6 @@ export function hasCalendlyRequestRoom(
   return rateLimit?.remaining == null || rateLimit.remaining > reserve;
 }
 
-export type CalendlyRateLimitPause =
-  | Readonly<{ action: "continue" }>
-  | Readonly<{ action: "wait"; seconds: number }>
-  | Readonly<{ action: "stop" }>;
-
-export type CalendlyRateLimitPauseOptions = Readonly<{
-  reserve: number;
-  /** A longer wait stops the run; the next hourly run resumes it. */
-  maxWaitSeconds: number;
-  /** Used when Calendly gave no reset time: its window is one minute. */
-  defaultWaitSeconds: number;
-}>;
-
-export const calendlyRateLimitPauseOptions: CalendlyRateLimitPauseOptions =
-  Object.freeze({ reserve: 5, maxWaitSeconds: 90, defaultWaitSeconds: 60 });
-
-/**
- * What the catch-up loop does after a page or a rate-limited failure: carry on,
- * sleep until the window resets, or stop and resume next hour.
- */
-export function calendlyRateLimitPause(
-  rateLimit: BookingRateLimit | null | undefined,
-  now: Date,
-  options: CalendlyRateLimitPauseOptions = calendlyRateLimitPauseOptions,
-): CalendlyRateLimitPause {
-  if (rateLimit == null || hasCalendlyRequestRoom(rateLimit, options.reserve)) {
-    return { action: "continue" };
-  }
-  const resetMs =
-    rateLimit.resetAt === null ? Number.NaN : Date.parse(rateLimit.resetAt);
-  const seconds = Number.isNaN(resetMs)
-    ? options.defaultWaitSeconds
-    : Math.max(1, Math.ceil((resetMs - now.getTime()) / 1000));
-  return seconds > options.maxWaitSeconds
-    ? { action: "stop" }
-    : { action: "wait", seconds };
-}
-
 type CalendlyStep = "list_scheduled_events" | "list_event_invitees";
 
 /**
@@ -167,12 +129,13 @@ type CalendlyStep = "list_scheduled_events" | "list_event_invitees";
  * `listChanges`. For each candidate email it lists the connected user's events
  * with that invitee from `windowStart` (inclusive, PRO-825 C5), then that
  * invitee on each event, so it never requests an unrelated meeting. It stops
- * at `maxRequests` once it has read at least one event, when Calendly's
- * allowance reaches the reserve, or on a 429 after progress, and returns a page
- * token holding only its position: Calendly's own page tokens are not kept,
- * since nothing shows they cannot encode the invitee email they were issued
- * for. An event is the unit of progress: one cut short is read again from its
- * start, which the booking door absorbs.
+ * at `maxRequests` once it has read at least one event and returns a page
+ * token holding only its position. When Calendly's allowance reaches the
+ * reserve, or on a 429, it returns what it read with no token, ending the run.
+ * Calendly's own page tokens are not kept, since nothing shows they cannot
+ * encode the invitee email they were issued for. An event is the unit of
+ * progress: one cut short is read again from its start, which the booking door
+ * absorbs.
  */
 export async function listCalendlyChanges<
   TEvent extends Readonly<{ uri: string }>,
@@ -205,6 +168,9 @@ export async function listCalendlyChanges<
     (requests < limits.maxRequests || !progressed()) &&
     hasCalendlyRequestRoom(rateLimit, limits.reserve);
 
+  // Once Calendly's allowance is spent, the page carries no token: the sync
+  // loop would otherwise ask again at once, spend the reserve kept for the
+  // hiring manager's other integrations and fail the run on the next 429.
   const page = (
     pageRateLimit: BookingRateLimit | null,
   ): BookingProviderResult<BookingChangePage> => ({
@@ -212,7 +178,8 @@ export async function listCalendlyChanges<
     value: {
       changes,
       nextPageToken:
-        emailIndex < emails.length
+        emailIndex < emails.length &&
+        hasCalendlyRequestRoom(pageRateLimit, limits.reserve)
           ? encodeCalendlyCatchUpToken({ emailIndex, eventOffset })
           : null,
       nextCursor: null,
@@ -230,13 +197,12 @@ export async function listCalendlyChanges<
     if (result.outcome === "failed") {
       return failed(result.errorCode, result.retryable);
     }
-    const exhausted: BookingRateLimit = {
+    // A 429 ends this run with what was read; the next hourly run tries
+    // again. It is not a failure of the connection.
+    return page({
       remaining: 0,
       resetAt: result.rateLimit?.resetAt ?? null,
-    };
-    return progressed()
-      ? page(exhausted)
-      : { ...failed("calendly_rate_limited", true), rateLimit: exhausted };
+    });
   };
 
   emails: while (emailIndex < emails.length) {

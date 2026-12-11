@@ -4507,8 +4507,6 @@ export type { BookingRateLimit } from "./booking-sync/ports.ts";
 export {
   calendlyCatchUpEmails,
   calendlyCatchUpLimits,
-  calendlyRateLimitPause,
-  calendlyRateLimitPauseOptions,
   decodeCalendlyCatchUpToken,
   encodeCalendlyCatchUpToken,
   hasCalendlyRequestRoom,
@@ -4518,6 +4516,4 @@ export {
   type CalendlyCatchUpLimits,
   type CalendlyCatchUpPosition,
   type CalendlyPage,
-  type CalendlyRateLimitPause,
-  type CalendlyRateLimitPauseOptions,
 } from "./booking-sync/calendly-catch-up.ts";

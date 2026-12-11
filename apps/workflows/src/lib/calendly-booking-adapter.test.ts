@@ -662,7 +662,7 @@ describe("Calendly booking adapter", () => {
       });
     });
 
-    it("fails retryably with the reset time when Calendly answers 429 before any progress", async () => {
+    it("ends the run with an empty last page and the reset time when Calendly answers 429 before any progress", async () => {
       const { fake, adapter, user, tokens } = setup();
       const event = fake.addEvent(user, {
         startTime: "2026-12-12T15:00:00.000Z",
@@ -674,11 +674,21 @@ describe("Calendly booking adapter", () => {
       await expect(
         adapter.listChanges(tokens.accessToken, query(user, [candidate])),
       ).resolves.toEqual({
-        outcome: "failed",
-        errorCode: "calendly_rate_limited",
-        retryable: true,
-        rateLimit: { remaining: 0, resetAt: "2026-12-10T12:00:30.000Z" },
+        outcome: "ok",
+        value: {
+          changes: [],
+          nextPageToken: null,
+          nextCursor: null,
+          rateLimit: { remaining: 0, resetAt: "2026-12-10T12:00:30.000Z" },
+        },
       });
+      expect(
+        fake.requests.filter(
+          (request) =>
+            request.endpoint === "scheduled_events" ||
+            request.endpoint === "event_invitees",
+        ),
+      ).toHaveLength(1);
     });
 
     it("resumes from its page token across candidates once the request cap stops it", async () => {
