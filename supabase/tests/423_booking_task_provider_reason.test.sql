@@ -1,7 +1,7 @@
 -- The Tasks document names the booking provider in reason for the two booking
 -- kinds whose subject is a booking or a connection, and changes nothing else.
 begin;
-select plan(20);
+select plan(21);
 
 create function pg_temp.u(n integer) returns uuid language sql immutable as $fn$
   select ('42300000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -67,9 +67,11 @@ insert into app.meeting_bookings(id, provider_connection_id, provider, company_i
     '2026-12-01T15:00:00Z', '2026-12-01T15:30:00Z', 'shared@example.test', 'email', 'ambiguous', pg_temp.u(61));
 -- The Google Calendar connection turning degraded raises its task through the health trigger.
 update app.provider_connections set status = 'degraded' where id = pg_temp.u(42);
--- An ambiguous task whose booking is gone, and two kinds whose reason this revision leaves alone.
+-- Ambiguous-booking and unhealthy-connection tasks whose booking or connection
+-- is gone, and two kinds whose reason this revision leaves alone.
 insert into app.operator_tasks(type, status, dedupe_key, company_id) values
   ('booking_ambiguous', 'open', 'booking_ambiguous:' || pg_temp.u(59)::text, pg_temp.u(21)),
+  ('booking_connection_unhealthy', 'open', 'booking_connection_unhealthy:' || pg_temp.u(49)::text, pg_temp.u(21)),
   ('candidate_meeting_cancelled', 'open', 'candidate_meeting_cancelled:' || pg_temp.u(51)::text, pg_temp.u(21)),
   ('slack_channel_unhealthy', 'open', 'slack_channel_unhealthy:reason-co', pg_temp.u(21));
 
@@ -81,6 +83,8 @@ select is(pg_temp.task('booking_connection_unhealthy:' || pg_temp.u(42)::text)->
 select ok(pg_temp.task('booking_ambiguous:' || pg_temp.u(59)::text) ? 'reason'
   and pg_temp.task('booking_ambiguous:' || pg_temp.u(59)::text)->'reason' = 'null'::jsonb,
   'an ambiguous booking task whose booking is gone has a null reason');
+select ok(pg_temp.task('booking_connection_unhealthy:' || pg_temp.u(49)::text)->'reason' = 'null'::jsonb,
+  'an unhealthy connection task whose connection is gone has a null reason');
 select ok(pg_temp.task('candidate_meeting_cancelled:' || pg_temp.u(51)::text)->'reason' = 'null'::jsonb,
   'a cancelled meeting task keeps a null reason although its booking has a provider');
 select ok(pg_temp.task('slack_channel_unhealthy:reason-co')->'reason' = 'null'::jsonb,
@@ -102,7 +106,8 @@ select is((select pg_catalog.array_agg(item->>'type' || '=' || coalesce(item->>'
     order by item->>'type' || '=' || coalesce(item->>'reason', 'null') collate "C")
   from pg_catalog.jsonb_array_elements(private.load_operator_task_page(pg_temp.u(11), pg_temp.u(1), 100)->'rows') item
   where item->>'companyId' = pg_temp.u(21)::text and item->>'type' like 'booking%'),
-  array['booking_ambiguous=calendly', 'booking_ambiguous=null', 'booking_connection_unhealthy=google_calendar']::text[],
+  array['booking_ambiguous=calendly', 'booking_ambiguous=null', 'booking_connection_unhealthy=google_calendar',
+    'booking_connection_unhealthy=null']::text[],
   'the task page carries each booking task''s provider');
 
 -- 6. Inbox rows across worker versions. The cal.com route used to store cal.com's
