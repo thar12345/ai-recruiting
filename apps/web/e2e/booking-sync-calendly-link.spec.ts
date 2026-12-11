@@ -60,7 +60,9 @@ for (const width of [1440, 375]) {
     const row = workspaceMain(page)
       .locator(`[data-booking-manager="${fixture.email}"]`)
       .filter({ visible: true });
-    await expect(row.getByText(card.status.connected)).toBeVisible();
+    await expect(
+      row.getByText(card.status.connected, { exact: true }),
+    ).toBeVisible();
     await expect(
       row.getByText(
         fill(card.connectionProvider, { provider: providerNames.calendly }),
