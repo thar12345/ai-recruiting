@@ -1404,7 +1404,11 @@ describe("schema compatibility", () => {
     // minimum moves because this build names the two booking task kinds by their new names: against
     // an older head its Tasks reader would skip every booking task, so it fails readiness instead.
     // No worker reads a task kind or calls a new door yet, so the worker minimum stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261210044021");
+    // Booking task provider: the task document keeps its keys and shape, and its reason, null for
+    // the two booking kinds until now, carries their provider code. An older web never reads reason
+    // for those kinds and this build reads a missing one as no provider, so both runtime minimums
+    // and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261211000544");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
