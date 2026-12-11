@@ -183,7 +183,11 @@ for (const width of [1440, 375]) {
         { maxRedirects: 0 },
       );
       expect(callback.status()).toBe(303);
-      expect(callback.headers().location).toBe(connectionUrl);
+      // The callback redirects on the configured app origin, which the
+      // browser may reach under another host name.
+      expect(new URL(callback.headers().location ?? "").pathname).toBe(
+        new URL(connectionUrl).pathname,
+      );
       expect(callback.headers()["cache-control"]).toContain("no-store");
       expect(callback.headers()["referrer-policy"]).toBe("no-referrer");
       expect(callback.headers()["x-robots-tag"]).toContain("noindex");
