@@ -4,6 +4,7 @@ import type {
   BookingConnectionWorkDependencies,
   BookingConnectionWorkerPort,
   BookingProviderRuntimes,
+  BookingSyncContextStore,
   BookingSyncDependencies,
   BookingSyncStore,
   BookingTokenLeaseStore,
@@ -11,6 +12,7 @@ import type {
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import { createBookingSecretCipher } from "@provena/integrations/booking-sync/execution";
 import { createCalcomBookingAdapter } from "@provena/integrations/calcom/execution";
+import { createCalendlyBookingAdapter } from "@provena/integrations/calendly/execution";
 
 export type BookingSyncRuntime = Readonly<{
   available: boolean;
@@ -38,9 +40,12 @@ export function createBookingSyncRuntime(
     | "workflowsOrigin"
     | "calcomTokenEncryptionKey"
     | "calcomOAuth"
+    | "calendlyTokenEncryptionKey"
+    | "calendlyOAuth"
   >,
   store: BookingConnectionWorkerPort &
     BookingSyncStore &
+    BookingSyncContextStore &
     BookingTokenLeaseStore,
   fetchApi: typeof fetch = fetch,
 ): BookingSyncRuntime {
@@ -73,6 +78,30 @@ export function createBookingSyncRuntime(
             needsCandidateEmails: false,
           }),
         }),
+    // Calendly takes OAuth only, so it is reachable only with the client pair.
+    ...(config.calendlyTokenEncryptionKey === undefined ||
+    config.calendlyOAuth === undefined
+      ? {}
+      : {
+          calendly: Object.freeze({
+            adapter: createCalendlyBookingAdapter({
+              fetchApi,
+              oauth: {
+                ...config.calendlyOAuth,
+                redirectUri: new URL(
+                  "/connect/calendly/callback",
+                  config.appOrigin,
+                ).toString(),
+              },
+            }),
+            cipher: createBookingSecretCipher("calendly", [
+              { version: 1, key: config.calendlyTokenEncryptionKey },
+            ]),
+            webhookUrl: (publicId: string) =>
+              `${workflowsOrigin}/api/webhooks/calendly/${publicId}`,
+            needsCandidateEmails: true,
+          }),
+        }),
   };
   if (Object.keys(providers).length === 0) return unavailable;
   const frozen = Object.freeze(providers);
@@ -89,7 +118,7 @@ export function createBookingSyncRuntime(
     sync: Object.freeze({
       store,
       providers: frozen,
-      context: null,
+      context: store,
       newCorrelationId: randomUUID,
       newLeaseToken: randomUUID,
       now: () => new Date(),
