@@ -30,8 +30,8 @@ describe("Google Calendar sync database boundary", () => {
       repo(execute).claimGoogleCalendarSync(lettered.toUpperCase(), claimToken),
     ).resolves.toEqual([{ connectionId: lettered }]);
     expect(call(execute)).toEqual({
-      text: "select private.claim_google_calendar_sync($::uuid, $::uuid, $::integer) as value",
-      values: [lettered, claimToken, 1],
+      text: "select private.claim_google_calendar_sync($::uuid, $::uuid) as value",
+      values: [lettered, claimToken],
     });
     await expect(
       repo(value([])).claimGoogleCalendarSync(connectionId, claimToken),

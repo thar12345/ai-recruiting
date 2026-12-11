@@ -153,13 +153,12 @@ export function createGoogleCalendarWorkerRepository(
     }
   }
   return {
-    // The door keeps a limit argument from when it also swept; a claim by
-    // id takes at most one connection.
+    // A claim by id takes at most one connection.
     claimGoogleCalendarSync: (connectionId, claimToken) =>
       run(async () => {
         const requested = identifier(connectionId);
         const value = document(
-          await execute`select private.claim_google_calendar_sync(${requested}::uuid, ${identifier(claimToken)}::uuid, ${1}::integer) as value`,
+          await execute`select private.claim_google_calendar_sync(${requested}::uuid, ${identifier(claimToken)}::uuid) as value`,
         );
         return readList(value, 1).map((item) => {
           const claimed = readUuid(

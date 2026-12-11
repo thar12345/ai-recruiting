@@ -18,7 +18,7 @@ const eventsListParams = {
   maxAttendees: "250",
   showDeleted: "true",
   fields:
-    "items(id,status,start,end,updated,recurrence,recurringEventId,organizer(email,self),attendees(email,self,resource,responseStatus)),nextPageToken,nextSyncToken",
+    "items(id,status,start,end,updated,recurrence,recurringEventId,organizer(email,self),attendees(email,self,resource,responseStatus),attendeesOmitted),nextPageToken,nextSyncToken",
 };
 const clientSecret = "synthetic-client-secret";
 const redirectUri = "https://app.example.test/connect/google-calendar/callback";

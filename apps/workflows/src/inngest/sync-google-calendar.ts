@@ -27,6 +27,10 @@ export const bookingSyncRequestedEvent = eventType(
 export const syncGoogleCalendarRetries = 3;
 /** A refresh lease lasts a minute; a busy one is retried after it lapses. */
 const busyRetryDelay = "65s";
+/** Runs across every connection at once, so a sweep that requests many syncs
+ * paces them rather than sending a burst of Google calls and database
+ * claims. */
+export const syncGoogleCalendarConcurrency = 4;
 
 type PageStepOutput = Readonly<{
   pageToken: string | null;
@@ -43,8 +47,8 @@ type PageStepOutput = Readonly<{
  * Every run answers a `provena/booking.sync.requested.v1` row, written by a
  * push ping or by `sweep-google-calendar-syncs-v1` for a due connection. The
  * debounce makes a burst of pings one run, 30 seconds after the last and at
- * most five minutes behind a steady stream; one run per connection at a time,
- * and the database claim fences a run against any other. Each page is one
+ * most five minutes behind a steady stream; one run per connection and four
+ * in all at a time, and the database claim fences a run against any other. Each page is one
  * step: the candidate emails, events and tokens stay inside it, and its
  * output is only the next page token and two flags.
  */
@@ -57,7 +61,10 @@ export function createSyncGoogleCalendar(
       id: "sync-google-calendar-v1",
       name: "Sync Google Calendar bookings",
       retries: syncGoogleCalendarRetries,
-      concurrency: [{ key: "event.data.recordId", limit: 1 }],
+      concurrency: [
+        { limit: syncGoogleCalendarConcurrency },
+        { key: "event.data.recordId", limit: 1 },
+      ],
       debounce: { key: "event.data.recordId", period: "30s", timeout: "5m" },
       triggers: [bookingSyncRequestedEvent],
     },

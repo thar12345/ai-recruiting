@@ -157,6 +157,9 @@ export const googleCalendarEventSchema = z.object({
     .transform((attendees) => attendees.slice(0, googleCalendarAttendeeLimit))
     .pipe(z.array(attendeeSchema))
     .optional(),
+  /** Google cut the attendee list at `maxAttendees` and kept only the
+   * calendar's own attendee, so who is invited cannot be read. */
+  attendeesOmitted: z.boolean().optional(),
 });
 export type GoogleCalendarEvent = z.output<typeof googleCalendarEventSchema>;
 

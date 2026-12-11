@@ -34,6 +34,7 @@ export interface GoogleCalendarEventInput {
     readonly self?: Optional<boolean>;
   }>;
   readonly attendees?: Optional<ReadonlyArray<GoogleCalendarAttendeeInput>>;
+  readonly attendeesOmitted?: Optional<boolean>;
 }
 
 /** The candidate emails (lower-cased) one sync run matches against. */
@@ -80,6 +81,10 @@ export function projectGoogleCalendarEvent(
   if (!startAt || !endAt || event.start?.date || event.end?.date) {
     return null;
   }
+
+  // Past `maxAttendees` Google returns only the calendar's own attendee, so a
+  // missing candidate proves nothing: the event neither books nor cancels.
+  if (event.attendeesOmitted === true) return null;
 
   let status: "accepted" | "pending";
   if (event.status === "confirmed") {

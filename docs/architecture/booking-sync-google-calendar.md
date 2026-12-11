@@ -134,7 +134,8 @@ A newer pending request is never requested again.
 
 `sync-google-calendar-v1` (`apps/workflows/src/inngest/sync-google-calendar.ts`)
 runs only on `provena/booking.sync.requested.v1`, debounced 30 seconds per
-connection with a five-minute ceiling, one run at a time per connection.
+connection with a five-minute ceiling, one run at a time per connection and
+four at a time in all.
 
 - `private.claim_google_calendar_sync` claims that one connection by id for ten
   minutes on the shared catch-up claim columns and clears `sync_requested_at`.
@@ -171,8 +172,11 @@ connection with a five-minute ceiling, one run at a time per connection.
 
 Each `events.list` request carries a field mask, so Google returns only each
 event's id, status, start, end, update time, recurrence fields, organizer email
-and self flag, and attendees' email, self, resource and response status, plus
-the page and sync tokens. `maxAttendees` caps the attendees at 250. The
+and self flag, attendees' email, self, resource and response status, and
+`attendeesOmitted`, plus the page and sync tokens. `maxAttendees` caps the
+attendees at 250. Past that cap Google returns only the hiring manager's own
+attendee and sets `attendeesOmitted`, so such an event is dropped: it neither
+books nor cancels. The
 response is read up to 8 MB. `googleCalendarEventSchema` in
 `packages/integrations/src/google-calendar/contract.ts` then cuts each event to
 the same fields. Titles, descriptions, locations, names and conference data

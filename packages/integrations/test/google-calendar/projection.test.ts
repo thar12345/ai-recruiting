@@ -191,6 +191,29 @@ describe("projectGoogleCalendarEvent", () => {
     ).toEqual(tombstone);
   });
 
+  it("neither books nor cancels an event whose attendees Google omitted", () => {
+    const truncated = {
+      attendees: [{ email: manager, self: true, responseStatus: "accepted" }],
+      attendeesOmitted: true,
+    };
+    expect(project(event(truncated))).toBeNull();
+    expect(
+      project(
+        event({
+          ...truncated,
+          organizer: { email: candidate },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      project({
+        id: "evt0001abc",
+        status: "cancelled",
+        attendeesOmitted: true,
+      }),
+    ).toEqual(tombstone);
+  });
+
   it("turns a bare cancelled event into a tombstone", () => {
     expect(project({ id: "evt0001abc", status: "cancelled" })).toEqual(
       tombstone,
