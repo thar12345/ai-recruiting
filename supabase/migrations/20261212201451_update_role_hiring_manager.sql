@@ -10,18 +10,18 @@ begin
   if pg_catalog.to_regprocedure('private.normalize_member_email(text)') is null then
     raise exception 'update_role_hiring_manager: private.normalize_member_email(text) is missing';
   end if;
-  if pg_catalog.to_regclass('app.booking_connect_invitations') is null then
-    raise exception 'update_role_hiring_manager: app.booking_connect_invitations is missing';
-  end if;
-  if pg_catalog.to_regprocedure(
-    'private.request_booking_connection_setup(uuid,text,text,text,text)') is null then
-    raise exception 'update_role_hiring_manager: private.request_booking_connection_setup is missing';
+  if pg_catalog.to_regprocedure('private.load_booking_connect_invitation(text)') is null
+    or pg_catalog.to_regprocedure('private.begin_booking_oauth(text,text,text,text)') is null
+    or pg_catalog.to_regprocedure(
+      'private.request_booking_connection_setup(uuid,text,text,text,text)') is null
+  then
+    raise exception 'update_role_hiring_manager: a booking link door this migration replaces is missing';
   end if;
 end
 $check$;
 
--- Adds a web-only door, and replaces the booking setup door with the same signature and
--- outcomes, refusing more often with an outcome every deployed build already handles.
+-- Adds a web-only door, and replaces three booking link doors with the same signatures and
+-- outcomes; they refuse more often, with an outcome every deployed caller already handles.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
 values ('20261212201451', '20261130133859', null);
 
@@ -43,7 +43,6 @@ set search_path = ''
 as $function$
 declare
   role_record app.roles%rowtype;
-  company_id_value uuid;
   name_value text;
   email_value text;
   changed_fields jsonb := '[]'::jsonb;
@@ -90,26 +89,9 @@ begin
     return;
   end if;
 
-  -- Company, then Role, as Member commands and the sourcing workers lock. No
-  -- key update still waits for private.create_booking_connect_invitation's
-  -- Company lock, under which it looks for a live Role naming the address, and
-  -- for a second edit, so neither can race the revocation below; it leaves the
-  -- key-share lock a foreign-key check takes free.
-  select role_row.company_id into company_id_value
-  from app.roles as role_row
-  where role_row.id = p_role_id;
-  if company_id_value is null then
-    return query select 'not_found'::text;
-    return;
-  end if;
-  perform 1 from app.companies as company_row
-  where company_row.id = company_id_value
-  for no key update;
-
   select role_row.* into role_record
   from app.roles as role_row
   where role_row.id = p_role_id
-    and role_row.company_id = company_id_value
     and role_row.status <> 'archived'::app.role_status
   for no key update;
   if role_record.id is null then
@@ -140,33 +122,6 @@ begin
     changed_fields := changed_fields || '["hiringManagerEmail"]'::jsonb;
   end if;
 
-  -- A booking connect link may be created only for a live Role's hiring
-  -- manager, so a replaced address loses its unused links unless another live
-  -- Role at the Company still names it. A link names no provider until it is
-  -- used (the hiring manager picks one on its page), so this covers every
-  -- provider. A `connecting` link is left to settle like any connection the
-  -- edit leaves in place; private.request_booking_connection_setup refuses to
-  -- restart it if that setup fails.
-  if role_record.hiring_manager_email is not null
-    and pg_catalog.lower(role_record.hiring_manager_email::text)
-      is distinct from email_value
-    and not exists (
-      select 1 from app.roles as other_role
-      where other_role.company_id = role_record.company_id
-        and other_role.id <> role_record.id
-        and other_role.status <> 'archived'::app.role_status
-        and pg_catalog.lower(other_role.hiring_manager_email::text)
-          = pg_catalog.lower(role_record.hiring_manager_email::text)
-    )
-  then
-    update app.booking_connect_invitations as invitation
-    set status = 'revoked',
-        revoked_at = pg_catalog.transaction_timestamp()
-    where invitation.company_id = role_record.company_id
-      and invitation.email = pg_catalog.lower(role_record.hiring_manager_email::text)
-      and invitation.status in ('pending', 'failed');
-  end if;
-
   update app.roles as role_row
   set hiring_manager_name = name_value,
       hiring_manager_email = email_value::extensions.citext,
@@ -189,7 +144,7 @@ end
 $function$;
 
 comment on function private.update_role_hiring_manager(uuid,uuid,uuid,text,text,text,text,uuid) is
-  'Active-Member edit of a live Role''s optional hiring manager name and email, compare-and-set on the stored pair. A replaced email loses its unused booking connect links at the Company unless another live Role there names it; the Company is locked before the Role so link creation cannot race it. The audit row names the changed fields, never the values. Web only.';
+  'Active-Member edit of a live Role''s optional hiring manager name and email, compare-and-set on the stored pair. The audit row names the changed fields, never the values. Web only.';
 
 revoke all on function private.update_role_hiring_manager(uuid,uuid,uuid,text,text,text,text,uuid)
   from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -223,9 +178,10 @@ begin
     or not exists (select 1 from app.companies where id = invite.company_id and status = 'active') then
     return pg_catalog.jsonb_build_object('outcome', 'unavailable');
   end if;
-  -- A link is only for a live Role's hiring manager. An edit that replaces the
-  -- address revokes its unused links but leaves one already connecting to
-  -- finish, so a setup that then fails cannot be restarted through it.
+  -- A link starts a connection only while a live Role at its Company names its
+  -- address, so a replaced or archived hiring manager's link stops working
+  -- for every provider. private.load_booking_connect_invitation and
+  -- private.begin_booking_oauth apply the same rule earlier on the page.
   if not exists (select 1 from app.roles as role_row
     where role_row.company_id = invite.company_id
       and role_row.status <> 'archived'::app.role_status
@@ -307,6 +263,94 @@ $function$;
 
 comment on function private.request_booking_connection_setup(uuid, text, text, text, text) is
   'Internal. Binds a valid invitation to its hiring manager connection for one booking provider, stores the encrypted credential and writes provena/calcom.connection.setup.requested.v1 in the same transaction. Refuses with unavailable when no live Role at the Company names the invited address, and with already_connected_other_provider while another provider is live for the Company and hiring manager. Outcomes: accepted, pending, unavailable, already_connected_other_provider. No grant.';
+
+create or replace function private.load_booking_connect_invitation(p_token_hash text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  invite app.booking_connect_invitations%rowtype;
+  account app.booking_accounts%rowtype;
+  status_value text;
+begin
+  if p_token_hash is null or p_token_hash !~ '^[a-f0-9]{64}$' then
+    return pg_catalog.jsonb_build_object('outcome', 'unavailable');
+  end if;
+  select * into invite from app.booking_connect_invitations where token_hash = p_token_hash;
+  if invite.id is null or invite.status = 'revoked' or invite.expires_at <= pg_catalog.statement_timestamp()
+    or not exists (select 1 from app.companies where id = invite.company_id and status = 'active') then
+    return pg_catalog.jsonb_build_object('outcome', 'unavailable');
+  end if;
+  -- A link not yet used is only for a live Role's hiring manager; one already
+  -- connecting or connected keeps its page so its holder can still disconnect.
+  if invite.status in ('pending', 'failed') and not exists (select 1 from app.roles as role_row
+    where role_row.company_id = invite.company_id
+      and role_row.status <> 'archived'::app.role_status
+      and pg_catalog.lower(role_row.hiring_manager_email::text) = invite.email) then
+    return pg_catalog.jsonb_build_object('outcome', 'unavailable');
+  end if;
+  select * into account from app.booking_accounts where provider_connection_id = invite.provider_connection_id;
+  status_value := invite.status;
+  if invite.status = 'connected' and not exists (select 1 from app.provider_connections
+    where id = invite.provider_connection_id and status = 'connected') then
+    status_value := 'disconnected';
+  end if;
+  return pg_catalog.jsonb_build_object('outcome', 'loaded', 'invitationId', invite.id,
+    'companyName', (select name from app.companies where id = invite.company_id),
+    'email', invite.email, 'expiresAt', invite.expires_at, 'status', status_value,
+    'errorCode', case when invite.status = 'failed' then account.last_error_code else null end,
+    'provider', account.provider,
+    'liveProvider', (select a.provider from app.booking_accounts a where a.company_id = invite.company_id
+      and a.hiring_manager_email = invite.email and a.retired_at is null));
+end
+$function$;
+
+comment on function private.load_booking_connect_invitation(text) is
+  'Public bearer read. The token hash binds exactly one invitation; unknown, expired and revoked links, and unused links whose address no live Role at the Company names, are indistinguishable. Also names the provider the link connected and the provider live for the hiring manager, if any. Web only.';
+
+create or replace function private.begin_booking_oauth(p_provider text, p_token_hash text, p_state_hash text, p_verifier_envelope text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare invite app.booking_connect_invitations%rowtype;
+begin
+  if p_provider is null or p_provider not in ('calcom', 'calendly', 'google_calendar')
+    or p_token_hash is null or p_token_hash !~ '^[a-f0-9]{64}$'
+    or p_state_hash is null or p_state_hash !~ '^[a-f0-9]{64}$' or p_state_hash = p_token_hash
+    or not private.calcom_envelope_is_valid(p_verifier_envelope) then
+    return pg_catalog.jsonb_build_object('outcome', 'unavailable');
+  end if;
+  select * into invite from app.booking_connect_invitations where token_hash = p_token_hash for update;
+  if invite.id is null or invite.status not in ('pending', 'failed')
+    or invite.expires_at <= pg_catalog.transaction_timestamp()
+    or not exists (select 1 from app.companies where id = invite.company_id and status = 'active') then
+    return pg_catalog.jsonb_build_object('outcome', 'unavailable');
+  end if;
+  if not exists (select 1 from app.roles as role_row
+    where role_row.company_id = invite.company_id
+      and role_row.status <> 'archived'::app.role_status
+      and pg_catalog.lower(role_row.hiring_manager_email::text) = invite.email) then
+    return pg_catalog.jsonb_build_object('outcome', 'unavailable');
+  end if;
+  if private.booking_pair_is_held_by_other_provider(invite.company_id, invite.email, p_provider) then
+    return pg_catalog.jsonb_build_object('outcome', 'already_connected_other_provider');
+  end if;
+  insert into app.oauth_states (provider, state_hash, pkce_verifier_ciphertext_or_secret_ref,
+    initiated_by_member_id, return_path, expires_at, booking_invitation_id)
+  values (p_provider, p_state_hash, p_verifier_envelope, invite.created_by_member_id,
+    case p_provider when 'calcom' then '/connect/calcom' else '/connect/calendar' end,
+    pg_catalog.transaction_timestamp() + interval '10 minutes', invite.id);
+  return pg_catalog.jsonb_build_object('outcome', 'accepted');
+end
+$function$;
+
+comment on function private.begin_booking_oauth(text, text, text, text) is
+  'Public bearer door. Records a ten-minute sign-in state for the chosen booking provider against a usable link. Outcomes: accepted, unavailable, already_connected_other_provider. Web only.';
 
 reset search_path;
 reset role;

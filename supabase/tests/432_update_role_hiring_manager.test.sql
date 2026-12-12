@@ -1,5 +1,5 @@
 begin;
-select plan(37);
+select plan(43);
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.id(n integer) returns uuid language sql immutable as $$
@@ -47,15 +47,14 @@ insert into app.members (id, auth_user_id, email, display_name, status, revoked_
     pg_catalog.transaction_timestamp()),
   (pg_temp.id(13), pg_temp.id(3), 'hiring-manager-edit-c@example.test', 'Edit Member C', 'active', null);
 insert into app.companies (id, name, slug, time_zone, created_by_member_id) values
-  (pg_temp.id(21), 'Hiring Manager Edit', 'hiring-manager-edit-432', 'UTC', pg_temp.id(11)),
-  (pg_temp.id(22), 'Hiring Manager Other', 'hiring-manager-other-432', 'UTC', pg_temp.id(11));
+  (pg_temp.id(21), 'Hiring Manager Edit', 'hiring-manager-edit-432', 'UTC', pg_temp.id(11));
 insert into app.roles (id, company_id, title, status, time_zone, archived_at,
   hiring_manager_name, hiring_manager_email, created_by_member_id)
 values
   (pg_temp.id(31), pg_temp.id(21), 'Head of GTM', 'active', 'UTC', null,
     null, null, pg_temp.id(11)),
   (pg_temp.id(32), pg_temp.id(21), 'Archived Role', 'archived', 'UTC',
-    pg_catalog.transaction_timestamp(), null, null, pg_temp.id(11)),
+    pg_catalog.transaction_timestamp(), null, 'archived-hm@example.test', pg_temp.id(11)),
   (pg_temp.id(33), pg_temp.id(21), 'Draft Role', 'draft', null, null,
     'Ari Example', 'ari@example.test', pg_temp.id(11)),
   (pg_temp.id(34), pg_temp.id(21), 'Second Role', 'active', 'UTC', null,
@@ -158,10 +157,10 @@ values
     'pending', pg_temp.id(11), pg_temp.id(81)),
   (pg_temp.id(72), pg_temp.id(21), 'sam.lee@example.test', pg_catalog.repeat('b', 64),
     'failed', pg_temp.id(11), pg_temp.id(82)),
-  (pg_temp.id(73), pg_temp.id(22), 'sam.lee@example.test', pg_catalog.repeat('c', 64),
-    'pending', pg_temp.id(11), pg_temp.id(83)),
   (pg_temp.id(74), pg_temp.id(21), 'ari@example.test', pg_catalog.repeat('d', 64),
-    'pending', pg_temp.id(11), pg_temp.id(84));
+    'pending', pg_temp.id(11), pg_temp.id(84)),
+  (pg_temp.id(78), pg_temp.id(21), 'archived-hm@example.test', pg_catalog.repeat('9', 64),
+    'pending', pg_temp.id(11), pg_temp.id(88));
 reset role;
 
 set local role provena_web;
@@ -172,12 +171,11 @@ reset role;
 select is((select audit.after_json from app.audit_events as audit
     where audit.action = 'role.hiring_manager_updated' and audit.correlation_id = pg_temp.id(62)),
   '{"changedFields": ["hiringManagerEmail"]}'::jsonb, 'the audit row names only the changed field');
-select is((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
-      invitation.status, invitation.revoked_at is not null) order by invitation.id)
+select is((select pg_catalog.jsonb_agg(invitation.status order by invitation.id)
     from app.booking_connect_invitations as invitation
-    where invitation.id in (pg_temp.id(71), pg_temp.id(72), pg_temp.id(73), pg_temp.id(76))),
-  '[["revoked", true], ["revoked", true], ["pending", false], ["connecting", false]]'::jsonb,
-  'the replaced email loses its unused links at this Company only and a connecting one settles');
+    where invitation.id in (pg_temp.id(71), pg_temp.id(72), pg_temp.id(76))),
+  '["pending", "failed", "connecting"]'::jsonb,
+  'the edit writes no connect link; the link doors judge them as they are used');
 
 set local role provena_web;
 select is(pg_temp.edit(11, 1, pg_temp.id(33), 'Ari Example', 'ari@example.test', 'Ari Example', ' '),
@@ -193,17 +191,39 @@ select is((select invitation.status from app.booking_connect_invitations as invi
     where invitation.id = pg_temp.id(74)),
   'pending', 'a link stays usable while another live Role still names that hiring manager');
 
+create function pg_temp.page(token_hash text) returns text language sql stable as $$
+  select (loaded->>'outcome') || coalesce(':' || (loaded->>'status'), '')
+  from private.load_booking_connect_invitation(token_hash) as loaded
+$$;
+create function pg_temp.begin_sign_in(token_hash text, state_hash text) returns text
+language sql volatile as $$
+  select private.begin_booking_oauth('calcom', token_hash, state_hash,
+    'v1.1.' || pg_catalog.repeat('A', 16) || '.' || pg_catalog.rpad('verifier', 22, 'x'))->>'outcome'
+$$;
+create function pg_temp.setup(invitation_id uuid) returns text language sql volatile as $$
+  select private.request_booking_connection_setup(invitation_id, 'calcom', 'api_key',
+    'v1.1.' || pg_catalog.repeat('A', 16) || '.' || pg_catalog.rpad('key', 22, 'x'), null)->>'outcome'
+$$;
+grant execute on function pg_temp.page(text), pg_temp.begin_sign_in(text, text) to public;
+
+set local role provena_web;
+select is(pg_temp.page(pg_catalog.repeat('a', 64)), 'unavailable',
+  'an unused link for a replaced address shows as unavailable');
+select is(pg_temp.page(pg_catalog.repeat('9', 64)), 'unavailable',
+  'an unused link for an archived Role''s hiring manager shows as unavailable');
+select is(pg_temp.page(pg_catalog.repeat('e', 64)), 'loaded:connecting',
+  'a link already connecting keeps its page so its holder can still disconnect');
+select is(pg_temp.page(pg_catalog.repeat('d', 64)), 'loaded:pending',
+  'a link a live Role still names keeps its page');
+select is(pg_temp.begin_sign_in(pg_catalog.repeat('b', 64), pg_catalog.repeat('1', 64)), 'unavailable',
+  'a replaced address cannot start a provider sign-in');
+select is(pg_temp.begin_sign_in(pg_catalog.repeat('d', 64), pg_catalog.repeat('2', 64)), 'accepted',
+  'a live Role''s hiring manager can start a provider sign-in');
 set local role provena_migrator;
-insert into app.booking_connect_invitations (
-  id, company_id, email, token_hash, status, created_by_member_id, correlation_id)
-values (pg_temp.id(77), pg_temp.id(21), 'sam.lee@example.test', pg_catalog.repeat('f', 64),
-  'failed', pg_temp.id(11), pg_temp.id(87));
-select is(private.request_booking_connection_setup(pg_temp.id(77), 'calcom', 'api_key',
-    'v1.1.' || pg_catalog.repeat('A', 16) || '.' || pg_catalog.rpad('key', 22, 'x'), null)->>'outcome',
-  'unavailable', 'a link whose address no live Role names cannot start a connection');
-select is(private.request_booking_connection_setup(pg_temp.id(74), 'calcom', 'api_key',
-    'v1.1.' || pg_catalog.repeat('A', 16) || '.' || pg_catalog.rpad('key', 22, 'x'), null)->>'outcome',
-  'accepted', 'a link a live Role still names starts its connection');
+select is(pg_temp.setup(pg_temp.id(72)), 'unavailable',
+  'a link whose address no live Role names cannot start a connection');
+select is(pg_temp.setup(pg_temp.id(74)), 'accepted',
+  'a link a live Role still names starts its connection');
 reset role;
 select is((select pg_catalog.count(*)::integer from app.audit_events as audit
     where audit.action = 'role.hiring_manager_updated'
