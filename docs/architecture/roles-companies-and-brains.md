@@ -192,8 +192,7 @@ None has a UI. They are migration-recreated in backups.
   holds the intake rules for both fields, and the door repeats the intake SQL
   checks. It compares the stored pair with the one the Member last saw and
   returns `conflict` when they differ, unless the stored pair already equals the
-  new one. A replaced email loses the booking connect links that could still
-  start a connection, as
+  new one. A replaced email loses its unused booking connect links, as
   [booking-sync.md](booking-sync.md#connections) describes. Its audit row
   `role.hiring_manager_updated` lists the changed fields, never their values.
   Web only.

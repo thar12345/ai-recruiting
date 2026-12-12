@@ -1453,8 +1453,9 @@ describe("schema compatibility", () => {
     // never needs it, so no minimum moves. An older web build answers it 503 until it is replaced,
     // and Slack's retry reaches the new build; only a refused message is affected.
     // The hiring manager edit adds one web door the Role overview now calls, so the web minimum
-    // moves with the head. It replaces nothing a deployed build calls, so the worker minimum and
-    // the ledger floor stay.
+    // moves with the head. It also replaces the booking setup door with the same signature and
+    // outcomes; that door now answers unavailable for a link no live Role names, an outcome every
+    // deployed caller handles, so the worker minimum and the ledger floor stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261212201451");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {

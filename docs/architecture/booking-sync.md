@@ -64,11 +64,13 @@ and how bookings are received and kept. The generic outbox is in
   [roles-companies-and-brains.md](roles-companies-and-brains.md#roles)) moves
   the Role to that person's connection at once and leaves the old connection in
   place. `private.update_role_hiring_manager` revokes the old address's
-  `pending`, `failed` and `connecting` links at the Company in the same
-  transaction, unless another live Role there still names it. A link names no
-  provider until it is used, so this holds for every provider. A `connecting`
-  link's setup still settles its connection, but the link cannot be reused if
-  that setup fails. The door locks the Company (no key update) and then the
+  `pending` and `failed` links at the Company in the same transaction, unless
+  another live Role there still names it. A link names no provider until it is
+  used, so this holds for every provider. A `connecting` link is left to settle
+  like the connections the edit leaves in place, and
+  `private.request_booking_connection_setup` refuses (`unavailable`) any link
+  whose address no live Role at the Company names, so it cannot be restarted if
+  that setup fails. The edit locks the Company (no key update) and then the
   Role, the order Member commands use. That waits for the Company lock
   `private.create_booking_connect_invitation` holds while it looks for a live
   Role, so a link cannot be created for an address being replaced;

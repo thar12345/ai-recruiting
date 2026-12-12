@@ -1,5 +1,5 @@
 begin;
-select plan(35);
+select plan(37);
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.id(n integer) returns uuid language sql immutable as $$
@@ -176,8 +176,8 @@ select is((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
       invitation.status, invitation.revoked_at is not null) order by invitation.id)
     from app.booking_connect_invitations as invitation
     where invitation.id in (pg_temp.id(71), pg_temp.id(72), pg_temp.id(73), pg_temp.id(76))),
-  '[["revoked", true], ["revoked", true], ["pending", false], ["revoked", true]]'::jsonb,
-  'the replaced email loses every link that could still connect, at this Company only');
+  '[["revoked", true], ["revoked", true], ["pending", false], ["connecting", false]]'::jsonb,
+  'the replaced email loses its unused links at this Company only and a connecting one settles');
 
 set local role provena_web;
 select is(pg_temp.edit(11, 1, pg_temp.id(33), 'Ari Example', 'ari@example.test', 'Ari Example', ' '),
@@ -192,6 +192,19 @@ select is((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
 select is((select invitation.status from app.booking_connect_invitations as invitation
     where invitation.id = pg_temp.id(74)),
   'pending', 'a link stays usable while another live Role still names that hiring manager');
+
+set local role provena_migrator;
+insert into app.booking_connect_invitations (
+  id, company_id, email, token_hash, status, created_by_member_id, correlation_id)
+values (pg_temp.id(77), pg_temp.id(21), 'sam.lee@example.test', pg_catalog.repeat('f', 64),
+  'failed', pg_temp.id(11), pg_temp.id(87));
+select is(private.request_booking_connection_setup(pg_temp.id(77), 'calcom', 'api_key',
+    'v1.1.' || pg_catalog.repeat('A', 16) || '.' || pg_catalog.rpad('key', 22, 'x'), null)->>'outcome',
+  'unavailable', 'a link whose address no live Role names cannot start a connection');
+select is(private.request_booking_connection_setup(pg_temp.id(74), 'calcom', 'api_key',
+    'v1.1.' || pg_catalog.repeat('A', 16) || '.' || pg_catalog.rpad('key', 22, 'x'), null)->>'outcome',
+  'accepted', 'a link a live Role still names starts its connection');
+reset role;
 select is((select pg_catalog.count(*)::integer from app.audit_events as audit
     where audit.action = 'role.hiring_manager_updated'
       and audit.after_json::text ~* 'sam|ari|riley|example'),
