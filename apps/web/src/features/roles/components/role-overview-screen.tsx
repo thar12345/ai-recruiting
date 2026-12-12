@@ -102,6 +102,7 @@ import {
 } from "@/features/roles/overview-fixtures";
 import { cn } from "@/lib/utils";
 import { ArchiveRoleCard } from "@/features/roles/components/archive-role-card";
+import { updateRoleHiringManagerAction } from "@/features/roles/role-hiring-manager-actions";
 import { updateRoleSchedulingUrlAction } from "@/features/roles/role-scheduling-actions";
 
 export type {
@@ -200,6 +201,48 @@ function RolePropertiesCard({
       }
     });
   }
+  // The pair the Member saw when editing began; a refresh while the editor is
+  // open must not move it, or a concurrent change would be overwritten.
+  const [hiringManagerDraft, setHiringManagerDraft] = useState({
+    email: setup?.hiringManagerEmail ?? "",
+    expectedEmail: setup?.hiringManagerEmail ?? "",
+    expectedName: setup?.hiringManagerName ?? "",
+    name: setup?.hiringManagerName ?? "",
+  });
+  const [hiringManagerError, setHiringManagerError] = useState<Readonly<{
+    field: "email" | "name" | null;
+    message: string;
+  }> | null>(null);
+  const [hiringManagerPending, startHiringManagerTransition] = useTransition();
+  const hiringManagerErrorId = useId();
+  function saveHiringManager() {
+    if (roleId === undefined || setup === undefined) return;
+    const form = new FormData();
+    form.set("roleId", roleId);
+    form.set("expectedHiringManagerName", hiringManagerDraft.expectedName);
+    form.set("expectedHiringManagerEmail", hiringManagerDraft.expectedEmail);
+    form.set("hiringManagerName", hiringManagerDraft.name);
+    form.set("hiringManagerEmail", hiringManagerDraft.email);
+    setHiringManagerError(null);
+    startHiringManagerTransition(async () => {
+      const result = await updateRoleHiringManagerAction(form);
+      if (result.status === "updated") {
+        setEditingPropertyId(null);
+      } else {
+        setHiringManagerError({
+          field:
+            result.status === "invalid_name"
+              ? "name"
+              : result.status === "invalid_email"
+                ? "email"
+                : null,
+          message: t(
+            `overview.properties.hiringManagerErrors.${result.status}`,
+          ),
+        });
+      }
+    });
+  }
   const description =
     setup !== undefined
       ? t("overview.properties.persistedDescription")
@@ -231,7 +274,8 @@ function RolePropertiesCard({
                   setup.hiringManagerEmail ??
                   t("overview.properties.notProvided")),
             inputType: "text",
-            editable: false,
+            editable:
+              roleId !== undefined && model.lifecycleStatus !== "archived",
           },
           {
             id: "job-description",
@@ -352,32 +396,101 @@ function RolePropertiesCard({
                   {editingPropertyId === property.id &&
                   property.editable !== false ? (
                     <FieldGroup className="gap-2">
-                      <Field>
-                        <FieldLabel
-                          htmlFor={`role-property-${property.id}`}
-                          className="sr-only"
-                        >
-                          {t("overview.properties.valueLabel", {
-                            label: property.label,
-                          })}
-                        </FieldLabel>
-                        <Input
-                          id={`role-property-${property.id}`}
-                          type={property.inputType}
-                          {...(setup !== undefined &&
-                          property.id === "scheduling-link"
-                            ? {
-                                value: schedulingDraft,
-                                onChange: (event) =>
-                                  setSchedulingDraft(event.target.value),
+                      {setup !== undefined &&
+                      property.id === "hiring-manager" ? (
+                        <>
+                          <Field
+                            data-invalid={hiringManagerError?.field === "name"}
+                          >
+                            <FieldLabel htmlFor="role-property-hiring-manager-name">
+                              {t("overview.properties.hiringManagerName")}
+                            </FieldLabel>
+                            <Input
+                              id="role-property-hiring-manager-name"
+                              autoComplete="off"
+                              aria-invalid={
+                                hiringManagerError?.field === "name"
                               }
-                            : {
-                                defaultValue:
-                                  property.editValue ?? property.value,
-                              })}
-                          autoFocus
-                        />
-                      </Field>
+                              aria-describedby={
+                                hiringManagerError?.field === "name"
+                                  ? hiringManagerErrorId
+                                  : undefined
+                              }
+                              value={hiringManagerDraft.name}
+                              onChange={(event) =>
+                                setHiringManagerDraft((draft) => ({
+                                  ...draft,
+                                  name: event.target.value,
+                                }))
+                              }
+                              autoFocus
+                            />
+                          </Field>
+                          <Field
+                            data-invalid={hiringManagerError?.field === "email"}
+                          >
+                            <FieldLabel htmlFor="role-property-hiring-manager-email">
+                              {t("overview.properties.hiringManagerEmail")}
+                            </FieldLabel>
+                            <Input
+                              id="role-property-hiring-manager-email"
+                              type="email"
+                              autoComplete="off"
+                              aria-invalid={
+                                hiringManagerError?.field === "email"
+                              }
+                              aria-describedby={
+                                hiringManagerError?.field === "email"
+                                  ? hiringManagerErrorId
+                                  : undefined
+                              }
+                              value={hiringManagerDraft.email}
+                              onChange={(event) =>
+                                setHiringManagerDraft((draft) => ({
+                                  ...draft,
+                                  email: event.target.value,
+                                }))
+                              }
+                            />
+                          </Field>
+                          {hiringManagerError !== null ? (
+                            <p
+                              id={hiringManagerErrorId}
+                              role="alert"
+                              className="text-destructive"
+                            >
+                              {hiringManagerError.message}
+                            </p>
+                          ) : null}
+                        </>
+                      ) : (
+                        <Field>
+                          <FieldLabel
+                            htmlFor={`role-property-${property.id}`}
+                            className="sr-only"
+                          >
+                            {t("overview.properties.valueLabel", {
+                              label: property.label,
+                            })}
+                          </FieldLabel>
+                          <Input
+                            id={`role-property-${property.id}`}
+                            type={property.inputType}
+                            {...(setup !== undefined &&
+                            property.id === "scheduling-link"
+                              ? {
+                                  value: schedulingDraft,
+                                  onChange: (event) =>
+                                    setSchedulingDraft(event.target.value),
+                                }
+                              : {
+                                  defaultValue:
+                                    property.editValue ?? property.value,
+                                })}
+                            autoFocus
+                          />
+                        </Field>
+                      )}
                       {setup !== undefined &&
                       property.id === "scheduling-link" &&
                       schedulingError !== null ? (
@@ -392,6 +505,7 @@ function RolePropertiesCard({
                           size="xs"
                           onClick={() => {
                             setSchedulingError(null);
+                            setHiringManagerError(null);
                             setEditingPropertyId(null);
                           }}
                         >
@@ -401,13 +515,18 @@ function RolePropertiesCard({
                         <Button
                           type="button"
                           size="xs"
-                          disabled={schedulingPending}
+                          disabled={schedulingPending || hiringManagerPending}
                           onClick={() => {
                             if (
                               setup !== undefined &&
                               property.id === "scheduling-link"
                             )
                               saveSchedulingLink();
+                            else if (
+                              setup !== undefined &&
+                              property.id === "hiring-manager"
+                            )
+                              saveHiringManager();
                             else setEditingPropertyId(null);
                           }}
                         >
@@ -463,6 +582,18 @@ function RolePropertiesCard({
                             ) {
                               setSchedulingDraft(setup.schedulingUrl ?? "");
                               setSchedulingError(null);
+                            }
+                            if (
+                              setup !== undefined &&
+                              property.id === "hiring-manager"
+                            ) {
+                              setHiringManagerDraft({
+                                email: setup.hiringManagerEmail ?? "",
+                                expectedEmail: setup.hiringManagerEmail ?? "",
+                                expectedName: setup.hiringManagerName ?? "",
+                                name: setup.hiringManagerName ?? "",
+                              });
+                              setHiringManagerError(null);
                             }
                             setEditingPropertyId(property.id);
                           }}

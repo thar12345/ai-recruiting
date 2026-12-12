@@ -91,6 +91,46 @@ describe("Role dashboard database repository", () => {
     ]);
   });
 
+  it("updates a hiring manager only through the protected command and validates its outcome", async () => {
+    execute.mockResolvedValue([{ outcome: "updated" }]);
+    await expect(
+      repository().updateRoleHiringManager({
+        ...actor,
+        roleId,
+        expectedHiringManagerName: null,
+        expectedHiringManagerEmail: null,
+        hiringManagerName: "Sam Lee",
+        hiringManagerEmail: "sam@acme.example",
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).resolves.toEqual({ outcome: "updated" });
+    const [query, ...values] = execute.mock.calls[0] ?? [];
+    expect(query?.join("?")).toContain("private.update_role_hiring_manager(");
+    expect(values).toEqual([
+      actor.actorMemberId,
+      actor.actorAuthUserId,
+      roleId,
+      null,
+      null,
+      "Sam Lee",
+      "sam@acme.example",
+      "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    ]);
+
+    execute.mockResolvedValue([{ outcome: "overwritten" }]);
+    await expect(
+      repository().updateRoleHiringManager({
+        ...actor,
+        roleId,
+        expectedHiringManagerName: "Sam Lee",
+        expectedHiringManagerEmail: null,
+        hiringManagerName: null,
+        hiringManagerEmail: null,
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
   it("archives a Role through only the protected command and reports its release count", async () => {
     execute.mockResolvedValue([
       { outcome: "archived", released_inbox_count: 2 },

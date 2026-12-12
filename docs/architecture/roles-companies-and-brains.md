@@ -176,6 +176,17 @@ None has a UI. They are migration-recreated in backups.
   Company. See [agent-chat.md](agent-chat.md#tools).
 - `private.update_role_scheduling_url` edits the scheduling URL later, called by
   `apps/web/src/features/roles/role-scheduling-actions.ts`.
+- `private.update_role_hiring_manager` sets, changes or clears the hiring
+  manager name and email of a Role that is not archived, called by
+  `apps/web/src/features/roles/role-hiring-manager-actions.ts` from the Role
+  overview. `normalizeRoleHiringManager` in `packages/domain/src/role-intake.ts`
+  holds the intake rules for both fields, and the door repeats the intake SQL
+  checks. It compares the stored pair with the one the Member last saw and
+  returns `conflict` when they differ, unless the stored pair already equals the
+  new one. A replaced email loses its unused cal.com connect links, as
+  [booking-sync.md](booking-sync.md#connections) describes. Its audit row
+  `role.hiring_manager_updated` lists the changed fields, never their values.
+  Web only.
 - Lifecycle: `draft` to `active` only through two doors, both web only.
   `private.activate_role_for_sourcing` is the Sourcing tab's. It refuses
   `company_inactive`, `role_inactive`, `time_zone_missing`,

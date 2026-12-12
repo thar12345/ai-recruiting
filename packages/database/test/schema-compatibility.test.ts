@@ -1388,7 +1388,10 @@ describe("schema compatibility", () => {
     // runtimes, and replaces nothing a deployed build calls, so both minimums move with the head.
     // The estimator's new event is claimed only by workers whose registry lists it, so an older
     // worker leaves it pending and the ledger floor stays where it was.
-    expect(MAX_SCHEMA_REVISION).toBe("20261205095732");
+    // The hiring manager edit adds one web door the Role overview now calls, so the web minimum moves
+    // with the head. It replaces nothing a deployed build calls, so the worker minimum and the ledger
+    // floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261209195959");
   });
   it("refuses a web build against a database below the data signal kinds, whose review metrics door returns sixteen signal rows", () => {
     // A web build at this head reads exactly sixteen signal buckets and a signal that carries a function,
@@ -1588,7 +1591,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261205095732");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261209195959");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261205095732");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });

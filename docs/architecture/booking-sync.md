@@ -19,6 +19,12 @@ up and removes Provena's webhook, and how bookings are received and kept. The ge
 - A hiring manager can be invited only while they are the `hiring_manager_email`
   of a live Role of an active Company. If the cal.com account's email differs,
   the connection is kept and Members see a warning.
+- Every read finds a Role's connection by the Role's current
+  `hiring_manager_email`. Changing it on the Role overview (see
+  [roles-companies-and-brains.md](roles-companies-and-brains.md#roles)) moves
+  the Role to that person's connection at once and leaves the old connection in
+  place. The old address's unused connect links at the Company are revoked in
+  the same transaction unless another live Role there still names it.
 
 ## Private connect link
 
