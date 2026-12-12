@@ -1,7 +1,5 @@
 import "server-only";
 
-import { randomBytes } from "node:crypto";
-
 import {
   calcomAppOrigin,
   calcomAuthorizePath,
@@ -9,25 +7,6 @@ import {
 } from "./contract.ts";
 
 export { calcomApiKeySchema, calcomOAuthCallbackSchema } from "./contract.ts";
-export {
-  createCalcomSecretCipher,
-  isCalcomEncryptionKey,
-  type CalcomCipherKey,
-} from "./secret-cipher.ts";
-
-/**
- * A fresh OAuth state and PKCE verifier for one authorization attempt. The
- * verifier is recorded but not yet sent; see calcomAuthorizationUrl.
- */
-export function createCalcomOAuthAttempt(): Readonly<{
-  state: string;
-  verifier: string;
-}> {
-  return Object.freeze({
-    state: randomBytes(32).toString("base64url"),
-    verifier: randomBytes(32).toString("base64url"),
-  });
-}
 
 /**
  * The cal.com consent URL. Web only redirects to it; it never calls cal.com.

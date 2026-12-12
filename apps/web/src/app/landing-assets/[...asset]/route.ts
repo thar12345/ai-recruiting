@@ -11,6 +11,10 @@ const mediaTypes = new Map([
   [".webp", "image/webp"],
   [".woff2", "font/woff2"],
 ]);
+const pageFileTypes = new Map([
+  ["styles.css", "text/css"],
+  ["site.js", "text/javascript"],
+]);
 
 export async function GET(
   _request: Request,
@@ -20,16 +24,17 @@ export async function GET(
   const [directoryOrFile, filename] = asset;
   let contentType: string | undefined;
 
-  if (asset.length === 1) {
-    if (directoryOrFile === "styles.css") contentType = "text/css";
-    if (directoryOrFile === "site.js") contentType = "text/javascript";
-  } else if (
-    asset.length === 2 &&
-    directoryOrFile === "assets" &&
-    filename !== undefined &&
-    /^[a-z0-9-]+\.[a-z0-9]+$/u.test(filename)
-  ) {
-    contentType = mediaTypes.get(path.extname(filename));
+  if (asset.length === 1 && directoryOrFile !== undefined) {
+    contentType = pageFileTypes.get(directoryOrFile);
+  } else if (asset.length === 2 && filename !== undefined) {
+    if (directoryOrFile === "intelligence") {
+      contentType = pageFileTypes.get(filename);
+    } else if (
+      directoryOrFile === "assets" &&
+      /^[a-z0-9-]+\.[a-z0-9]+$/u.test(filename)
+    ) {
+      contentType = mediaTypes.get(path.extname(filename));
+    }
   }
 
   if (contentType === undefined) return new Response(null, { status: 404 });

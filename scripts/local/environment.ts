@@ -72,6 +72,12 @@ export function createLocalEnvironmentBundle(
     CALCOM_TOKEN_ENCRYPTION_KEY: localCalcomTokenEncryptionKey,
     CALCOM_OAUTH_CLIENT_ID: "",
     CALCOM_OAUTH_CLIENT_SECRET: "",
+    CALENDLY_TOKEN_ENCRYPTION_KEY: "",
+    CALENDLY_OAUTH_CLIENT_ID: "",
+    CALENDLY_OAUTH_CLIENT_SECRET: "",
+    GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: "",
+    GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "",
+    GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "",
   } as const;
   const workflows = {
     ...sharedEnvironment,
@@ -111,6 +117,12 @@ export function createLocalEnvironmentBundle(
     CALCOM_TOKEN_ENCRYPTION_KEY: localCalcomTokenEncryptionKey,
     CALCOM_OAUTH_CLIENT_ID: "",
     CALCOM_OAUTH_CLIENT_SECRET: "",
+    CALENDLY_TOKEN_ENCRYPTION_KEY: "",
+    CALENDLY_OAUTH_CLIENT_ID: "",
+    CALENDLY_OAUTH_CLIENT_SECRET: "",
+    GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: "",
+    GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "",
+    GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "",
   } as const;
 
   parseWebServerEnv(web);

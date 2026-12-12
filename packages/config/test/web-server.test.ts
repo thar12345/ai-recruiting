@@ -81,6 +81,40 @@ describe("web server environment", () => {
     ).not.toContain("openAiApiKey");
   });
 
+  it("reads the Google Calendar key and OAuth pair, and refuses half a pair", () => {
+    const key = Buffer.alloc(32, 9).toString("base64");
+    const unset = parseWebServerEnv(hostedWebEnv);
+    expect(unset.googleCalendarTokenEncryptionKey).toBeUndefined();
+    expect(unset.googleCalendarOAuth).toBeUndefined();
+    const configured = parseWebServerEnv({
+      ...hostedWebEnv,
+      GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+      GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+      GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.googleCalendarTokenEncryptionKey).toBe(key);
+    expect(configured.googleCalendarOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    const halfSet = renderThrownValue(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret-not-echoed",
+      }),
+    );
+    expect(halfSet).toMatch(/GOOGLE_CALENDAR_OAUTH_CLIENT_ID/u);
+    expect(halfSet).not.toContain("secret-not-echoed");
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+        GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY/u);
+  });
+
   it("rejects a placeholder OpenAI key on hosted web without echoing it", () => {
     const thrown = renderThrownValue(() =>
       parseWebServerEnv({ ...hostedWebEnv, OPENAI_API_KEY: "fake-local-only" }),
@@ -90,6 +124,44 @@ describe("web server environment", () => {
     expect(() =>
       parseWebServerEnv({ ...localWebEnv, OPENAI_API_KEY: "fake-local-only" }),
     ).not.toThrow();
+  });
+
+  it("reads the Calendly key and OAuth pair, and refuses half a pair or a malformed key", () => {
+    const key = Buffer.alloc(32, 9).toString("base64");
+    const unset = parseWebServerEnv(hostedWebEnv);
+    expect(unset.calendlyTokenEncryptionKey).toBeUndefined();
+    expect(unset.calendlyOAuth).toBeUndefined();
+    const configured = parseWebServerEnv({
+      ...hostedWebEnv,
+      CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+      CALENDLY_OAUTH_CLIENT_ID: "client",
+      CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.calendlyTokenEncryptionKey).toBe(key);
+    expect(configured.calendlyOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        CALENDLY_TOKEN_ENCRYPTION_KEY: "c2hvcnQ=",
+      }),
+    ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_OAUTH_CLIENT_ID/u);
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        CALENDLY_OAUTH_CLIENT_ID: "client",
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
   });
 
   it("parses exact local Inngest development settings", () => {

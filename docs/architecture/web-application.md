@@ -12,6 +12,7 @@ and `OPENAI_API_KEY`.
 | `/`                                                  | `route.ts`                                                 | Public marketing page with a waitlist form and a shared Member sign-in link.                                                                                                                                             |
 | `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx`  | Google sign-in form and denial copy.                                                                                                                                                                                     |
 | `/auth/callback`                                     | `auth/callback/route.ts`                                   | OAuth code exchange, Member binding, redirect.                                                                                                                                                                           |
+| `/privacy`                                           | `privacy/page.tsx`                                         | Public privacy policy, including the Google API Limited Use statement. Linked from the public home footer.                                                                                                               |
 | `/dashboard`                                         | `dashboard/page.tsx`                                       | Requires a Member. Opens `/chat` for every active Member.                                                                                                                                                                |
 | `/v2`, `/v2/*`                                       | `v2/`                                                      | UI preview behind the proxy session gate. Wired screens read through `-data.ts` and write through `-actions.ts`; none is wired yet (see [/v2 screens](#v2-screens)).                                                     |
 | `/roles`                                             | `(workspace)/roles/page.tsx`                               | Roles dashboard.                                                                                                                                                                                                         |
@@ -149,7 +150,7 @@ Layouts:
 `refreshProxySession` (`apps/web/src/lib/supabase/proxy-session.ts`), returning
 `authenticated`, `anonymous` or `unavailable`. For protected routes, unavailable
 is 503 and anonymous redirects to `/login` or returns JSON 401 under `/api`.
-The public home is reachable in every session state. The proxy is an optimistic
+The public home and `/privacy` are reachable in every session state. The proxy is an optimistic
 check. The authoritative Member check runs on the server.
 
 ## Authentication and membership
@@ -173,11 +174,17 @@ check. The authoritative Member check runs on the server.
   from `requireActiveMember`). Pages use `requireMember`. Actions and loaders use `requireActiveMember`. The chat turn route uses
   `readActiveMember` so it can answer JSON 401, 403 or 503.
 - The public home and the `/landing-assets` route serve files from `landing-page`.
-  The footer sign-in link points to `/login` for every visitor. The public
-  home response is private and uncached and contains no Member data.
+  The home presents Provena as a recruiting firm. `/intelligence` serves the
+  earlier talent-intelligence page from `landing-page/intelligence`, with its own
+  stylesheet, script and `Product.IntelligenceLanding` copy, so the two pages
+  can change apart. Each route fills the template's `{{key}}` placeholders from
+  its message namespace and fails the request if a placeholder has no message.
+  The footer links to `/privacy` and, for sign-in, to `/login` for every visitor. Both
+  public page responses are private and uncached and contain no Member data.
   The login route handles the redirect for signed-in Members.
-- The waitlist accepts anonymous submissions through [search request intake](#search-request-intake).
-  Joining the waitlist does not grant Member access.
+- The home's "Start a search" form and the intelligence page's waitlist both
+  accept anonymous submissions through [search request intake](#search-request-intake).
+  A submission does not grant Member access.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
   network call while the token's signing key is in the cache. With symmetric keys,

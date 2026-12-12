@@ -1236,6 +1236,51 @@
     },
     "Landing": {
       "goBack": "Go back",
+      "introductionKicker": "Talent intelligence",
+      "introductionTitlePast": "Study the past.",
+      "introductionTitlePresent": "Read the present.",
+      "introductionTitleFuture": "Predict your next hire.",
+      "introductionDescription": "Every career that led to success in roles like yours. Every signal moving through the market today. One prediction: who is ready to join you next.",
+      "engineTitle": "The right person, at the right moment.",
+      "engineDescription": "Most recruiters stop at fit. Our ranking model also scores who’s ready to move, and we only reach out when both line up. Every candidate you approve or pass teaches it your bar, so each shortlist is sharper than the last.",
+      "engineInputs": "How we choose who to approach",
+      "engineFit": "Fit",
+      "engineFitDetail": "evidence-scored",
+      "engineWillingness": "Willingness",
+      "engineWillingnessDetail": "live move signals",
+      "engineDecisions": "Your decisions",
+      "engineDecisionsDetail": "feedback loop",
+      "engineName": "Provena",
+      "engineFormula": "fit × willingness",
+      "engineOutput": "Jordan Reyes: fit 94, ready to move 82. He wants to talk on Thursday.",
+      "agentsTitle": "Custom trained agents, fluent in your company.",
+      "agentsDescription": "Before we reach anyone, we train your agents on what makes you worth joining: your taste, the pitch, the pay and every hire you’ve made. Then they reach out in your voice, handle every reply and book the call, with our recruiters steering every move.",
+      "resultsTitle": "Measured in hires.",
+      "resultCostLabel": "Lower cost to hire",
+      "resultCostNote": "vs. a typical agency fee",
+      "resultSpeedLabel": "Faster time to hire",
+      "resultSpeedNote": "vs. a traditional search",
+      "resultRetentionLabel": "Of hires pass probation",
+      "resultRetentionNote": "because they wanted the job",
+      "resultsPricing": "Flexible pricing, built around how you hire, at a fraction of the usual 25–30% fee.",
+      "closingTitle": "Your next hire is already out there.",
+      "closingDescription": "Tell us the role. Meet the people who want it.",
+      "footerTagline": "The AI-native recruiting firm.",
+      "startSearch": "Start a search",
+      "closeSearch": "Close",
+      "searchName": "Name",
+      "searchEmail": "Work email",
+      "searchWebsite": "Company website (optional)",
+      "searchSubmitting": "Sending your request…",
+      "searchReceived": "Thanks. We’ll be in touch soon.",
+      "searchInvalid": "Check your name, email address, and any website you entered.",
+      "searchRateLimited": "Too many attempts. Please try again later.",
+      "searchUnavailable": "We couldn’t send your request. Please try again.",
+      "memberSignIn": "Member sign-in",
+      "privacyPolicy": "Privacy policy"
+    },
+    "IntelligenceLanding": {
+      "goBack": "Go back",
       "introductionDescription": "Where is tomorrow’s talent developing today? Provena connects career moves, job postings, and workforce changes in a talent graph to spot the early signals that preceded similar hires. Query those patterns through our API or bring them into your AI assistant through MCP.",
       "insightsCategory": "Talent Insights",
       "insightsMetric": "1B+",
@@ -1261,7 +1306,8 @@
       "waitlistInvalid": "Check your name, email address, and any website you entered.",
       "waitlistRateLimited": "Too many attempts. Please try again later.",
       "waitlistUnavailable": "We couldn’t add you to the waitlist. Please try again.",
-      "memberSignIn": "Member sign-in"
+      "memberSignIn": "Member sign-in",
+      "privacyPolicy": "Privacy policy"
     },
     "Auth": {
       "appName": "Provena OS",
@@ -1412,8 +1458,8 @@
         "scheduling": {
           "label": "Scheduling link",
           "placeholder": "https://cal.com/…",
-          "description": "Use a secure Calendly or Cal.com link.",
-          "invalid": "Enter a valid Calendly or Cal.com HTTPS link."
+          "description": "Use a Cal.com, Calendly or Google Calendar booking page.",
+          "invalid": "Enter a valid Cal.com, Calendly or Google Calendar booking link."
         },
         "target": {
           "label": "Weekly approval target",
@@ -1507,7 +1553,7 @@
           "cancelEdit": "Cancel",
           "saveProperty": "Save",
           "schedulingErrors": {
-            "invalid": "Enter a Calendly or Cal.com HTTPS link with a booking path.",
+            "invalid": "Enter a Cal.com, Calendly or Google Calendar booking link.",
             "conflict": "The scheduling link changed. Reload this Role before saving.",
             "not_found": "This Role is unavailable or archived.",
             "unavailable": "The scheduling link could not be saved. Try again."
@@ -3092,17 +3138,22 @@
           "submit": "Add to channel"
         }
       },
-      "calcom": {
+      "bookingSync": {
         "title": "Booking sync",
-        "description": "Connect each hiring manager's cal.com so Provena sees when an introduced candidate books a call.",
+        "description": "Connect each hiring manager's booking tool so Provena sees when an introduced candidate books a call.",
         "loading": "Loading booking sync",
         "notConfigured": "Booking sync is not set up in this environment.",
         "empty": "No hiring manager email is set on this Company's Roles yet.",
+        "rolesLabel": "Roles and their booking links",
+        "roleLink": "{title} · booking link on {tool}",
+        "roleNoLink": "{title} · no booking link",
+        "connectionProvider": "Connected through {provider}",
+        "linkToolMismatch": "{title}'s booking link is on {tool}, but this hiring manager connected {provider}. Meetings booked through that link will not sync.",
+        "calendlyLinkNotOwned": "{title}'s Calendly link is not this hiring manager's own Calendly page, so Provena will not hear about meetings booked through it. Team, round-robin and coordinator pages send nothing for them. Put their own Calendly link on the Role.",
         "unavailable": {
           "title": "Booking sync is unavailable",
           "description": "Try again in a moment."
         },
-        "roles": "Roles: {titles}",
         "status": {
           "none": "Not connected",
           "invited": "Link sent",
@@ -3125,7 +3176,14 @@
         "copyFailed": "Copy failed. Select the link and copy it.",
         "disconnect": "Disconnect",
         "disconnecting": "Disconnecting…",
-        "emailMismatch": "The connected cal.com account uses a different email from the one on the Role.",
+        "emailMismatch": "The connected {provider} account uses a different email from the one on the Role.",
+        "failure": {
+          "scopeMissing": "The hiring manager did not give {provider} every permission. Send a new link and ask them to leave every box ticked.",
+          "tooManyEvents": "The hiring manager's {provider} has too many events for Provena to read when it connects.",
+          "refreshTokenMissing": "{provider} did not let Provena keep its access. Send a new link and ask the hiring manager to connect again.",
+          "oauthRejected": "{provider} did not accept the hiring manager's sign-in. Send a new link and ask them to connect again.",
+          "credentialRejected": "{provider} no longer accepts Provena's access. The hiring manager may have removed it. Send a new link to reconnect."
+        },
         "errors": {
           "invalid": "Check the details and try again.",
           "forbidden": "You no longer have access.",
@@ -3134,7 +3192,7 @@
         },
         "ambiguous": {
           "title": "Bookings to resolve",
-          "description": "These cal.com bookings match more than one candidate. Choose who booked, or dismiss the booking.",
+          "description": "These bookings match more than one candidate. Choose who booked, or dismiss the booking.",
           "booking": "{date} · {email}",
           "emailRemoved": "Address removed",
           "candidate": "Candidate",
@@ -5906,9 +5964,11 @@
         "delivery": "Could not deliver {candidate}'s card — {reason}",
         "channel": "{company}'s Slack channel needs attention — {reason}",
         "chaseWithoutAge": "{candidate}'s card is waiting for a decision — chase {company}",
-        "bookingAmbiguous": "A cal.com booking at {company} matches more than one candidate — choose one",
+        "bookingAmbiguous": "A {provider} booking at {company} matches more than one candidate — choose one",
+        "bookingAmbiguousUnnamed": "A booking at {company} matches more than one candidate — choose one",
         "meetingCancelled": "{candidate} cancelled their call with {company} — decide what's next",
-        "calcomUnhealthy": "A hiring manager's cal.com at {company} stopped syncing — send a new connect link",
+        "bookingUnhealthy": "A hiring manager's {provider} at {company} stopped syncing — send a new connect link",
+        "bookingUnhealthyUnnamed": "A hiring manager's booking calendar at {company} stopped syncing — send a new connect link",
         "notBooked": "{candidate} hasn't booked a call with {company} after three business days — follow up"
       },
       "reasons": {
@@ -7493,40 +7553,162 @@
       "googleHandoff": "Google opens in a new tab. After approving access, return here to see your connection status.",
       "footer": "Questions? Contact the person who sent you this invitation."
     },
-    "CalcomConnection": {
-      "title": "Connect your cal.com",
+    "BookingSync": {
+      "providers": {
+        "calcom": "cal.com",
+        "calendly": "Calendly",
+        "google_calendar": "Google Calendar"
+      },
+      "linkTools": {
+        "calcom": "cal.com",
+        "calendly": "Calendly",
+        "google_calendar": "Google Calendar",
+        "other": "another tool"
+      }
+    },
+    "BookingConnection": {
+      "title": "Connect your calendar",
       "brand": "Provena",
       "eyebrow": "Private link",
-      "description": "Connect your cal.com so Provena knows when a candidate we introduced books a call with you.",
+      "description": "Connect the tool you take bookings with so Provena knows when a candidate we introduced books a call with you.",
       "invitedFor": "For {company}",
       "email": "Hiring manager",
       "expires": "This link expires {date}.",
+      "anyProvider": "booking tool",
       "privacyTitle": "What Provena can see",
-      "privacyRead": "Provena reads your cal.com bookings, not your Google or Outlook calendar.",
+      "privacyFor": "If you connect {provider}:",
       "privacyKeep": "Bookings with people Provena did not introduce are ignored and never stored.",
-      "privacyWebhook": "Provena adds one notification in your cal.com so it hears about new, moved and cancelled bookings. You do not need to change your event types.",
       "noLogin": "You do not need a Provena account.",
-      "connectOAuth": "Connect with cal.com",
-      "orApiKey": "Or paste a cal.com API key",
-      "apiKeyLabel": "cal.com API key",
-      "apiKeyHelp": "In cal.com, open Settings, then Developer, then API keys. Create a key and paste it here. Provena stores it encrypted.",
-      "apiKeyInvalid": "That does not look like a cal.com API key. It starts with cal_.",
-      "submitApiKey": "Connect cal.com",
+      "privacyPolicy": "Read <link>Provena's privacy policy</link>.",
+      "connectOAuth": "Connect with {provider}",
+      "reconnect": "Reconnect {provider}",
       "submitting": "Connecting…",
-      "pendingTitle": "Connecting your cal.com",
+      "pendingTitle": "Connecting your {provider}",
       "pendingDescription": "This takes a few seconds. This page updates on its own.",
-      "completeTitle": "Your cal.com is connected",
+      "completeTitle": "Your {provider} is connected",
       "completeDescription": "You can close this page. Your Provena team will see bookings from the candidates they introduce to you.",
-      "revokeHelp": "You can revoke Provena's access at any time in cal.com: delete the API key under Settings, then Developer, or remove Provena from your installed apps.",
-      "disconnect": "Disconnect cal.com",
+      "disconnect": "Disconnect {provider}",
       "disconnecting": "Disconnecting…",
-      "disconnectedTitle": "Your cal.com is disconnected",
+      "disconnectedTitle": "Your {provider} is disconnected",
       "disconnectedDescription": "Provena no longer receives your bookings. Ask your Provena contact for a new link to connect again.",
-      "failedTitle": "Your cal.com is not connected yet",
-      "failedDescription": "cal.com did not accept the connection. Check the key or try again.",
+      "failedTitle": "Your {provider} is not connected yet",
+      "failedDescription": "{provider} did not accept the connection. Check the key or try again.",
+      "liveProvider": {
+        "title": "You are connected with {provider}",
+        "description": "To use a different booking tool, disconnect {provider} first, with the link you connected it through or by asking your Provena contact."
+      },
+      "failure": {
+        "scopeMissing": "{provider} did not give Provena every permission it asked for. Connect again and leave every box ticked, including access to your calendar events.",
+        "tooManyEvents": "Your {provider} has more events than Provena can read when it connects. Ask your Provena contact for help.",
+        "refreshTokenMissing": "{provider} did not let Provena keep its access. Connect again and approve every step.",
+        "oauthRejected": "{provider} did not accept the sign-in, which can happen when it takes too long. Connect again.",
+        "credentialRejected": "{provider} no longer accepts Provena's access. It may have been removed. Connect again to restore it."
+      },
+      "signIn": {
+        "declinedTitle": "Nothing was connected",
+        "declinedDescription": "You chose not to connect. You can try again below.",
+        "failedTitle": "The sign-in did not finish",
+        "failedDescription": "Nothing was connected. Try again in a moment, or ask your Provena contact for help.",
+        "adminBlockedTitle": "Your Google Workspace admin may need to allow Provena",
+        "adminBlockedDescription": "Google did not bring you back to Provena, which usually means your organization's admin has not allowed Provena yet. Try again below. If Google stops again, ask your Google Workspace admin to allow Provena, or ask your Provena contact for help."
+      },
+      "otherProvider": {
+        "title": "{provider} is already connected",
+        "description": "Provena already receives your bookings from {provider}. Disconnect {provider} first, with the link you connected it through or by asking your Provena contact, then connect here.",
+        "unknownTitle": "Another booking tool is already connected",
+        "unknownDescription": "Disconnect it first, with the link you connected it through or by asking your Provena contact, then connect here."
+      },
       "unavailableTitle": "This connection link is unavailable",
       "unavailableDescription": "It may have expired or been replaced. Ask your Provena contact for a new link.",
-      "requestFailed": "We could not save that. Try again in a moment."
+      "requestFailed": "We could not save that. Try again in a moment.",
+      "calcom": {
+        "privacyRead": "Provena reads your cal.com bookings, not your Google or Outlook calendar.",
+        "privacyWebhook": "Provena adds one notification in your cal.com so it hears about new, moved and cancelled bookings. You do not need to change your event types.",
+        "revokeHelp": "You can revoke Provena's access at any time in cal.com: delete the API key under Settings, then Developer, or remove Provena from your installed apps.",
+        "orApiKey": "Or paste a cal.com API key",
+        "apiKeyLabel": "cal.com API key",
+        "apiKeyHelp": "In cal.com, open Settings, then Developer, then API keys. Create a key and paste it here. Provena stores it encrypted.",
+        "apiKeyInvalid": "That does not look like a cal.com API key. It starts with cal_.",
+        "submitApiKey": "Connect cal.com",
+        "reconnectApiKey": "Reconnect with this key"
+      },
+      "calendly": {
+        "privacyRead": "Provena reads your scheduled Calendly events, not your Google or Outlook calendar.",
+        "privacyWebhook": "Provena adds one webhook subscription in your Calendly so it hears about new and cancelled bookings. You do not need to change your event types.",
+        "revokeHelp": "You can revoke Provena's access at any time: disconnect below, or remove Provena under Integrations & apps in Calendly.",
+        "scopeMissing": "Calendly did not grant every permission Provena needs. Connect again and leave every permission selected.",
+        "accessRefused": "Calendly did not let Provena add a booking notification to your account. Check with your Calendly administrator that your account can use webhooks, then connect again.",
+        "failedDescription": "Calendly did not accept the connection. Try again in a moment."
+      },
+      "google": {
+        "privacyRead": "Provena reads the events on your primary Google calendar, read-only. It never changes, adds or deletes an event.",
+        "privacyKeep": "For a meeting with a candidate Provena introduced to your company, Provena keeps only its time, its status and the candidate's email. Every other event is dropped and never stored.",
+        "privacyNotify": "When a candidate books or cancels, Provena tells your Provena team and posts an internal notice in Provena's Slack.",
+        "disconnectHelp": "To disconnect, use this page while the link is valid, or remove Provena in your Google Account under Security, then Third-party connections.",
+        "revokeHelp": "You can also remove Provena's access at any time in your Google Account under Security, then Third-party connections.",
+        "guidanceTitle": "Before you connect",
+        "guidancePrimary": "Book candidates onto your primary calendar. Provena does not see appointment schedules that book onto another calendar.",
+        "guidanceInvitations": "In Google Calendar settings, set “Add invitations to my calendar” to “From everyone”, so an invitation from a new candidate reaches your calendar."
+      }
+    },
+    "Privacy": {
+      "metaTitle": "Privacy policy · Provena",
+      "metaDescription": "How Provena collects, uses, shares and protects personal information, including data from Google Calendar.",
+      "brand": "Provena",
+      "home": "Provena home",
+      "title": "Privacy policy",
+      "updated": "Last updated 11 December 2026",
+      "intro": "Provena is a recruiting service. We find candidates for the companies we work with and introduce them to hiring managers. This policy explains what information we collect, how we use it, who we share it with and the choices you have.",
+      "contactAddress": "tharsihan@useprovena.ai",
+      "collect": {
+        "title": "Information we collect",
+        "website": "If you join the waitlist on our website, we keep your name, your email address and, if you give it, your company website.",
+        "team": "Provena team members sign in with Google. We receive their name and email address so we know who is signed in.",
+        "clients": "People at the companies we work with may give us their name and work email address, details of the roles they are hiring for, and feedback on candidates. Hiring managers can also connect a scheduling tool or calendar, such as cal.com, Calendly or Google Calendar, so we know when a candidate we introduced books a meeting with them.",
+        "candidates": "To find and introduce candidates, we use professional information such as a person's name, current and past roles, employers, public professional profiles and work contact details, and the messages we exchange with them. We get this information from public sources and from data providers that supply professional profiles and contact details."
+      },
+      "use": {
+        "title": "How we use information",
+        "body": "We use information only to run Provena's recruiting service: to find and contact candidates, introduce them to hiring managers, follow their interviews, answer waitlist requests and keep the service secure. We use AI models to help assess how well a candidate fits a role, to research companies and roles, and to sort and draft replies to candidates' messages. We do not sell personal information."
+      },
+      "share": {
+        "title": "Who we share it with",
+        "body": "When we introduce a candidate, we share their details with the company they are introduced to. Service providers process information on our behalf to run Provena, such as our hosting, database, background-job, error-monitoring and team-messaging providers, the AI-model provider we use, the data providers that supply professional profiles, and the email and LinkedIn tools we use to contact candidates. They may use it only to provide their service to us."
+      },
+      "retention": {
+        "title": "How long we keep it",
+        "body": "We keep information only as long as we need it for the purposes in this policy or as the law requires. Then we delete it."
+      },
+      "choices": {
+        "title": "Your choices",
+        "body": "You can ask us what information we hold about you, and ask us to correct or delete it or to stop contacting you. Write to <contactLink>{contact}</contactLink>."
+      },
+      "google": {
+        "title": "Google Calendar data",
+        "intro": "Hiring managers at the companies we work with can choose to connect their Google Calendar to Provena. When they do, Google gives Provena read-only access to the events on the Google calendars they own (“See the events on Google calendars you own”), plus their Google account email address and account identifier. Provena never creates, changes or deletes calendar events.",
+        "accessTitle": "What we access",
+        "access": "Provena reads the events on the hiring manager's primary Google calendar, starting 30 days before they connect and continuing until they disconnect. We use the account email address to show which Google account is connected.",
+        "useTitle": "How we use it",
+        "use": "We use Google Calendar data only to notice when a candidate Provena introduced to the hiring manager's company has a meeting on their calendar, and when that meeting is moved, declined or cancelled. Provena then updates that candidate's status in Provena, for example to “Scheduled”. It also posts a short notice in a private channel of Provena's own Slack workspace, read by our recruiting team. That notice names the candidate, the role, the company and the meeting time. It never includes the event's title, description, location, conference link or other attendees.",
+        "keepTitle": "What we keep",
+        "keep": "Provena checks each event automatically, in memory. If no attendee is a candidate Provena introduced to the hiring manager's company, the event is discarded and never stored. For a matching event we store only its identifier, its start and end time, its status (for example confirmed or cancelled) and the email address of each of those candidates who attends. To keep the connection working, we also store the connection's Google tokens, a sync token and a notification-channel identifier.",
+        "retentionTitle": "How long we keep it",
+        "retention": "Stored meeting records stay with the candidate's record for that company for as long as we keep that record. If our team dismisses a stored meeting that could not be linked to one candidate, its email addresses are deleted 90 days after the meeting ended. When a hiring manager disconnects, Provena stops its notification channel, revokes and deletes its Google tokens, and stops reading the calendar. A hiring manager can disconnect on their Provena connect page, or remove Provena from their Google Account at <connectionsLink>myaccount.google.com/connections</connectionsLink>. To have stored meeting records deleted, write to <contactLink>{contact}</contactLink>.",
+        "peopleTitle": "Who can see it",
+        "people": "No person at Provena reads your calendar. By connecting, a hiring manager agrees that our recruiting team sees the stored meeting details described above, for candidates we introduced, in the meeting notices and in the candidate's record. People at Provena read any other Google user data only with your permission (for example, when you ask for support), when it is needed for security (for example, to investigate abuse or a bug), or when the law requires it.",
+        "sharingTitle": "Sharing",
+        "sharing": "We do not sell Google user data. We do not share it with advertising platforms, data brokers or information resellers, and we do not use it for advertising or to determine creditworthiness. Our hosting, database, background-job and Slack providers (Vercel, Supabase, Inngest and Slack) process it only on our behalf to run this feature.",
+        "aiTitle": "Artificial intelligence",
+        "ai": "We do not use Google user data to develop, improve or train generalized artificial intelligence or machine-learning models, and we do not send Google Calendar data to any AI model.",
+        "securityTitle": "Security",
+        "security": "Google user data is encrypted in transit and at rest. Provena encrypts the Google tokens again with its own key (AES-256-GCM) before storing them.",
+        "limitedUseTitle": "Limited Use",
+        "limitedUse": "Provena's use and transfer to any other app of information received from Google APIs will adhere to the <policyLink>Google API Services User Data Policy</policyLink>, including the <limitedUseLink>Limited Use requirements</limitedUseLink>."
+      },
+      "changes": {
+        "title": "Changes to this policy",
+        "body": "If we change this policy, we will update this page and the date at the top."
+      }
     },
     "Compensation": {
       "includeAboveBudget": "Include {count, number} above-budget candidates",

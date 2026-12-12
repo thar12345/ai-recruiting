@@ -54,8 +54,9 @@ import {
 import type {
   LandingSearchDeliveryPort,
   LandingSearchIntakePort,
-  CalcomConnectionPort,
-  CalcomConnectionWorkerPort,
+  BookingConnectionPort,
+  BookingConnectionWorkerPort,
+  BookingTokenLeaseStore,
   ClientConnectConsentPort,
   ClientConnectInvitationPort,
   ClientConnectionCallPort,
@@ -69,19 +70,20 @@ import type {
   ContextBrainPort,
   ContextItemExtractionPort,
   McpOAuthStore,
-  CalcomBookingAlertStore,
-  CalcomBookingReviewPort,
-  CalcomRetentionStore,
+  MeetingBookingAlertStore,
+  BookingReviewPort,
+  MeetingBookingRetentionStore,
   UnbookedCandidateSweepStore,
-  CalcomInboxStore,
-  CalcomReconcileStore,
+  BookingInboxStore,
+  BookingSyncStore,
+  BookingSyncContextStore,
   ClientMailboxPort,
   ClientMailboxWorkerPort,
 } from "@provena/application";
 import {
-  createCalcomConnectionRepository,
-  createCalcomConnectionWorkerRepository,
-} from "./calcom-connection-repository.ts";
+  createBookingConnectionRepository,
+  createBookingConnectionWorkerRepository,
+} from "./booking-connection-repository.ts";
 import { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
 import { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
 import { createClientConnectionRepository } from "./client-connection-repository.ts";
@@ -96,13 +98,17 @@ import { createContextItemExtractionRepository } from "./context-item-extraction
 import { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
 import { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
 import {
-  createCalcomBookingRepository,
-  type CalcomWebhookIntakeStore,
-} from "./calcom-booking-repository.ts";
+  createBookingSyncRepository,
+  type BookingWebhookIntakeStore,
+} from "./booking-sync-repository.ts";
 import {
-  createCalcomBookingAlertRepository,
-  createCalcomBookingReviewRepository,
-} from "./calcom-booking-review-repository.ts";
+  createGoogleCalendarWorkerRepository,
+  type GoogleCalendarWorkerRepository,
+} from "./google-calendar-repository.ts";
+import {
+  createBookingReviewRepository,
+  createMeetingBookingAlertRepository,
+} from "./booking-review-repository.ts";
 import { createLandingSearchRequestRepository } from "./landing-search-request-repository.ts";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
@@ -918,7 +924,7 @@ export interface Database
     HistoricalReplyReviewPort,
     ClientMailboxPort,
     ClientMailboxWorkerPort,
-    CalcomConnectionPort,
+    BookingConnectionPort,
     ClientConnectConsentPort,
     ClientConnectInvitationPort,
     ClientConnectionCallPort,
@@ -932,18 +938,21 @@ export interface Database
     ContextBrainPort,
     ContextItemExtractionPort,
     McpOAuthStore,
-    CalcomConnectionWorkerPort,
-    CalcomWebhookIntakeStore,
-    CalcomInboxStore,
-    CalcomReconcileStore,
-    CalcomBookingReviewPort,
-    CalcomBookingAlertStore,
+    BookingConnectionWorkerPort,
+    BookingTokenLeaseStore,
+    BookingWebhookIntakeStore,
+    BookingInboxStore,
+    BookingSyncStore,
+    BookingSyncContextStore,
+    GoogleCalendarWorkerRepository,
+    BookingReviewPort,
+    MeetingBookingAlertStore,
     LandingSearchIntakePort,
     LandingSearchDeliveryPort,
     CompensationJobPort,
     CompensationReadPort,
     SourcingCompensationPolicyReadPort,
-    CalcomRetentionStore,
+    MeetingBookingRetentionStore,
     UnbookedCandidateSweepStore,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
@@ -2040,7 +2049,7 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
-  const calcomConnections = createCalcomConnectionRepository(
+  const bookingConnections = createBookingConnectionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2096,19 +2105,23 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
-  const calcomConnectionWorker = createCalcomConnectionWorkerRepository(
+  const bookingConnectionWorker = createBookingConnectionWorkerRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
-  const calcomBookings = createCalcomBookingRepository(
+  const bookingSync = createBookingSyncRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
-  const calcomBookingReview = createCalcomBookingReviewRepository(
+  const googleCalendar = createGoogleCalendarWorkerRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
-  const calcomBookingAlerts = createCalcomBookingAlertRepository(
+  const bookingReview = createBookingReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const meetingBookingAlerts = createMeetingBookingAlertRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3406,53 +3419,67 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageDrafts.loadMessageDraftState(...arguments_);
     },
-    createCalcomInvitation: async (
-      ...args: Parameters<CalcomConnectionPort["createCalcomInvitation"]>
+    createBookingInvitation: async (
+      ...args: Parameters<BookingConnectionPort["createBookingInvitation"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.createCalcomInvitation(...args);
+      return bookingConnections.createBookingInvitation(...args);
     },
-    loadCalcomConnections: async (
-      ...args: Parameters<CalcomConnectionPort["loadCalcomConnections"]>
+    loadBookingConnections: async (
+      ...args: Parameters<BookingConnectionPort["loadBookingConnections"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.loadCalcomConnections(...args);
+      return bookingConnections.loadBookingConnections(...args);
     },
-    disconnectCalcomConnection: async (
-      ...args: Parameters<CalcomConnectionPort["disconnectCalcomConnection"]>
+    disconnectBookingConnection: async (
+      ...args: Parameters<BookingConnectionPort["disconnectBookingConnection"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.disconnectCalcomConnection(...args);
+      return bookingConnections.disconnectBookingConnection(...args);
     },
-    loadCalcomInvitation: async (
-      ...args: Parameters<CalcomConnectionPort["loadCalcomInvitation"]>
+    loadBookingInvitation: async (
+      ...args: Parameters<BookingConnectionPort["loadBookingInvitation"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.loadCalcomInvitation(...args);
+      return bookingConnections.loadBookingInvitation(...args);
+    },
+    closeBookingOAuth: async (
+      ...args: Parameters<BookingConnectionPort["closeBookingOAuth"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bookingConnections.closeBookingOAuth(...args);
+    },
+    loadAbandonedBookingOAuth: async (
+      ...args: Parameters<BookingConnectionPort["loadAbandonedBookingOAuth"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bookingConnections.loadAbandonedBookingOAuth(...args);
     },
     submitCalcomApiKey: async (
-      ...args: Parameters<CalcomConnectionPort["submitCalcomApiKey"]>
+      ...args: Parameters<BookingConnectionPort["submitCalcomApiKey"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.submitCalcomApiKey(...args);
+      return bookingConnections.submitCalcomApiKey(...args);
     },
-    beginCalcomOAuth: async (
-      ...args: Parameters<CalcomConnectionPort["beginCalcomOAuth"]>
+    beginBookingOAuth: async (
+      ...args: Parameters<BookingConnectionPort["beginBookingOAuth"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.beginCalcomOAuth(...args);
+      return bookingConnections.beginBookingOAuth(...args);
     },
-    completeCalcomOAuth: async (
-      ...args: Parameters<CalcomConnectionPort["completeCalcomOAuth"]>
+    completeBookingOAuth: async (
+      ...args: Parameters<BookingConnectionPort["completeBookingOAuth"]>
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.completeCalcomOAuth(...args);
+      return bookingConnections.completeBookingOAuth(...args);
     },
-    disconnectCalcomByInvitation: async (
-      ...args: Parameters<CalcomConnectionPort["disconnectCalcomByInvitation"]>
+    disconnectBookingByInvitation: async (
+      ...args: Parameters<
+        BookingConnectionPort["disconnectBookingByInvitation"]
+      >
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomConnections.disconnectCalcomByInvitation(...args);
+      return bookingConnections.disconnectBookingByInvitation(...args);
     },
     createClientConnectInvitation: async (
       ...args: Parameters<
@@ -3857,120 +3884,264 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return clientContextFollowUps.loadContextFollowUpStatus(...args);
     },
-    claimCalcomConnectionWork: async (
+    claimBookingConnectionWork: async (
       ...args: Parameters<
-        CalcomConnectionWorkerPort["claimCalcomConnectionWork"]
+        BookingConnectionWorkerPort["claimBookingConnectionWork"]
       >
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomConnectionWorker.claimCalcomConnectionWork(...args);
+      return bookingConnectionWorker.claimBookingConnectionWork(...args);
     },
-    settleCalcomConnectionWork: async (
+    settleBookingConnectionWork: async (
       ...args: Parameters<
-        CalcomConnectionWorkerPort["settleCalcomConnectionWork"]
+        BookingConnectionWorkerPort["settleBookingConnectionWork"]
       >
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomConnectionWorker.settleCalcomConnectionWork(...args);
+      return bookingConnectionWorker.settleBookingConnectionWork(...args);
     },
-    loadCalcomWebhookSecret: async (
-      ...args: Parameters<CalcomWebhookIntakeStore["loadCalcomWebhookSecret"]>
+    takeBookingTokenLease: async (
+      ...args: Parameters<BookingTokenLeaseStore["takeBookingTokenLease"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.loadCalcomWebhookSecret(...args);
+      return bookingConnectionWorker.takeBookingTokenLease(...args);
     },
-    acceptCalcomWebhook: async (
-      ...args: Parameters<CalcomWebhookIntakeStore["acceptCalcomWebhook"]>
+    storeBookingTokens: async (
+      ...args: Parameters<BookingTokenLeaseStore["storeBookingTokens"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.acceptCalcomWebhook(...args);
+      return bookingConnectionWorker.storeBookingTokens(...args);
     },
-    claimCalcomWebhooks: async (
-      ...args: Parameters<CalcomInboxStore["claimCalcomWebhooks"]>
+    releaseBookingTokenLease: async (
+      ...args: Parameters<BookingTokenLeaseStore["releaseBookingTokenLease"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.claimCalcomWebhooks(...args);
+      return bookingConnectionWorker.releaseBookingTokenLease(...args);
     },
-    processCalcomWebhook: async (
-      ...args: Parameters<CalcomInboxStore["processCalcomWebhook"]>
+    loadBookingWebhookSecret: async (
+      ...args: Parameters<BookingWebhookIntakeStore["loadBookingWebhookSecret"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.processCalcomWebhook(...args);
+      return bookingSync.loadBookingWebhookSecret(...args);
     },
-    recordCalcomWebhookFailure: async (
-      ...args: Parameters<CalcomInboxStore["recordCalcomWebhookFailure"]>
+    loadBookingWebhookTarget: async (
+      ...args: Parameters<BookingWebhookIntakeStore["loadBookingWebhookTarget"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.recordCalcomWebhookFailure(...args);
+      return bookingSync.loadBookingWebhookTarget(...args);
     },
-    claimCalcomReconcile: async (
-      ...args: Parameters<CalcomReconcileStore["claimCalcomReconcile"]>
+    acceptBookingWebhook: async (
+      ...args: Parameters<BookingWebhookIntakeStore["acceptBookingWebhook"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.claimCalcomReconcile(...args);
+      return bookingSync.acceptBookingWebhook(...args);
     },
-    loadCalcomReconcileClaim: async (
-      ...args: Parameters<CalcomReconcileStore["loadCalcomReconcileClaim"]>
+    claimBookingWebhooks: async (
+      ...args: Parameters<BookingInboxStore["claimBookingWebhooks"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.loadCalcomReconcileClaim(...args);
+      return bookingSync.claimBookingWebhooks(...args);
     },
-    applyCalcomBooking: async (
-      ...args: Parameters<CalcomReconcileStore["applyCalcomBooking"]>
+    processBookingWebhook: async (
+      ...args: Parameters<BookingInboxStore["processBookingWebhook"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.applyCalcomBooking(...args);
+      return bookingSync.processBookingWebhook(...args);
     },
-    finishCalcomReconcile: async (
-      ...args: Parameters<CalcomReconcileStore["finishCalcomReconcile"]>
+    recordBookingWebhookFailure: async (
+      ...args: Parameters<BookingInboxStore["recordBookingWebhookFailure"]>
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookings.finishCalcomReconcile(...args);
+      return bookingSync.recordBookingWebhookFailure(...args);
     },
-    loadRoleCalcomBookings: async (
-      ...args: Parameters<CalcomBookingReviewPort["loadRoleCalcomBookings"]>
+    claimBookingSync: async (
+      ...args: Parameters<BookingSyncStore["claimBookingSync"]>
     ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomBookingReview.loadRoleCalcomBookings(...args);
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.claimBookingSync(...args);
     },
-    loadCalcomAmbiguousBookings: async (
+    loadBookingSyncClaim: async (
+      ...args: Parameters<BookingSyncStore["loadBookingSyncClaim"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.loadBookingSyncClaim(...args);
+    },
+    applyMeetingBooking: async (
+      ...args: Parameters<BookingSyncStore["applyMeetingBooking"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.applyMeetingBooking(...args);
+    },
+    loadBookingSyncContext: async (
+      ...args: Parameters<BookingSyncContextStore["loadBookingSyncContext"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.loadBookingSyncContext(...args);
+    },
+    finishBookingSync: async (
+      ...args: Parameters<BookingSyncStore["finishBookingSync"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.finishBookingSync(...args);
+    },
+    claimGoogleCalendarSync: async (
       ...args: Parameters<
-        CalcomBookingReviewPort["loadCalcomAmbiguousBookings"]
+        GoogleCalendarWorkerRepository["claimGoogleCalendarSync"]
       >
     ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomBookingReview.loadCalcomAmbiguousBookings(...args);
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.claimGoogleCalendarSync(...args);
     },
-    resolveCalcomBooking: async (
-      ...args: Parameters<CalcomBookingReviewPort["resolveCalcomBooking"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return calcomBookingReview.resolveCalcomBooking(...args);
-    },
-    claimCalcomBookingAlert: async (
-      ...args: Parameters<CalcomBookingAlertStore["claimCalcomBookingAlert"]>
+    requestDueGoogleCalendarSyncs: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["requestDueGoogleCalendarSyncs"]
+      >
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookingAlerts.claimCalcomBookingAlert(...args);
+      return googleCalendar.requestDueGoogleCalendarSyncs(...args);
     },
-    settleCalcomBookingAlert: async (
-      ...args: Parameters<CalcomBookingAlertStore["settleCalcomBookingAlert"]>
+    loadGoogleCalendarSyncFilter: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["loadGoogleCalendarSyncFilter"]
+      >
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookingAlerts.settleCalcomBookingAlert(...args);
+      return googleCalendar.loadGoogleCalendarSyncFilter(...args);
+    },
+    resetGoogleCalendarSyncToken: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["resetGoogleCalendarSyncToken"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.resetGoogleCalendarSyncToken(...args);
+    },
+    requestBookingSync: async (
+      ...args: Parameters<GoogleCalendarWorkerRepository["requestBookingSync"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.requestBookingSync(...args);
+    },
+    loadGoogleCalendarChannelToken: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["loadGoogleCalendarChannelToken"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.loadGoogleCalendarChannelToken(...args);
+    },
+    claimGoogleCalendarRenewals: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["claimGoogleCalendarRenewals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.claimGoogleCalendarRenewals(...args);
+    },
+    storeGoogleCalendarChannel: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["storeGoogleCalendarChannel"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.storeGoogleCalendarChannel(...args);
+    },
+    settleGoogleCalendarChannel: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["settleGoogleCalendarChannel"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.settleGoogleCalendarChannel(...args);
+    },
+    discardGoogleCalendarChannel: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["discardGoogleCalendarChannel"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.discardGoogleCalendarChannel(...args);
+    },
+    flagGoogleCalendarChannelAtRisk: async (
+      ...args: Parameters<
+        GoogleCalendarWorkerRepository["flagGoogleCalendarChannelAtRisk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return googleCalendar.flagGoogleCalendarChannelAtRisk(...args);
+    },
+    replaceBookingSubscription: async (
+      ...args: Parameters<BookingSyncStore["replaceBookingSubscription"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.replaceBookingSubscription(...args);
+    },
+    bookingSyncClaimIsLive: async (
+      ...args: Parameters<BookingSyncStore["bookingSyncClaimIsLive"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return bookingSync.bookingSyncClaimIsLive(...args);
+    },
+    loadRoleMeetingBookings: async (
+      ...args: Parameters<BookingReviewPort["loadRoleMeetingBookings"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bookingReview.loadRoleMeetingBookings(...args);
+    },
+    loadAmbiguousMeetingBookings: async (
+      ...args: Parameters<BookingReviewPort["loadAmbiguousMeetingBookings"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bookingReview.loadAmbiguousMeetingBookings(...args);
+    },
+    resolveMeetingBooking: async (
+      ...args: Parameters<BookingReviewPort["resolveMeetingBooking"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return bookingReview.resolveMeetingBooking(...args);
+    },
+    claimMeetingBookingAlert: async (
+      ...args: Parameters<MeetingBookingAlertStore["claimMeetingBookingAlert"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return meetingBookingAlerts.claimMeetingBookingAlert(...args);
+    },
+    settleMeetingBookingAlert: async (
+      ...args: Parameters<MeetingBookingAlertStore["settleMeetingBookingAlert"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return meetingBookingAlerts.settleMeetingBookingAlert(...args);
     },
     enqueueLandingSearchRequest: async (
       ...args: Parameters<
@@ -4033,10 +4204,10 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return landingSearchRequests.settleLandingSearchRequest(...args);
     },
-    redactDismissedCalcomBookings: async () => {
+    redactDismissedMeetingBookings: async () => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookingAlerts.redactDismissedCalcomBookings();
+      return meetingBookingAlerts.redactDismissedMeetingBookings();
     },
     raiseUnbookedCandidateTasks: async (
       ...args: Parameters<
@@ -4045,7 +4216,7 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
-      return calcomBookingAlerts.raiseUnbookedCandidateTasks(...args);
+      return meetingBookingAlerts.raiseUnbookedCandidateTasks(...args);
     },
     commandClientMailbox: async (
       ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>

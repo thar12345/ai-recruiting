@@ -12,6 +12,7 @@ import {
   autonomousSourcingRolePersonasWriteRequestedEventName,
   autonomousSourcingTargetCompanyConfirmRequestedEventName,
   autonomousSourcingTargetListBuildRequestedEventName,
+  bookingSyncRequestedEventName,
   genericOutboxEventNames,
   interestedReplyNotifyRequestedEventName,
   calcomBookingAlertRequestedEventName,
@@ -73,6 +74,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-role-personas.write.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/autonomous-sourcing-target-list.build.requested.v1",
+      "provena/booking.sync.requested.v1",
       "provena/calcom.booking.alert.requested.v1",
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
@@ -1336,6 +1338,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-role-personas.write.requested.v1",
       "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/autonomous-sourcing-target-list.build.requested.v1",
+      "provena/booking.sync.requested.v1",
       "provena/calcom.booking.alert.requested.v1",
       "provena/calcom.connection.setup.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
@@ -1416,6 +1419,7 @@ describe("outbox event registry", () => {
       "provena/autonomous-sourcing-role-personas.write.requested.v1": true,
       "provena/autonomous-sourcing-target-company.confirm.requested.v1": true,
       "provena/autonomous-sourcing-target-list.build.requested.v1": true,
+      "provena/booking.sync.requested.v1": true,
       "provena/calcom.booking.alert.requested.v1": true,
       "provena/landing-search.notify.requested.v1": true,
       "provena/calcom.connection.setup.requested.v1": true,
@@ -1488,6 +1492,34 @@ describe("outbox event registry", () => {
     for (const name of triagePinnedNames) {
       expect(outboxEventNames).toContain(name);
     }
+  });
+
+  describe("provena/booking.sync.requested.v1", () => {
+    const name = "provena/booking.sync.requested.v1";
+
+    it("pins the name the SQL producer writes and routes it to the generic lane", () => {
+      expect(bookingSyncRequestedEventName).toBe(name);
+      expect(validateOutboxEvent(name, 1, envelope())).toMatchObject({
+        ok: true,
+        value: { lane: "integration" },
+      });
+      expect(genericOutboxEventNames).toContain(name);
+    });
+
+    it("accepts exactly the producer's keys and never a token or address", () => {
+      for (const invalid of [
+        envelope({ companyId: null }),
+        envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
+        envelope({ candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" }),
+        envelope({ causationId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" }),
+        { ...envelope(), channelId: "c0ffee00-0000-4000-8000-000000000001" },
+        { ...envelope(), hiringManagerEmail: "manager@example.com" },
+      ]) {
+        expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+          ok: false,
+        });
+      }
+    });
   });
 
   describe("provena/calcom.booking.alert.requested.v1", () => {

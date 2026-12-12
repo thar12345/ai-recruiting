@@ -10,9 +10,12 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(__dirname, "../.."),
   outputFileTracingIncludes: {
     "/": ["../../landing-page/index.html"],
+    "/intelligence": ["../../landing-page/intelligence/index.html"],
     "/landing-assets/*": [
       "../../landing-page/site.js",
       "../../landing-page/styles.css",
+      "../../landing-page/intelligence/site.js",
+      "../../landing-page/intelligence/styles.css",
       "../../landing-page/assets/*",
     ],
   },

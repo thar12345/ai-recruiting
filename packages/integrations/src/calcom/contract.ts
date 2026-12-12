@@ -16,6 +16,13 @@ export const calcomOAuthScopes = Object.freeze([
   "WEBHOOK_WRITE",
 ] as const);
 
+/** The booking events Provena subscribes to. */
+export const calcomWebhookTriggers = Object.freeze([
+  "BOOKING_CREATED",
+  "BOOKING_RESCHEDULED",
+  "BOOKING_CANCELLED",
+] as const);
+
 /** cal.com API keys are `cal_` or `cal_live_` followed by an opaque token. */
 export const calcomApiKeySchema = z
   .string()
