@@ -331,17 +331,21 @@ describe("root Auth proxy", () => {
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it.each(["/", "/login", "/not-authorized", "/auth/callback", "/privacy"])(
-    "allows the public route %s after session handling",
-    async (pathname) => {
-      refreshProxySession.mockResolvedValue(session("unavailable"));
+  it.each([
+    "/",
+    "/intelligence",
+    "/login",
+    "/not-authorized",
+    "/auth/callback",
+    "/privacy",
+  ])("allows the public route %s after session handling", async (pathname) => {
+    refreshProxySession.mockResolvedValue(session("unavailable"));
 
-      const response = await proxy(request(pathname));
+    const response = await proxy(request(pathname));
 
-      await expectNext(response);
-      expect(response.headers.get("x-test-session-applied")).toBe("true");
-    },
-  );
+    await expectNext(response);
+    expect(response.headers.get("x-test-session-applied")).toBe("true");
+  });
 
   it("serves the public landing to anonymous visitors", async () => {
     const response = await proxy(request("/"));
@@ -349,17 +353,21 @@ describe("root Auth proxy", () => {
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it.each(["/privacy/", "/privacy/draft", "/privacy-policy", "/privacyX"])(
-    "keeps %s behind the login redirect",
-    async (pathname) => {
-      const response = await proxy(request(pathname));
+  it.each([
+    "/privacy/",
+    "/privacy/draft",
+    "/privacy-policy",
+    "/privacyX",
+    "/intelligence/",
+    "/intelligence/private",
+  ])("keeps %s behind the login redirect", async (pathname) => {
+    const response = await proxy(request(pathname));
 
-      expect(response.status).toBe(307);
-      expect(response.headers.get("location")).toMatch(
-        /^https:\/\/app\.provena\.test\/login\/?$/u,
-      );
-    },
-  );
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toMatch(
+      /^https:\/\/app\.provena\.test\/login\/?$/u,
+    );
+  });
 
   it("redirects an optimistic authenticated login request to the dashboard", async () => {
     refreshProxySession.mockResolvedValue(session("authenticated"));

@@ -4,7 +4,7 @@ import englishMessages from "../messages/en.json";
 
 import { expectNoAccessibilityViolations } from "./accessibility";
 
-const landing = englishMessages.Product.Landing;
+const landing = englishMessages.Product.IntelligenceLanding;
 
 const endpoints = [
   "/search",
@@ -28,7 +28,7 @@ async function openPlayingDemo(page: Page) {
   await page.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
   await page.clock.pauseAt(new Date("2030-01-01T00:00:01Z"));
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/#agent-demo");
+  await page.goto("/intelligence#agent-demo");
   await expect(demo(page).getByRole("button", { name: "Pause" })).toBeVisible();
   await expect
     .poll(async () => {
@@ -38,7 +38,7 @@ async function openPlayingDemo(page: Page) {
     .toBeGreaterThan(0);
 }
 
-test("types, calls, and streams five public home agent demos in a 47.5-second loop", async ({
+test("types, calls, and streams five archived intelligence page agent demos in a 47.5-second loop", async ({
   page,
 }) => {
   await openPlayingDemo(page);
@@ -94,7 +94,7 @@ test("types, calls, and streams five public home agent demos in a 47.5-second lo
   await expect(active).toHaveAttribute("data-endpoint", endpoints[0]);
 });
 
-test("freezes public home agent demo progress when paused, offscreen, or in a hidden tab", async ({
+test("freezes archived intelligence page agent demo progress when paused, offscreen, or in a hidden tab", async ({
   page,
 }) => {
   await openPlayingDemo(page);
@@ -142,13 +142,13 @@ test("freezes public home agent demo progress when paused, offscreen, or in a hi
   expect(await progress(page)).toBeGreaterThan(resumed);
 });
 
-test("shows completed selectable public home agent responses with reduced motion on a phone", async ({
+test("shows completed selectable archived intelligence page agent responses with reduced motion on a phone", async ({
   page,
 }, testInfo) => {
   await page.clock.install();
   await page.setViewportSize({ width: 320, height: 700 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/#agent-demo");
+  await page.goto("/intelligence#agent-demo");
   const section = demo(page);
   await expect(section.getByRole("heading", { level: 2 })).toBeVisible();
   await expect(section.getByRole("navigation").getByRole("link")).toHaveText([
@@ -210,7 +210,7 @@ async function openEngine(
   reducedMotion: "no-preference" | "reduce",
 ) {
   await page.emulateMedia({ reducedMotion });
-  await page.goto("/#intelligence-engine");
+  await page.goto("/intelligence#intelligence-engine");
   await page.evaluate(() => document.fonts.ready);
   const engine = page.getByRole("region", {
     name: landing.engineTitle,
@@ -225,7 +225,7 @@ async function openEngine(
   return { engine, card, prompt };
 }
 
-test("reveals the public home prediction diagram from top to bottom before typing", async ({
+test("reveals the archived intelligence page prediction diagram from top to bottom before typing", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 850 });

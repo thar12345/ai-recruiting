@@ -174,11 +174,17 @@ check. The authoritative Member check runs on the server.
   from `requireActiveMember`). Pages use `requireMember`. Actions and loaders use `requireActiveMember`. The chat turn route uses
   `readActiveMember` so it can answer JSON 401, 403 or 503.
 - The public home and the `/landing-assets` route serve files from `landing-page`.
-  The footer links to `/privacy` and, for sign-in, to `/login` for every visitor. The public
-  home response is private and uncached and contains no Member data.
+  The home presents Provena as a recruiting firm. `/intelligence` serves the
+  earlier talent-intelligence page from `landing-page/intelligence`, with its own
+  stylesheet, script and `Product.IntelligenceLanding` copy, so the two pages
+  can change apart. Each route fills the template's `{{key}}` placeholders from
+  its message namespace and fails the request if a placeholder has no message.
+  The footer links to `/privacy` and, for sign-in, to `/login` for every visitor. Both
+  public page responses are private and uncached and contain no Member data.
   The login route handles the redirect for signed-in Members.
-- The waitlist accepts anonymous submissions through [search request intake](#search-request-intake).
-  Joining the waitlist does not grant Member access.
+- The home's "Start a search" form and the intelligence page's waitlist both
+  accept anonymous submissions through [search request intake](#search-request-intake).
+  A submission does not grant Member access.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
   network call while the token's signing key is in the cache. With symmetric keys,

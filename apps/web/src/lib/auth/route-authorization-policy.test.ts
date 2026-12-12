@@ -134,6 +134,7 @@ describe("web authorization inventory", () => {
       "connect/calcom/callback/route.ts",
       "connect/calendly/callback/route.ts",
       "connect/google-calendar/callback/route.ts",
+      "intelligence/route.ts",
       "landing-assets/[...asset]/route.ts",
       "route.ts",
     ]);
