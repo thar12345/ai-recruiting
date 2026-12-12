@@ -698,9 +698,10 @@ test.describe("Triage decisions", () => {
     await expect(submit).toHaveAccessibleDescription(
       triage.actions.reason.owner_inactive,
     );
+    // Reply on an archived Role's thread is proven in `triage-reply.spec.ts`,
+    // whose thread has the outbound mail a reply is sent from.
     for (const name of [
       triage.actions.decline,
-      triage.actions.reply,
       triage.actions.not_interested,
     ]) {
       await expect(
