@@ -9,7 +9,8 @@ set search_path = '';
 -- Triage door refused such a thread as not found, so it stayed open in the
 -- inbox, unread, with no way to answer or close it. Opening it, replying, a
 -- reply draft and its discard, Decline and Not interested now work on it; every
--- other refusal each of these doors had is unchanged.
+-- other refusal each of these doors had is unchanged. A reply draft for such a
+-- thread is written without the Role's selling points or booking link.
 -- Submit, intros, Submit-note drafts, labels, tags, classification and
 -- unmatched linking keep refusing an inactive Role or Company.
 --
@@ -90,6 +91,16 @@ begin
         and (company_row.status <> ''active''::app.company_status
           or company_row.archived_at is not null)))
   then'),
+      -- A reply drafted for a Role that is no longer live neither sells the
+      -- Role nor offers its booking link.
+      ('private.claim_message_draft(uuid)',
+'      ''schedulingUrl'', private.candidacy_scheduling_url(job_record.candidacy_id, role_row.scheduling_url),',
+'      ''schedulingUrl'', case when private.triage_thread_owner_is_live(current_conversation_id)
+        then private.candidacy_scheduling_url(job_record.candidacy_id, role_row.scheduling_url) end,'),
+      ('private.claim_message_draft(uuid)',
+'          and item_row.section = ''selling_point''), ''[]''::jsonb),',
+'          and item_row.section = ''selling_point''
+          and private.triage_thread_owner_is_live(current_conversation_id)), ''[]''::jsonb),'),
       ('private.request_linkedin_triage_reply(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,boolean)',
 'latest_reply_id is null or not private.triage_thread_owner_is_live(p_conversation_id) then',
 'latest_reply_id is null then'),

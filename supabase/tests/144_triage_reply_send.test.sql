@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(189);
+select plan(190);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -2364,7 +2364,8 @@ select pg_temp.reply(98,'archived-reply','A late synthetic question.',now());
 set local role provena_migrator;
 select pg_temp.outbound(98,'archived-reply');
 select pg_temp.keep_thread('archived-thread',pg_temp.conv(pg_temp.m('archived-reply')));
-update app.roles set status='archived',archived_at=now() where id=pg_temp.s(98,'role_id');
+update app.roles set scheduling_url='https://booking.example.test/late-reply',status='archived',archived_at=now()
+ where id=pg_temp.s(98,'role_id');
 set local role provena_web;
 insert into tr select 'archived-draft',to_jsonb(r) from private.request_message_draft(pg_temp.tid(11),pg_temp.tid(1),
  pg_temp.k('archived-thread'),pg_temp.tid(15101),pg_temp.tid(900),'candidate_reply',null,null,null,null) r;
@@ -2405,6 +2406,10 @@ select is(
     || pg_temp.dv('archived-note','outcome'),
   'created,claimed,not_found',
   'an archived Role''s thread gets a reply draft the worker claims, but no Submit note');
+select ok(
+  pg_temp.d('archived-draft-claim') #> '{input_json,schedulingUrl}' = 'null'::jsonb
+  and pg_temp.d('archived-draft-claim') #> '{input_json,roleBrainSellingPoints}' = '[]'::jsonb,
+  'a reply drafted for an archived Role gets neither its booking link nor its selling points');
 select is(pg_temp.dv('archived-intro','outcome'),'not_found',
   'an archived Role''s thread sends no intro');
 select ok(

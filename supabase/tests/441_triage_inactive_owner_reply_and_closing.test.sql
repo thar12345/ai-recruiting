@@ -6,7 +6,7 @@
 -- producers; this suite pins which doors still call the owner guard and that
 -- patching kept every door's grants.
 begin;
-select plan(8);
+select plan(9);
 set local role provena_migrator;
 
 create function pg_temp.calls_guard(p_signature text) returns boolean
@@ -47,6 +47,13 @@ select ok(
     'private.claim_message_draft(uuid)'::pg_catalog.regprocedure),
     'or (job_record.kind <> ''candidate_reply''') > 0,
   'intros, Submit-note draft requests and Submit-note draft claims still refuse an inactive owner');
+
+select ok(
+  pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.claim_message_draft(uuid)'::pg_catalog.regprocedure),
+    '''schedulingUrl'', case when private.triage_thread_owner_is_live(current_conversation_id)') > 0
+  and pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.claim_message_draft(uuid)'::pg_catalog.regprocedure),
+    'and private.triage_thread_owner_is_live(current_conversation_id)), ''[]''::jsonb)') > 0,
+  'a reply draft for an inactive owner leaves out the booking link and selling points');
 
 select ok(
   pg_catalog.strpos(pg_catalog.pg_get_functiondef(
