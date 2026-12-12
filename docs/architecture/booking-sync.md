@@ -68,7 +68,8 @@ and how bookings are received and kept. The generic outbox is in
   transaction, unless another live Role there still names it. A link names no
   provider until it is used, so this holds for every provider. A `connecting`
   link's setup still settles its connection, but the link cannot be reused if
-  that setup fails. The door locks the Company after the Role, the lock
+  that setup fails. The door locks the Company (no key update) and then the
+  Role, the order Member commands use. That waits for the Company lock
   `private.create_booking_connect_invitation` holds while it looks for a live
   Role, so a link cannot be created for an address being replaced;
   `pnpm test:role-hiring-manager-concurrency` proves both orders.

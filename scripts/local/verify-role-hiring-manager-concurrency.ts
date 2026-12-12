@@ -98,6 +98,8 @@ async function main() {
     inviteFirst: randomUUID(),
     sharedOne: randomUUID(),
     sharedTwo: randomUUID(),
+    workerOrder: randomUUID(),
+    keyShare: randomUUID(),
   } as const;
   const invitationStatuses = async (email: string) =>
     (
@@ -127,6 +129,8 @@ async function main() {
       [roles.inviteFirst, address("invite-first")],
       [roles.sharedOne, address("shared")],
       [roles.sharedTwo, address("shared")],
+      [roles.workerOrder, address("worker-order")],
+      [roles.keyShare, address("key-share")],
     ] as const)
       await owner.query(
         "insert into app.roles(id,company_id,title,status,time_zone,hiring_manager_email,created_by_member_id) values($1::uuid,$2::uuid,'Hiring manager lane role','active','UTC',$3,$4::uuid)",
@@ -260,6 +264,70 @@ async function main() {
       ["updated", "updated"],
     );
     assert.deepEqual(await invitationStatuses(address("shared")), ["revoked"]);
+
+    // A sourcing worker locks the Company and then the Role. The edit waits for
+    // the Company before it takes the Role, so the worker gets the Role and the
+    // two do not deadlock.
+    await first.query("begin");
+    await first.query("set local role provena_migrator");
+    await first.query(
+      "select 1 from app.companies where id=$1::uuid for share",
+      [company],
+    );
+    await second.query("begin");
+    await second.query("set local role provena_web");
+    const editWaiting = second
+      .query<{ outcome: string }>(editSql, [
+        member,
+        auth,
+        roles.workerOrder,
+        address("worker-order"),
+        address("worker-order-new"),
+        randomUUID(),
+      ])
+      .then(
+        (result) => ({ result }),
+        (error: unknown) => ({ error }),
+      );
+    try {
+      await blocked(owner, secondPid);
+      await first.query(
+        "select 1 from app.roles where id=$1::uuid for no key update",
+        [roles.workerOrder],
+      );
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await editWaiting;
+      throw error;
+    }
+    const afterWorker = await editWaiting;
+    if ("error" in afterWorker)
+      throw new Error("Hiring manager edit failed behind a worker.");
+    assert.equal(afterWorker.result.rows[0]?.outcome, "updated");
+    await second.query("commit");
+
+    // A foreign-key check takes a key-share lock on the Company; the edit does
+    // not wait for it.
+    await first.query("begin");
+    await first.query("set local role provena_migrator");
+    await first.query(
+      "select 1 from app.companies where id=$1::uuid for key share",
+      [company],
+    );
+    await second.query("begin");
+    await second.query("set local role provena_web");
+    const beside = await second.query<{ outcome: string }>(editSql, [
+      member,
+      auth,
+      roles.keyShare,
+      address("key-share"),
+      address("key-share-new"),
+      randomUUID(),
+    ]);
+    assert.equal(beside.rows[0]?.outcome, "updated");
+    await second.query("commit");
+    await first.query("commit");
     console.log("Role hiring manager concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
