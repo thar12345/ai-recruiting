@@ -351,11 +351,20 @@ everything that follows from the stored booking, so a webhook, a reconcile
 replay and a Member's link all raise the same work once:
 
 - A booking that is `accepted` when it gains a candidacy, or that becomes
-  `accepted` later, requests one `booked` alert; one that turns `cancelled` with
-  a candidacy requests one `cancelled` alert and opens a
-  `candidate_meeting_cancelled` task. A `rescheduled` booking raises neither. A
-  cancellation only flags: the candidacy keeps its stage. A rebooking closes the
-  task.
+  `accepted` later, requests one `booked` alert. Only a stored booking that
+  already has the candidacy and turns from any other status to `cancelled`
+  requests one `cancelled` alert and opens a `candidate_meeting_cancelled`
+  task. A booking first stored as `cancelled` (Google's first sync reads 30
+  days back, cancelled events included) or linked to a candidacy after it was
+  cancelled is recorded and raises neither, because no meeting was announced.
+  A `rescheduled` booking raises neither. A cancellation only flags: the
+  candidacy keeps its stage.
+- The task closes when its booking is kept again or when the candidacy gains a
+  newer kept booking (matched or linked, `accepted`, `pending` or
+  `rescheduled`, stored after the cancelled one), because Calendly and cal.com
+  rebook with a new booking. `private.meeting_booking_was_rebooked` decides
+  that, and a cancellation that arrives after such a rebooking raises its
+  alert but no task.
 - An `ambiguous` booking opens a `booking_ambiguous` task for the Company; the
   task closes when the booking is linked or dismissed.
 - The trigger `provider_connections_booking_health` opens a
