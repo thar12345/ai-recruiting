@@ -6,6 +6,7 @@ import { expect, test } from "./authenticated-test";
 import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
   answerReplySendAsWorker,
+  archiveTriageRole,
   claimReplySendAsWorker,
   completeMessageDraftAsWorker,
   createTriageFixture,
@@ -438,6 +439,35 @@ test.describe("Triage reply", () => {
       }),
     ).toBeVisible();
     await expect(composerOf(reloaded, interested)).toHaveCount(0);
+  });
+
+  test("a late reply to an archived Role is answered from its released mailbox", async ({
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize({ height: 900, width: 1440 });
+    const { interested } = fixture.threads;
+    await prepareReplyableThread(interested.conversationId);
+    await archiveTriageRole(syntheticSession.ids, fixture.roleId);
+    const region = await openThread(page, interested);
+    await expect(replyButton(region)).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    const composer = await openComposer(region, interested);
+    await writeByHand(composer, "Thanks for coming back to us. Tuesday works.");
+    await sendButton(composer).click();
+    await expect(composer).toBeHidden();
+    const queued = await waitForSend(
+      interested.conversationId,
+      (send) => send.status === "queued",
+    );
+    // The worker's claim is what reaches the provider; it accepts the
+    // archived Role's thread too.
+    expect(await claimReplySendAsWorker(queued.sendId)).toEqual({
+      outcome: "claimed",
+      refusalCode: null,
+    });
   });
 
   test("T24 and flow R11: a health halt leaves Reply on, and a lost provider answer keeps it off (TS29, TS44)", async ({

@@ -14,6 +14,7 @@ import type {
 
 import {
   groupTriageInboxRows,
+  introSendButton,
   isTriageInboxEmpty,
   recogniseTriageThreadFacts,
   resolveTriageInboxScope,
@@ -913,17 +914,18 @@ describe("§F action row, §C label control and §K footer", () => {
       },
     });
 
+    // A late reply to an archived Role is closed here but never submitted.
     const inactiveOwner = toTriageThreadView(
       thread({}, { availability: { ...phaseTwo, submission: false } }),
       generatedAt,
     );
-    const ownerOff = { enabled: false, reason: { kind: "owner_inactive" } };
-    expect(inactiveOwner.footer).toMatchObject({
+    expect(inactiveOwner.footer).toEqual({
+      kind: "action_row",
       buttons: {
-        decline: ownerOff,
-        not_interested: ownerOff,
-        reply: ownerOff,
-        submit: ownerOff,
+        decline: on,
+        not_interested: on,
+        reply: { enabled: false, reason: { kind: "not_available_yet" } },
+        submit: { enabled: false, reason: { kind: "owner_inactive" } },
       },
     });
     expect(inactiveOwner.labelControl).toMatchObject({
@@ -1170,6 +1172,43 @@ describe("§F action row, §C label control and §K footer", () => {
       "ai_label",
     ]);
     expect(elsewhere.keptReply).toBeNull();
+  });
+
+  it("an inactive owner still replies and resends, but sends no intro", () => {
+    const inactive = (latestReplySend: ReturnType<typeof send> | null) =>
+      thread(
+        {},
+        {
+          actionRow: { ...replyReady, latestReplySend },
+          availability: { ...phaseThree, submission: false },
+        },
+      );
+    const view = toTriageThreadView(inactive(null), generatedAt, {
+      replySendEnabled: true,
+    });
+    expect(view.footer).toMatchObject({
+      buttons: {
+        reply: { enabled: true },
+        submit: { enabled: false, reason: { kind: "owner_inactive" } },
+      },
+    });
+    expect(introSendButton(inactive(null), true)).toEqual({
+      enabled: false,
+      reason: { kind: "owner_inactive" },
+    });
+    expect(
+      toTriageThreadView(
+        inactive(
+          send({
+            bodyText: "Tuesday works.",
+            errorCode: "mailbox_unusable",
+            status: "refused",
+          }),
+        ),
+        generatedAt,
+        { replySendEnabled: true },
+      ).keptReply,
+    ).toEqual({ sendId, text: "Tuesday works." });
   });
 
   it("an unknown outcome draws its own banner and offers no one-press resend", () => {
@@ -1626,26 +1665,38 @@ describe("the LinkedIn channel (PRO-618)", () => {
     });
   });
 
-  it("puts an inactive owner ahead of the LinkedIn reply state", () => {
+  it("lets an inactive owner's thread reply by the LinkedIn reply state", () => {
     const view = toTriageThreadView(linkedIn({}, false), generatedAt, {
       linkedInReply: panel(null),
     });
     expect(view.footer).toMatchObject({
+      buttons: { reply: { enabled: true } },
+    });
+    expect(
+      toTriageThreadView(linkedIn({}, false), generatedAt, {
+        linkedInReply: panel("send_in_flight"),
+      }).footer,
+    ).toMatchObject({
       buttons: {
-        reply: { enabled: false, reason: { kind: "owner_inactive" } },
+        reply: {
+          enabled: false,
+          reason: { kind: "linkedin_reply_blocked", reason: "send_in_flight" },
+        },
       },
     });
   });
 
-  it("turns every decision and the label off for an inactive owner", () => {
-    const view = toTriageThreadView(linkedIn({}, false), generatedAt);
-    const off = { enabled: false, reason: { kind: "owner_inactive" } };
+  it("keeps only Submit and the label off for an inactive owner", () => {
+    const view = toTriageThreadView(linkedIn({}, false), generatedAt, {
+      linkedInReply: panel(null),
+    });
+    const on = { enabled: true };
     expect(view.footer).toEqual({
       buttons: {
-        decline: off,
-        not_interested: off,
-        reply: off,
-        submit: off,
+        decline: on,
+        not_interested: on,
+        reply: on,
+        submit: { enabled: false, reason: { kind: "owner_inactive" } },
       },
       kind: "action_row",
     });

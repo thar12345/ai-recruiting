@@ -1616,15 +1616,19 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
     ).not.toHaveAttribute("aria-disabled");
   });
 
-  it("names an inactive owner and turns every decision and the label off", () => {
+  it("names an inactive owner on Submit and the label, and leaves Decline and Not interested on", () => {
     renderPane(
       ready(thread({}, { availability: { ...phaseTwo, submission: false } })),
     );
-    for (const name of ["Submit", "Decline", "Reply", "Not interested"]) {
-      expect(
-        within(decisions()).getByRole("button", { name }),
-      ).toHaveAccessibleDescription(
-        "Decisions are off: this Role or Company is inactive.",
+    const region = decisions();
+    expect(
+      within(region).getByRole("button", { name: "Submit" }),
+    ).toHaveAccessibleDescription(
+      "Submit and the intro are off: this Role or Company is inactive.",
+    );
+    for (const name of ["Decline", "Not interested"]) {
+      expect(within(region).getByRole("button", { name })).not.toHaveAttribute(
+        "aria-disabled",
       );
     }
     expect(
@@ -3277,14 +3281,17 @@ describe("a LinkedIn thread (PRO-618)", () => {
     expect(submit).not.toHaveAttribute("aria-disabled", "true");
   });
 
-  it("shows the inactive-owner reason on every decision when the owner is not live", () => {
-    renderPane(linkedInReady(null, false));
-    for (const name of ["Submit", "Decline", "Reply", "Not interested"]) {
-      const button = within(decisions()).getByRole("button", { name });
-      expect(button).toHaveAttribute("aria-disabled", "true");
-      expect(button).toHaveAccessibleDescription(
-        englishMessages.Product.Triage.actions.reason.owner_inactive,
-      );
+  it("turns only Submit off when the owner is not live, and replies by the reply state", () => {
+    renderPane(linkedInReady(linkedInPanel(null), false));
+    const submit = within(decisions()).getByRole("button", { name: "Submit" });
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    expect(submit).toHaveAccessibleDescription(
+      englishMessages.Product.Triage.actions.reason.owner_inactive,
+    );
+    for (const name of ["Decline", "Reply", "Not interested"]) {
+      expect(
+        within(decisions()).getByRole("button", { name }),
+      ).not.toHaveAttribute("aria-disabled");
     }
   });
 

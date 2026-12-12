@@ -276,19 +276,30 @@ test("archiving a Role withdraws its pending Slack card", async ({
     exact: true,
     name: triageCopy.actions.region,
   });
+  // The archived Role's late reply is read and can still be closed; only
+  // Submit stays off.
+  await expect
+    .poll(
+      async () => (await readTriageThread(thread.conversationId)).triageState,
+    )
+    .toBe("open");
+  await expect(
+    decisions.getByRole("button", {
+      exact: true,
+      name: triageCopy.actions.submit,
+    }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await expect(
+    decisions.getByText(triageCopy.actions.reason.owner_inactive),
+  ).toBeVisible();
   for (const name of [
-    triageCopy.actions.submit,
     triageCopy.actions.decline,
-    triageCopy.actions.reply,
     triageCopy.actions.not_interested,
   ]) {
     await expect(
       decisions.getByRole("button", { exact: true, name }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled", "true");
   }
-  await expect(
-    decisions.getByText(triageCopy.actions.reason.owner_inactive),
-  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: triageCopy.thread.overflow.label }),
   ).toHaveCount(0);

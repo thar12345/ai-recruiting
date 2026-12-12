@@ -973,6 +973,26 @@ export async function tagThreadAsOtherMember(
 }
 
 /**
+ * Archives the Role through the Member's own archive command, which also
+ * releases its mailboxes, as a Role archived before a late reply arrives is.
+ */
+export async function archiveTriageRole(
+  member: Pick<TriageFixtureMember, "authUserId" | "memberId">,
+  roleId: string,
+): Promise<void> {
+  await withWeb(async (web) => {
+    const result = await web.query<{ outcome: string }>(
+      `select outcome from private.archive_role(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
+      [member.memberId, member.authUserId, roleId, randomUUID()],
+    );
+    if (only(result.rows, "archive").outcome !== "archived") {
+      throw new Error("Synthetic Role was not archived");
+    }
+  });
+}
+
+/**
  * Activates a seeded prompt for `operation` alone and puts it back exactly as
  * it was, even when the operation throws, so no other suite sees it active.
  */
