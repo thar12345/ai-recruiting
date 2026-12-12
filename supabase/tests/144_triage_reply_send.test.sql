@@ -2145,7 +2145,8 @@ select ok(
         or after_json::text like '%remote-first%')),
   'no send audit row carries a body');
 
--- An archived Role's draft is not the Member's to act on.
+-- A reply draft written before its Role was archived can still be thrown away,
+-- so it is never offered again.
 set local role provena_web;
 insert into tr select 'dr-10', to_jsonb(r) from private.request_message_draft(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('c11'), pg_temp.tid(5110), pg_temp.tid(900), 'candidate_reply', null, null, null, null) as r;
@@ -2161,9 +2162,9 @@ insert into tr select 'discard-archived', to_jsonb(r) from private.discard_messa
 set local role provena_migrator;
 select ok(
   pg_temp.dv('dcomplete-10', 'outcome') = 'completed'
-  and pg_temp.dv('discard-archived', 'outcome') = 'not_found'
-  and (select status = 'suggested' from app.message_drafts where id = pg_temp.du('dcomplete-10', 'draft_id')),
-  'a draft of an archived Role is not found and stays as it was');
+  and pg_temp.dv('discard-archived', 'outcome') = 'discarded'
+  and (select status = 'discarded' from app.message_drafts where id = pg_temp.du('dcomplete-10', 'draft_id')),
+  'a reply draft of a Role archived after it was written still discards');
 
 -- SQL14: real correction receipts exclude their retained duplicate from new
 -- inputs, while legacy pinned source rows survive claim-time filtering.
