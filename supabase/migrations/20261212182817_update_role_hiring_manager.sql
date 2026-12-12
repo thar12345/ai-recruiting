@@ -110,6 +110,14 @@ begin
     return;
   end if;
 
+  -- private.create_booking_connect_invitation checks for a live Role naming
+  -- the address while it holds this lock, so a link cannot be created for an
+  -- address this edit is replacing, and two edits of the same address
+  -- serialize. The Role is locked before its Company, as elsewhere.
+  perform 1 from app.companies as company_row
+  where company_row.id = role_record.company_id
+  for update;
+
   if role_record.hiring_manager_name is distinct from name_value then
     changed_fields := changed_fields || '["hiringManagerName"]'::jsonb;
   end if;
@@ -118,9 +126,11 @@ begin
   end if;
 
   -- A booking connect link may be created only for a live Role's hiring
-  -- manager, so a replaced address loses its unused links unless another live
-  -- Role at the Company still names it. An unused link names no provider (the
-  -- hiring manager picks one on its page), so this covers every provider.
+  -- manager, so a replaced address loses every link that could still start a
+  -- connection unless another live Role at the Company still names it. A link
+  -- names no provider until it is used (the hiring manager picks one on its
+  -- page), so this covers every provider. A `connecting` link's setup still
+  -- settles its connection, but the link can no longer be reused if it fails.
   if role_record.hiring_manager_email is not null
     and pg_catalog.lower(role_record.hiring_manager_email::text)
       is distinct from email_value
@@ -138,7 +148,7 @@ begin
         revoked_at = pg_catalog.transaction_timestamp()
     where invitation.company_id = role_record.company_id
       and invitation.email = pg_catalog.lower(role_record.hiring_manager_email::text)
-      and invitation.status in ('pending', 'failed');
+      and invitation.status in ('pending', 'failed', 'connecting');
   end if;
 
   update app.roles as role_row
@@ -163,7 +173,7 @@ end
 $function$;
 
 comment on function private.update_role_hiring_manager(uuid,uuid,uuid,text,text,text,text,uuid) is
-  'Active-Member edit of a live Role''s optional hiring manager name and email, compare-and-set on the stored pair. A replaced email loses its unused booking connect links at the Company unless another live Role there names it. The audit row names the changed fields, never the values. Web only.';
+  'Active-Member edit of a live Role''s optional hiring manager name and email, compare-and-set on the stored pair. A replaced email loses the booking connect links that could still start a connection at the Company unless another live Role there names it; the Company is locked after the Role so link creation cannot race it. The audit row names the changed fields, never the values. Web only.';
 
 revoke all on function private.update_role_hiring_manager(uuid,uuid,uuid,text,text,text,text,uuid)
   from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,

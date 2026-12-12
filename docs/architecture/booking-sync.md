@@ -63,10 +63,15 @@ and how bookings are received and kept. The generic outbox is in
   `hiring_manager_email`. Changing it on the Role overview (see
   [roles-companies-and-brains.md](roles-companies-and-brains.md#roles)) moves
   the Role to that person's connection at once and leaves the old connection in
-  place. `private.update_role_hiring_manager` revokes the old address's unused
-  (`pending` or `failed`) connect links at the Company in the same transaction,
-  unless another live Role there still names it. An unused link names no
-  provider, so this holds for every provider.
+  place. `private.update_role_hiring_manager` revokes the old address's
+  `pending`, `failed` and `connecting` links at the Company in the same
+  transaction, unless another live Role there still names it. A link names no
+  provider until it is used, so this holds for every provider. A `connecting`
+  link's setup still settles its connection, but the link cannot be reused if
+  that setup fails. The door locks the Company after the Role, the lock
+  `private.create_booking_connect_invitation` holds while it looks for a live
+  Role, so a link cannot be created for an address being replaced;
+  `pnpm test:role-hiring-manager-concurrency` proves both orders.
 
 ## Provider port
 

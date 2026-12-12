@@ -141,6 +141,16 @@ select is((select pg_catalog.jsonb_build_array(role_row.hiring_manager_name, rol
   '["Sam Lee", "sam.lee@example.test"]'::jsonb, 'a conflict leaves the stored pair alone');
 
 set local role provena_migrator;
+insert into app.provider_connections (id, provider, scope_type, scope_key, company_id,
+  display_name, status, config_json, capabilities_json, created_by_member_id)
+values (pg_temp.id(75), 'calcom', 'company', pg_temp.id(21)::text || ':sam.lee@example.test',
+  pg_temp.id(21), 'cal.com', 'pending', '{}', '{}', pg_temp.id(11));
+insert into app.booking_connect_invitations (
+  id, company_id, email, token_hash, status, provider_connection_id, created_by_member_id,
+  correlation_id)
+values
+  (pg_temp.id(76), pg_temp.id(21), 'sam.lee@example.test', pg_catalog.repeat('e', 64),
+    'connecting', pg_temp.id(75), pg_temp.id(11), pg_temp.id(86));
 insert into app.booking_connect_invitations (
   id, company_id, email, token_hash, status, created_by_member_id, correlation_id)
 values
@@ -165,9 +175,9 @@ select is((select audit.after_json from app.audit_events as audit
 select is((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
       invitation.status, invitation.revoked_at is not null) order by invitation.id)
     from app.booking_connect_invitations as invitation
-    where invitation.id in (pg_temp.id(71), pg_temp.id(72), pg_temp.id(73))),
-  '[["revoked", true], ["revoked", true], ["pending", false]]'::jsonb,
-  'the replaced email loses its unused booking connect links at this Company only');
+    where invitation.id in (pg_temp.id(71), pg_temp.id(72), pg_temp.id(73), pg_temp.id(76))),
+  '[["revoked", true], ["revoked", true], ["pending", false], ["revoked", true]]'::jsonb,
+  'the replaced email loses every link that could still connect, at this Company only');
 
 set local role provena_web;
 select is(pg_temp.edit(11, 1, pg_temp.id(33), 'Ari Example', 'ari@example.test', 'Ari Example', ' '),

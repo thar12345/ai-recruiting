@@ -96,7 +96,7 @@ export async function updateRoleHiringManagerAction(
   }
   if (outcome.outcome === "actor_forbidden") redirect("/not-authorized");
   if (outcome.outcome === "updated") {
-    // The Company page lists the hiring managers who can connect cal.com.
+    // The Company page lists the hiring managers who can connect a booking tool.
     revalidatePath(`/roles/${input.data.roleId}`);
     revalidatePath("/companies/[companyId]", "page");
   }
