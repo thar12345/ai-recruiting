@@ -8,9 +8,8 @@ set search_path = '';
 -- A candidate can answer weeks after their Role is archived. Until now every
 -- Triage door refused such a thread as not found, so it stayed open in the
 -- inbox, unread, with no way to answer or close it. Opening it, replying, a
--- reply draft and its discard, Decline and Not interested now work on it; each
--- still refuses an unmatched, closed or stale thread, an unusable mailbox and a
--- suppressed person as before.
+-- reply draft and its discard, Decline and Not interested now work on it; every
+-- other refusal each of these doors had is unchanged.
 -- Submit, intros, Submit-note drafts, labels, tags, classification and
 -- unmatched linking keep refusing an inactive Role or Company.
 --
