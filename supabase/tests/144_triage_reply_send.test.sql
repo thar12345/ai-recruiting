@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(190);
+select plan(191);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -2364,6 +2364,15 @@ select pg_temp.reply(98,'archived-reply','A late synthetic question.',now());
 set local role provena_migrator;
 select pg_temp.outbound(98,'archived-reply');
 select pg_temp.keep_thread('archived-thread',pg_temp.conv(pg_temp.m('archived-reply')));
+-- An approved Role Brain with a selling point, so leaving the point out is observable.
+insert into app.role_brains(id, role_id) values (pg_temp.tid(15120), pg_temp.s(98,'role_id'));
+insert into app.role_brain_versions(id, role_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id)
+values (pg_temp.tid(15121), pg_temp.tid(15120), 1, 'human_edit', 1, 'archived-reply-checksum', '{}', pg_temp.tid(11));
+update app.role_brains set current_version_id = pg_temp.tid(15121), latest_approved_version_id = pg_temp.tid(15121)
+where id = pg_temp.tid(15120);
+insert into app.role_brain_items(id, role_brain_version_id, stable_key, section, display_text, ordinal, origin_kind)
+values (pg_temp.tid(15122), pg_temp.tid(15121), 'selling-archived', 'selling_point', 'Founding equity for the first hire', 0, 'ai_extracted');
 update app.roles set scheduling_url='https://booking.example.test/late-reply',status='archived',archived_at=now()
  where id=pg_temp.s(98,'role_id');
 set local role provena_web;
@@ -2410,6 +2419,11 @@ select ok(
   pg_temp.d('archived-draft-claim') #> '{input_json,schedulingUrl}' = 'null'::jsonb
   and pg_temp.d('archived-draft-claim') #> '{input_json,roleBrainSellingPoints}' = '[]'::jsonb,
   'a reply drafted for an archived Role gets neither its booking link nor its selling points');
+select is(
+  (select pg_catalog.count(*)::integer from app.ai_run_sources as source
+   where source.ai_run_id = pg_temp.du('archived-draft','ai_run_id')
+     and source.source_type = 'role_brain_version' and source.source_id = pg_temp.tid(15121)),
+  1, 'the archived Role''s draft pins the Role Brain whose selling point it leaves out');
 select is(pg_temp.dv('archived-intro','outcome'),'not_found',
   'an archived Role''s thread sends no intro');
 select ok(
