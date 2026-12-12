@@ -33,8 +33,10 @@ end
 $check$;
 
 -- Kept has the meaning private.candidacy_has_kept_booking gives it. Only a
--- booking stored after the cancelled one counts, so an earlier meeting that
--- still reads accepted is not mistaken for a rebooking.
+-- booking stored after the cancelled one, for a meeting that starts after the
+-- cancellation, counts: an earlier meeting that still reads accepted is not a
+-- rebooking, and neither is a past meeting a later sync stores again, such as
+-- Google's first sync after the hiring manager switches provider.
 create function private.meeting_booking_was_rebooked(p_booking_id uuid)
 returns boolean
 language sql
@@ -44,12 +46,13 @@ as $function$
   select exists (select 1 from app.meeting_bookings cancelled
     join app.meeting_bookings b on b.candidacy_id = cancelled.candidacy_id and b.id <> cancelled.id
       and b.created_at > cancelled.created_at
+      and b.start_at > coalesce(cancelled.cancelled_at, cancelled.created_at)
       and b.match_state in ('matched', 'linked') and b.status in ('accepted', 'pending', 'rescheduled')
     where cancelled.id = p_booking_id)
 $function$;
 
 comment on function private.meeting_booking_was_rebooked(uuid) is
-  'Internal. Whether the booking''s candidacy has a matched or linked booking stored after it that is accepted, pending or rescheduled: the candidate booked again after this booking. No grant.';
+  'Internal. Whether the booking''s candidacy has a matched or linked booking, stored after it and starting after its cancellation, that is accepted, pending or rescheduled: the candidate booked again. No grant.';
 
 create or replace function private.meeting_booking_follow_up()
 returns trigger
@@ -143,8 +146,10 @@ $function$;
 
 -- Repair: close the open cancelled-meeting tasks the earlier rule raised for a
 -- booking first stored as cancelled (its cancellation was recorded in the
--- transaction that stored it), and those whose candidate has since booked
--- again. Alerts already posted stay as they are.
+-- transaction that stored it), for one linked to its candidacy after it was
+-- cancelled (the task was raised after the cancellation, not with it), and
+-- those whose candidate has since booked again. Alerts already posted stay as
+-- they are.
 do $repair$
 declare task_key text;
 begin
@@ -152,7 +157,8 @@ begin
     select t.dedupe_key from app.operator_tasks t
     join app.meeting_bookings b on b.id::text = pg_catalog.split_part(t.dedupe_key, ':', 2)
     where t.type = 'candidate_meeting_cancelled' and t.status = 'open'
-      and (b.cancelled_at = b.created_at or private.meeting_booking_was_rebooked(b.id))
+      and (b.cancelled_at = b.created_at or t.created_at > b.cancelled_at
+        or private.meeting_booking_was_rebooked(b.id))
   loop
     perform private.complete_calcom_task(task_key);
   end loop;

@@ -11,7 +11,7 @@ create function pg_temp.envelope(tag text) returns text language sql immutable a
   select 'v1.1.' || pg_catalog.repeat('A', 16) || '.' || pg_catalog.rpad(tag, 22, 'x');
 $fn$;
 create function pg_temp.booking(uid text, emails text[], status text default 'accepted',
-  updated text default '2026-11-25T10:00:00Z', start_at text default '2026-12-01T15:00:00Z')
+  updated text default '2026-11-25T10:00:00Z', start_at text default '2030-12-01T15:00:00Z')
 returns jsonb language sql immutable as $fn$
   select pg_catalog.jsonb_build_object('uid', uid, 'previousUid', null, 'status', status,
     'startAt', start_at, 'endAt', pg_catalog.to_jsonb(start_at::timestamptz + interval '30 minutes'),
@@ -182,7 +182,7 @@ select is(private.slack_task_work_is_done(pg_temp.cancelled_task('bo1')), false,
 select lives_ok($$select pg_temp.store_earlier('bo1', interval '1 hour')$$, 'bo1 reads as stored 1 hour earlier');
 set local role provena_worker;
 select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.booking('bo2', array['bo@example.test'],
-    'accepted', '2026-11-25T12:00:00Z', '2026-12-03T15:00:00Z'), pg_temp.u(66))->>'outcome',
+    'accepted', '2026-11-25T12:00:00Z', '2030-12-03T15:00:00Z'), pg_temp.u(66))->>'outcome',
   'matched', 'Bo books again with a new booking');
 set local role provena_migrator;
 select is(pg_temp.follow_up('bo1') ->> 'task', 'completed', 'the rebooking closes the cancelled-meeting task');
@@ -204,7 +204,7 @@ set local role provena_migrator;
 select lives_ok($$select pg_temp.store_earlier('eve1', interval '1 hour')$$, 'eve1 reads as stored 1 hour earlier');
 set local role provena_worker;
 select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.booking('eve2', array['eve@example.test'],
-    'pending', '2026-11-25T12:00:00Z', '2026-12-04T15:00:00Z'), pg_temp.u(68))->>'outcome',
+    'pending', '2026-11-25T12:00:00Z', '2030-12-04T15:00:00Z'), pg_temp.u(68))->>'outcome',
   'matched', 'Eve books again, waiting for the host to confirm');
 set local role provena_migrator;
 select is(pg_temp.follow_up('eve1') ->> 'task', 'completed', 'a pending rebooking closes the task');
@@ -229,6 +229,18 @@ select is(private.slack_task_work_is_done(pg_temp.cancelled_task('dee1')), false
 select is(private.meeting_booking_was_rebooked((select id from app.meeting_bookings where booking_uid = 'dee1')),
   false, 'the earlier meeting is not a rebooking');
 
+-- A past meeting a later sync stores again, after the cancellation, is not a
+-- rebooking either.
+select lives_ok($$select pg_temp.store_earlier('dee1', interval '1 hour')$$, 'dee1 reads as stored 1 hour earlier');
+set local role provena_worker;
+select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.booking('deepast', array['dee@example.test'],
+    'accepted', '2026-11-26T10:00:00Z', '2026-11-15T15:00:00Z'), pg_temp.u(73))->>'outcome',
+  'matched', 'a past meeting of Dee''s is stored after the cancellation');
+set local role provena_migrator;
+select is(pg_temp.follow_up('dee1') ->> 'task', 'open', 'a past meeting stored later does not close the task');
+select is(private.slack_task_work_is_done(pg_temp.cancelled_task('dee1')), false,
+  'and does not count as the task''s work done');
+
 -- 7. The task's own booking kept again still closes it, as before.
 set local role provena_worker;
 select is(private.apply_meeting_booking(pg_temp.u(41),
@@ -246,7 +258,7 @@ set local role provena_migrator;
 select lives_ok($$select pg_temp.store_earlier('ada1', interval '1 hour')$$, 'ada1 reads as stored 1 hour earlier');
 set local role provena_worker;
 select is(private.apply_meeting_booking(pg_temp.u(41), pg_temp.booking('ada2', array['ada@example.test'],
-    'accepted', '2026-11-25T12:00:00Z', '2026-12-05T15:00:00Z'), pg_temp.u(72))->>'outcome',
+    'accepted', '2026-11-25T12:00:00Z', '2030-12-05T15:00:00Z'), pg_temp.u(72))->>'outcome',
   'matched', 'Ada books a new time before the old one''s cancellation arrives');
 select is(private.apply_meeting_booking(pg_temp.u(41),
     pg_temp.booking('ada1', array['ada@example.test'], 'cancelled', '2026-11-25T13:00:00Z'), pg_temp.u(71))->>'outcome',

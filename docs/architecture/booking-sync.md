@@ -361,7 +361,8 @@ replay and a Member's link all raise the same work once:
   candidacy keeps its stage.
 - The task closes when its booking is kept again or when the candidacy gains a
   newer kept booking (matched or linked, `accepted`, `pending` or
-  `rescheduled`, stored after the cancelled one), because Calendly and cal.com
+  `rescheduled`, stored after the cancelled one and starting after its
+  cancellation), because Calendly and cal.com
   rebook with a new booking. `private.meeting_booking_was_rebooked` decides
   that, and a cancellation that arrives after such a rebooking raises its
   alert but no task.
