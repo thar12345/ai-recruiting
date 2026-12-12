@@ -1445,7 +1445,10 @@ describe("schema compatibility", () => {
     // signature and outcomes so a ping on the staged channel counts too. Nothing an older web or
     // worker calls changes, so the ledger floor stays. This worker calls the renewal doors and loads a
     // ping's channel token through the new token door, so the worker minimum moves to that revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261211022400");
+    // Booking cancellation follow-up replaces the booking trigger and the Slack task work-is-done
+    // check with the same signatures and adds an ungranted helper. No runtime calls anything new
+    // and every result shape is unchanged, so the ledger floor and both runtime minimums stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261212034105");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes

@@ -458,17 +458,56 @@ describe("booking sync public link commands", () => {
     expect(mocks.wake).not.toHaveBeenCalled();
   });
 
-  it("disconnects through the link and reports an unusable link", async () => {
-    mocks.publicDisconnect.mockResolvedValueOnce({
-      outcome: "accepted",
-      outboxEventId: outbox,
-      correlationId: id,
-    });
-    await expect(
-      disconnectBookingPublicAction(idle, form({ token })),
-    ).resolves.toEqual({
-      status: "disconnected",
-    });
+  it.each(["calcom", "calendly", "google_calendar"] as const)(
+    "disconnects %s through the link and names it, read before the link is revoked",
+    async (provider) => {
+      const order: string[] = [];
+      mocks.loadInvitation.mockImplementationOnce(async () => {
+        order.push("load");
+        return { ...invitation(provider), status: "connected", provider };
+      });
+      mocks.publicDisconnect.mockImplementationOnce(async () => {
+        order.push("disconnect");
+        return {
+          outcome: "accepted",
+          outboxEventId: outbox,
+          correlationId: id,
+        };
+      });
+      await expect(
+        disconnectBookingPublicAction(idle, form({ token })),
+      ).resolves.toEqual({ status: "disconnected", provider });
+      expect(order).toEqual(["load", "disconnect"]);
+      const hash = createHash("sha256").update(token).digest("hex");
+      expect(mocks.loadInvitation).toHaveBeenCalledWith(hash);
+      expect(mocks.publicDisconnect).toHaveBeenCalledWith(hash);
+      expect(mocks.wake).toHaveBeenCalledWith({
+        correlationId: id,
+        outboxEventId: outbox,
+      });
+    },
+  );
+
+  it("still disconnects when the provider cannot be read first", async () => {
+    for (const read of [
+      () => Promise.resolve({ outcome: "unavailable" }),
+      () => Promise.reject(new Error("read failed")),
+    ]) {
+      mocks.loadInvitation.mockImplementationOnce(read);
+      mocks.publicDisconnect.mockResolvedValueOnce({
+        outcome: "accepted",
+        outboxEventId: null,
+        correlationId: id,
+      });
+      await expect(
+        disconnectBookingPublicAction(idle, form({ token })),
+      ).resolves.toEqual({ status: "disconnected", provider: null });
+    }
+    expect(mocks.publicDisconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports an unusable link", async () => {
+    mocks.loadInvitation.mockResolvedValueOnce({ outcome: "unavailable" });
     mocks.publicDisconnect.mockResolvedValueOnce({ outcome: "unavailable" });
     await expect(
       disconnectBookingPublicAction(idle, form({ token })),

@@ -276,9 +276,12 @@ export function PublicBookingConnection({
     const timer = setInterval(() => router.refresh(), 3000);
     return () => clearInterval(timer);
   }, [connecting, router]);
+  // Disconnecting revokes the link, so once the page refreshes the link no
+  // longer reads and the action's own result names the provider.
+  const disconnectedJustNow =
+    disconnectState.status === "disconnected" ? disconnectState : null;
   const disconnected =
-    view?.status === "disconnected" ||
-    disconnectState.status === "disconnected";
+    view?.status === "disconnected" || disconnectedJustNow !== null;
   const requestFailed =
     (oauthState.status === "error" && oauthState.code === "unavailable") ||
     disconnectState.status === "error" ||
@@ -308,6 +311,7 @@ export function PublicBookingConnection({
     refusal !== null ? "alert" : undefined;
   const shownProvider: BookingProvider | null =
     view?.provider ??
+    disconnectedJustNow?.provider ??
     (keyState.status === "pending"
       ? "calcom"
       : offers.length === 1
@@ -420,6 +424,14 @@ export function PublicBookingConnection({
       </ul>
     </section>
   );
+  const disconnectedNotice = (
+    <Alert data-booking-connection="disconnected">
+      <AlertTitle>
+        {t("disconnectedTitle", { provider: providerName })}
+      </AlertTitle>
+      <AlertDescription>{t("disconnectedDescription")}</AlertDescription>
+    </Alert>
+  );
   // Before connecting, the disclosure sits above every sign-in button.
   const ready =
     !disconnected &&
@@ -452,7 +464,9 @@ export function PublicBookingConnection({
             </CardDescription>
           </CardHeader>
           <CardContent className="flex min-w-0 flex-col gap-6 px-5 sm:px-8">
-            {view === null ? (
+            {view === null && disconnectedJustNow !== null ? (
+              disconnectedNotice
+            ) : view === null ? (
               <Alert data-booking-connection="unavailable">
                 <AlertTitle>{t("unavailableTitle")}</AlertTitle>
                 <AlertDescription>
@@ -492,14 +506,7 @@ export function PublicBookingConnection({
                 ) : null}
 
                 {disconnected ? (
-                  <Alert data-booking-connection="disconnected">
-                    <AlertTitle>
-                      {t("disconnectedTitle", { provider: providerName })}
-                    </AlertTitle>
-                    <AlertDescription>
-                      {t("disconnectedDescription")}
-                    </AlertDescription>
-                  </Alert>
+                  disconnectedNotice
                 ) : view.status === "connected" ? (
                   <div
                     className="flex flex-col gap-4"
