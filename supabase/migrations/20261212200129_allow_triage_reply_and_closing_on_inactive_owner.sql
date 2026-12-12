@@ -127,7 +127,7 @@ comment on function private.triage_thread_owner_is_live(uuid) is
   'Whether a Triage thread''s Role and Company are live. Submit, intros, Submit-note drafts, labels, tags, classification and unmatched linking refuse a thread whose owner is not; opening, replies, reply drafts, Decline and Not interested do not, so a late reply to an archived Role can still be read, answered and closed. Discarding a reply draft checks the owner directly and follows the same split.';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261212180317', '20261130133859', null);
+values ('20261212200129', '20261130133859', null);
 
 reset search_path;
 reset role;

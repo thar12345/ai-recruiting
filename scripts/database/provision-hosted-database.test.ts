@@ -3746,11 +3746,17 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261212034105",
   }),
   Object.freeze({
-    filename:
-      "20261212180317_allow_triage_reply_and_closing_on_inactive_owner.sql",
-    name: "allow_triage_reply_and_closing_on_inactive_owner",
+    filename: "20261212183019_store_only_client_channel_slack_messages.sql",
+    name: "store_only_client_channel_slack_messages",
     statements: Object.freeze(["select 575"]),
-    version: "20261212180317",
+    version: "20261212183019",
+  }),
+  Object.freeze({
+    filename:
+      "20261212200129_allow_triage_reply_and_closing_on_inactive_owner.sql",
+    name: "allow_triage_reply_and_closing_on_inactive_owner",
+    statements: Object.freeze(["select 576"]),
+    version: "20261212200129",
   }),
 ]);
 
@@ -5640,7 +5646,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261212180317");
+    assert.equal(MAX_SCHEMA_REVISION, "20261212200129");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

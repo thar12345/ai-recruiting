@@ -83,7 +83,11 @@ Event callbacks go to `store.acceptSlackEvent`, which calls
 `private.accept_slack_event`. It upserts the global connection and calls
 `private.accept_webhook_event` with dedupe key `slack:event:<event_id>`. Accepted
 and duplicate answer 202. A revoked connection answers 202 and stores nothing, so
-Slack does not disable delivery. A database failure answers 503 so Slack retries.
+Slack does not disable delivery. A message event whose channel is not in
+`app.slack_channels` also answers 202 and stores nothing (`not_client_channel`).
+Slack sends every message in every channel the bot is in, including the internal
+interested-reply alerts (see [triage.md](triage.md)), and only client channels'
+messages are captured. A database failure answers 503 so Slack retries.
 The route does not schedule an outbox wake for events. Minute crons pick them up.
 
 `process-slack-inbox-v1` (`apps/workflows/src/inngest/process-slack-inbox.ts`)

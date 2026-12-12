@@ -17,7 +17,7 @@ language sql stable as $fn$
 $fn$;
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261212180317'
+  where revision.revision = '20261212200129'
     and revision.minimum_runtime_revision = '20261130133859'
     and revision.release_sha is null),
   'the revision row keeps the ledger floor');
