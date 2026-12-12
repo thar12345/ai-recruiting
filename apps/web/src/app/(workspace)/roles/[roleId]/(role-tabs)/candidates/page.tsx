@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import type { CandidatePipelineState } from "@provena/domain";
 
-import { loadRoleCalcomBookingsData } from "@/features/calcom/calcom-data";
+import { loadRoleMeetingBookingsData } from "@/features/booking-sync/booking-sync-data";
 import { parseCandidateSelection } from "@/features/roles/candidate-detail-view-model";
 import { loadCandidateStagesData } from "@/features/roles/candidate-stages-data";
 import {
@@ -26,7 +26,7 @@ import { requireMember } from "@/lib/auth/require-member";
 async function CandidateStages({ roleId }: { roleId: string }) {
   const [data, bookings] = await Promise.all([
     loadCandidateStagesData(roleId),
-    loadRoleCalcomBookingsData(roleId),
+    loadRoleMeetingBookingsData(roleId),
   ]);
   if (data.status === "not_found") notFound();
   return (

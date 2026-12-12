@@ -2,6 +2,10 @@ import type {
   LinkedInSenderTask,
   SlackOperatorTask,
 } from "@provena/application";
+import {
+  bookingProviderSchema,
+  type BookingProvider,
+} from "@provena/contracts";
 
 import type { TaskRowState } from "./tasks-state";
 
@@ -33,6 +37,23 @@ export function taskReasonKey(
     : "unknown";
 }
 
+/**
+ * The booking tool a booking task names. `private.slack_task_document` carries
+ * the connection's provider in `reason` for these two kinds only, because the
+ * deployed reader takes an exact key set; anything else names no provider.
+ */
+export function taskBookingProvider(
+  task: Pick<SlackOperatorTask, "type" | "reason">,
+): BookingProvider | null {
+  if (
+    task.type !== "booking_ambiguous" &&
+    task.type !== "booking_connection_unhealthy"
+  )
+    return null;
+  const parsed = bookingProviderSchema.safeParse(task.reason);
+  return parsed.success ? parsed.data : null;
+}
+
 export function taskDestination(task: SlackOperatorTask): string | null {
   switch (task.type) {
     case "post_approval_intro":
@@ -45,8 +66,8 @@ export function taskDestination(task: SlackOperatorTask): string | null {
     case "submission_delivery_failed":
     case "slack_channel_unhealthy":
       return `/companies/${encodeURIComponent(task.companySlug)}#slack-channel`;
-    case "calcom_booking_ambiguous":
-    case "calcom_connection_unhealthy":
+    case "booking_ambiguous":
+    case "booking_connection_unhealthy":
       return `/companies/${encodeURIComponent(task.companySlug)}#booking-sync`;
     case "candidate_meeting_cancelled":
     case "candidate_not_booked":

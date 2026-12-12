@@ -578,8 +578,23 @@ function normalizeJobDescription(
     : sourceUrl;
 }
 
-function isSchedulingHost(hostname: string): boolean {
+const googleAppointmentSchedulePath =
+  /^\/calendar\/(?:u\/\d+\/)?appointments\/schedules\/[\w-]+\/?$/;
+const googleAccountIndexPrefix = /^\/calendar\/u\/\d+\//;
+
+/**
+ * cal.com, Calendly and calendar.app.google serve only booking pages.
+ * calendar.google.com also serves a person's private calendar, which a
+ * candidate cannot open, so only its appointment schedule page counts.
+ * `private.is_role_scheduling_url` holds the same rule for the database.
+ */
+function isSchedulingPage(url: URL): boolean {
+  const { hostname } = url;
+  if (hostname === "calendar.google.com") {
+    return googleAppointmentSchedulePath.test(url.pathname);
+  }
   return (
+    hostname === "calendar.app.google" ||
     hostname === "cal.com" ||
     hostname.endsWith(".cal.com") ||
     hostname === "calendly.com" ||
@@ -623,10 +638,16 @@ export function normalizeRoleSchedulingUrl(
     url.username !== "" ||
     url.password !== "" ||
     url.port !== "" ||
-    !isSchedulingHost(url.hostname) ||
+    !isSchedulingPage(url) ||
     !hasSchedulingPath
   ) {
     return Object.freeze({ error: invalidSchedulingUrl, ok: false });
+  }
+
+  // `/u/<n>/` names the copier's signed-in Google account, not the page; Google
+  // redirects every visitor to the same page without it.
+  if (url.hostname === "calendar.google.com") {
+    url.pathname = url.pathname.replace(googleAccountIndexPrefix, "/calendar/");
   }
 
   return Object.freeze({ ok: true, value: url.href });

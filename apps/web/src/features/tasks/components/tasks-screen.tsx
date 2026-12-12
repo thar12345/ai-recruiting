@@ -21,7 +21,14 @@ import type {
   TaskRowState,
   TasksPageState,
 } from "../tasks-state";
-import { taskAge, taskDestination, taskReasonKey } from "../tasks-view-model";
+import { bookingProviderLabelKeys } from "@/features/booking-sync/booking-sync-view";
+
+import {
+  taskAge,
+  taskBookingProvider,
+  taskDestination,
+  taskReasonKey,
+} from "../tasks-view-model";
 import { LinkedInSenderTaskCard } from "./linkedin-sender-task-card";
 import { TasksRefresher } from "./tasks-refresher";
 
@@ -35,6 +42,7 @@ function TaskRow({
   onSettled: (status: SlackOperatorTask["status"]) => void;
 }>) {
   const t = useTranslations("Product.Tasks");
+  const providers = useTranslations("Product.BookingSync.providers");
   const format = useFormatter();
   const router = useRouter();
   const [pending, startMutation] = useTransition();
@@ -47,6 +55,11 @@ function TaskRow({
   );
   const commandKey = useRef<string | null>(null);
   const candidate = task.candidateName ?? t("unknownCandidate");
+  const bookingProvider = taskBookingProvider(task);
+  const provider =
+    bookingProvider === null
+      ? null
+      : providers(bookingProviderLabelKeys[bookingProvider]);
   const company = task.companyName;
   const reason =
     task.reason === null
@@ -72,12 +85,16 @@ function TaskRow({
                 candidate,
                 reason: t(`reasons.${taskReasonKey(task.reason)}`),
               })
-            : task.type === "calcom_booking_ambiguous"
-              ? t("sentences.bookingAmbiguous", { company })
+            : task.type === "booking_ambiguous"
+              ? provider === null
+                ? t("sentences.bookingAmbiguousUnnamed", { company })
+                : t("sentences.bookingAmbiguous", { company, provider })
               : task.type === "candidate_meeting_cancelled"
                 ? t("sentences.meetingCancelled", { company, candidate })
-                : task.type === "calcom_connection_unhealthy"
-                  ? t("sentences.calcomUnhealthy", { company })
+                : task.type === "booking_connection_unhealthy"
+                  ? provider === null
+                    ? t("sentences.bookingUnhealthyUnnamed", { company })
+                    : t("sentences.bookingUnhealthy", { company, provider })
                   : task.type === "candidate_not_booked"
                     ? t("sentences.notBooked", { company, candidate })
                     : t("sentences.channel", {

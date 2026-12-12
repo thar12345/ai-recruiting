@@ -218,11 +218,16 @@ export function createProviderCampaignControlRunner(
         return summary(command, "complete", visited);
     }
     if (attempt >= providerCampaignControlRetries) {
-      await input.store.failSendingDayCommand(
-        transitionId,
-        "provider_unavailable",
-      );
-      return summary(command, "failed", visited, "provider_unavailable");
+      // A release admission that ran out of database time never reached the
+      // provider, so it is not recorded as the provider being unavailable.
+      const failureCode =
+        result.outcome === "control_result" &&
+        result.result.outcome === "blocked" &&
+        result.result.reason === "release_authority_timeout"
+          ? "release_authority_timeout"
+          : "provider_unavailable";
+      await input.store.failSendingDayCommand(transitionId, failureCode);
+      return summary(command, "failed", visited, failureCode);
     }
     return summary(command, "retry", visited);
   }

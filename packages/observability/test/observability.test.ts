@@ -14,6 +14,7 @@ import {
   scrubSentrySpan,
   scrubSentryTransaction,
 } from "../src/sentry.js";
+import { scrubUrl } from "../src/url-scrub.js";
 
 function captureDestination(lines: string[]): Writable {
   return new Writable({
@@ -579,6 +580,8 @@ describe("connection capability URL redaction", () => {
     "connect/email",
     "connect/email/admin",
     "connect/calcom",
+    "connect/calendly",
+    "connect/calendar",
     "connect/linkedin",
     "connect/mcp",
     "connect/mcp/authorize",
@@ -616,6 +619,43 @@ describe("connection capability URL redaction", () => {
     }
   });
 
+  it("templates the calendar link token and keeps the provider callbacks readable", () => {
+    const token = `${"ab-".repeat(14)}a`;
+    expect(scrubUrl(`https://provena.example/connect/calendar/${token}`)).toBe(
+      "https://provena.example/connect/calendar/[id]",
+    );
+    expect(scrubUrl(`/connect/calendar/${token}?setup=other_provider`)).toBe(
+      "/connect/calendar/[id]",
+    );
+    expect(scrubUrl(`/connect/calendar/${token}/extra`)).toBe(
+      "/connect/calendar/[id]/extra",
+    );
+    expect(scrubUrl("/connect/calcom/callback?code=secret&state=x")).toBe(
+      "/connect/calcom/callback",
+    );
+    const state = `${"St-".repeat(14)}S`;
+    for (const url of [
+      `/connect/calendly/callback?code=secret-code&state=${state}`,
+      `https://provena.example/connect/calendly/callback?error=access_denied&state=${state}#x`,
+    ]) {
+      const scrubbed = scrubUrl(url);
+      expect(scrubbed).toMatch(/\/connect\/calendly\/callback$/u);
+      expect(scrubbed).not.toContain("secret-code");
+      expect(scrubbed).not.toContain(state);
+    }
+    expect(scrubUrl("/connect/calendly/callbacks")).toBe(
+      "/connect/calendly/[id]",
+    );
+    expect(
+      scrubUrl(
+        "https://provena.example/connect/google-calendar/callback?code=4/secret&state=x&scope=email",
+      ),
+    ).toBe("https://provena.example/connect/google-calendar/callback");
+    expect(scrubUrl(`/connect/calendar/${token}?setup=admin_blocked`)).toBe(
+      "/connect/calendar/[id]",
+    );
+  });
+
   it("keeps the authorize segment readable and never lets the handle through", () => {
     const handle = "Zz-".repeat(14) + "Z";
     for (const path of [
@@ -645,4 +685,35 @@ describe("connection capability URL redaction", () => {
       }).request.url,
     ).toBe("https://provena.example/connect/mcp/authorize");
   });
+});
+
+describe("booking webhook URL redaction", () => {
+  it.each(["calcom", "google-calendar"])(
+    "removes the connection public id from %s webhook error and trace URLs",
+    (provider) => {
+      const publicId = "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
+      const path = `/api/webhooks/${provider}/${publicId}`;
+      const url = `https://workflows.provena.example${path}`;
+      const expected = `/api/webhooks/${provider}/[id]`;
+      const event = scrubSentryEvent({
+        request: { url },
+        transaction: `POST ${path}`,
+        contexts: { nextjs: { request_path: path } },
+      });
+      expect(event.request.url).toBe(
+        `https://workflows.provena.example${expected}`,
+      );
+      expect(event.transaction).toBe(`POST ${expected}`);
+      expect(event.contexts.nextjs.request_path).toBe(expected);
+      const span = scrubSentrySpan({
+        description: `POST ${url}`,
+        data: { "http.target": path, "url.full": url },
+      });
+      expect(span.description).toBe(
+        `POST https://workflows.provena.example${expected}`,
+      );
+      expect(span.data["http.target"]).toBe(expected);
+      expect(JSON.stringify({ event, span })).not.toContain(publicId);
+    },
+  );
 });

@@ -21,7 +21,7 @@ select ok(pg_catalog.has_function_privilege('provena_worker', 'private.raise_unb
   and not pg_catalog.has_function_privilege('provena_web', 'private.raise_unbooked_candidate_tasks(timestamptz,integer)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker', 'private.calcom_business_days(timestamptz,timestamptz,text)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker', 'private.candidacy_has_kept_booking(uuid)', 'EXECUTE')
-  and not pg_catalog.has_function_privilege('provena_worker', 'private.role_has_connected_calcom(uuid)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker', 'private.role_has_connected_booking_provider(uuid)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker', 'private.close_unbooked_candidate_task()', 'EXECUTE'),
   'only the worker runs the sweep and the helpers stay ungranted');
 
@@ -51,9 +51,9 @@ insert into app.provider_connections(id, provider, scope_type, scope_key, compan
   config_json, capabilities_json, connected_at, created_by_member_id) values
   (pg_temp.a(41), 'calcom', 'company', pg_temp.a(21)::text || ':hm@example.test', pg_temp.a(21), 'cal.com',
     'connected', '{}', '{}', now(), pg_temp.a(11));
-insert into app.calcom_accounts(provider_connection_id, company_id, hiring_manager_email, auth_kind,
-  access_token_envelope, webhook_id, webhook_secret_envelope) values
-  (pg_temp.a(41), pg_temp.a(21), 'hm@example.test', 'api_key', pg_temp.envelope('a'), '1', pg_temp.envelope('s'));
+insert into app.booking_accounts(provider_connection_id, provider, company_id, hiring_manager_email, auth_kind,
+  access_token_envelope, subscription_id, webhook_secret_envelope) values
+  (pg_temp.a(41), 'calcom', pg_temp.a(21), 'hm@example.test', 'api_key', pg_temp.envelope('a'), '1', pg_temp.envelope('s'));
 insert into app.people(id, full_name) values
   (pg_temp.a(51), 'Ada Unbooked'), (pg_temp.a(52), 'Bo Booked'), (pg_temp.a(53), 'Cy Cancelled'),
   (pg_temp.a(54), 'Di Unconnected'), (pg_temp.a(55), 'Ed Interviewing'), (pg_temp.a(56), 'Fi Dismissed');

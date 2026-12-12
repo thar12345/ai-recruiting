@@ -18,11 +18,13 @@ const provider = {
   observedGeneration: 4,
   observedState: "active",
   lastReconciledAt: "2026-09-10T12:00:00.000Z",
+  lastStatusReadAt: "2026-09-10T12:00:00.000Z",
   mailboxHealthHalt: null,
   currentEvidence: {
     generation: true,
     serializedVersion: true,
     authorizationWindow: true,
+    statusReadback: true,
   },
   authorization: {
     state: "confirmed",
@@ -84,6 +86,93 @@ describe("campaign Sending state contract", () => {
         ],
       },
     });
+  });
+
+  it("carries whether a mapped status readback is current", () => {
+    const result = parseCampaignSendingState(
+      {
+        ...loaded,
+        providerCampaigns: [
+          {
+            ...provider,
+            currentEvidence: {
+              ...provider.currentEvidence,
+              statusReadback: false,
+            },
+          },
+        ],
+      },
+      query,
+    );
+    expect(result).toMatchObject({
+      kind: "available",
+      value: {
+        providerCampaigns: [{ currentEvidence: { statusReadback: false } }],
+      },
+    });
+  });
+
+  it.each([
+    [
+      "missing",
+      { generation: true, serializedVersion: true, authorizationWindow: true },
+    ],
+    ["not boolean", { ...provider.currentEvidence, statusReadback: "true" }],
+  ])("rejects %s status readback evidence", (_label, currentEvidence) => {
+    expect(
+      parseCampaignSendingState(
+        { ...loaded, providerCampaigns: [{ ...provider, currentEvidence }] },
+        query,
+      ).kind,
+    ).toBe("unavailable");
+  });
+
+  it("carries when Instantly last reported a mapped status, including never", () => {
+    const never = parseCampaignSendingState(
+      {
+        ...loaded,
+        providerCampaigns: [
+          {
+            ...provider,
+            lastStatusReadAt: null,
+            currentEvidence: {
+              ...provider.currentEvidence,
+              statusReadback: false,
+            },
+          },
+        ],
+      },
+      query,
+    );
+    expect(never).toMatchObject({
+      kind: "available",
+      value: { providerCampaigns: [{ lastStatusReadAt: null }] },
+    });
+    expect(parseCampaignSendingState(loaded, query)).toMatchObject({
+      kind: "available",
+      value: {
+        providerCampaigns: [{ lastStatusReadAt: provider.lastStatusReadAt }],
+      },
+    });
+  });
+
+  it.each([
+    [
+      "missing",
+      Object.fromEntries(
+        Object.entries(provider).filter(([key]) => key !== "lastStatusReadAt"),
+      ),
+    ],
+    ["not a timestamp", { ...provider, lastStatusReadAt: "yesterday" }],
+    [
+      "absent under current readback evidence",
+      { ...provider, lastStatusReadAt: null },
+    ],
+  ])("rejects a %s Instantly read time", (_label, row) => {
+    expect(
+      parseCampaignSendingState({ ...loaded, providerCampaigns: [row] }, query)
+        .kind,
+    ).toBe("unavailable");
   });
 
   it("retains forward unknown states and explicit missing or ambiguous evidence", () => {

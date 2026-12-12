@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
+  observedProviderCampaignStop,
   providerCampaignIsLive,
   type CampaignSendingStateView,
 } from "../campaign-sending-state-view-model";
@@ -20,6 +21,24 @@ function known<T extends string>(
 
 function transitionBadgeVariant(state: string | null) {
   return state === "failed" ? ("destructive" as const) : ("outline" as const);
+}
+
+/** An archived Role names the Instantly read itself, not the last recovery attempt. */
+function readAtKey(archived: boolean) {
+  return archived ? ("statusReadAt" as const) : ("checkedAt" as const);
+}
+
+function notReadKey(archived: boolean) {
+  return archived ? ("statusNotRead" as const) : ("notChecked" as const);
+}
+
+function mailboxBadgeVariant(
+  transitionState: string | null,
+  archivedStop: "paused" | "stopped" | null,
+) {
+  return archivedStop === null
+    ? transitionBadgeVariant(transitionState)
+    : ("outline" as const);
 }
 
 export function CampaignSendingProgress({
@@ -37,6 +56,7 @@ export function CampaignSendingProgress({
   const halted = view.providerCampaigns.filter(
     (provider) => provider.mailboxHealthHalt !== null,
   );
+  const archived = known(view.campaignStatus) === "archived";
 
   return (
     <section
@@ -144,11 +164,28 @@ export function CampaignSendingProgress({
           );
           const transitionStep = known(provider.latestTransition?.step ?? null);
           const launchState = known(provider.launchState);
+          const archivedStop = archived
+            ? observedProviderCampaignStop(provider)
+            : null;
+          // A failed step under a confirmed archived stop is history, not an
+          // action: Instantly already reads the campaign Paused or Completed.
+          const settledFailureCode =
+            archivedStop === null
+              ? null
+              : (provider.latestTransition?.failureCode ?? null);
+          // On an archived Role only a mapped Instantly read can show the
+          // stop, and failed reads also move lastReconciledAt.
+          const readAt = archived
+            ? provider.lastStatusReadAt
+            : provider.lastReconciledAt;
+          // An archived Role's stop counts only through the same readback rule
+          // as its banner, so a stopped launch state alone still waits.
           const hasCurrentStateEvidence =
             launchState === "live"
               ? providerCampaignIsLive(provider)
               : launchState === "paused" || launchState === "stopped"
-                ? provider.currentEvidence.generation &&
+                ? !archived &&
+                  provider.currentEvidence.generation &&
                   known(provider.observedState) === launchState
                 : true;
           return (
@@ -157,28 +194,37 @@ export function CampaignSendingProgress({
                 <p className="font-medium wrap-anywhere">
                   {provider.mailboxEmail}
                 </p>
-                <Badge variant={transitionBadgeVariant(transitionState)}>
+                <Badge
+                  variant={mailboxBadgeVariant(transitionState, archivedStop)}
+                >
                   {launchState === null
                     ? t("unknown")
-                    : !hasCurrentStateEvidence
-                      ? t("waitingForConfirmation")
-                      : t(`launchStates.${launchState}`)}
+                    : archivedStop === "stopped"
+                      ? t("completed")
+                      : archivedStop === "paused"
+                        ? t("launchStates.paused")
+                        : !hasCurrentStateEvidence
+                          ? t("waitingForConfirmation")
+                          : t(`launchStates.${launchState}`)}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                {transitionStep
-                  ? t("transition", {
-                      step: t(`steps.${transitionStep}`),
-                      state:
-                        transitionState === null
-                          ? t("unknown")
-                          : t(`transitionStates.${transitionState}`),
-                    })
-                  : provider.currentEvidence.generation
-                    ? null
-                    : t("waitingForConfirmation")}
+                {settledFailureCode !== null
+                  ? t("archivedFailure", { code: settledFailureCode })
+                  : transitionStep
+                    ? t("transition", {
+                        step: t(`steps.${transitionStep}`),
+                        state:
+                          transitionState === null
+                            ? t("unknown")
+                            : t(`transitionStates.${transitionState}`),
+                      })
+                    : provider.currentEvidence.generation
+                      ? null
+                      : t("waitingForConfirmation")}
               </p>
-              {provider.latestTransition?.failureCode ? (
+              {provider.latestTransition?.failureCode &&
+              settledFailureCode === null ? (
                 <Alert variant="destructive" role="alert" className="mt-2">
                   <CircleAlertIcon aria-hidden="true" />
                   <AlertDescription>
@@ -187,19 +233,16 @@ export function CampaignSendingProgress({
                     })}
                   </AlertDescription>
                 </Alert>
-              ) : provider.lastReconciledAt ? (
+              ) : readAt ? (
                 <p className="text-xs text-muted-foreground">
-                  {t("checkedAt", {
-                    date: format.dateTime(
-                      new Date(provider.lastReconciledAt),
-                      "shortDateTime",
-                    ),
+                  {t(readAtKey(archived), {
+                    date: format.dateTime(new Date(readAt), "shortDateTime"),
                   })}
                 </p>
               ) : (
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   <CircleHelpIcon aria-hidden="true" className="size-3" />
-                  {t("notChecked")}
+                  {t(notReadKey(archived))}
                 </p>
               )}
             </li>

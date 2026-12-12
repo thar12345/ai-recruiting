@@ -883,7 +883,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 129,
+      function_count: 132,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -2634,6 +2634,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-refresh-person-profile-v1", 2],
         ["provena-workflows-refresh-talent-pool-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
+        ["provena-workflows-renew-google-calendar-channels-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
         ["provena-workflows-replay-autonomous-sourcing-fit-judgement-v1", 1],
         [
@@ -2668,8 +2669,10 @@ describe("Inngest serve route", () => {
         ["provena-workflows-setup-calcom-connection-v1", 2],
         ["provena-workflows-stop-enrollment-v1", 2],
         ["provena-workflows-sweep-context-requests-v1", 1],
+        ["provena-workflows-sweep-google-calendar-syncs-v1", 1],
         ["provena-workflows-sweep-linkedin-replies-v1", 1],
         ["provena-workflows-sweep-talent-intelligence-v1", 1],
+        ["provena-workflows-sync-google-calendar-v1", 1],
         ["provena-workflows-sync-slack-threads-v1", 1],
         ["provena-workflows-track-market-company-v1", 1],
         ["provena-workflows-track-market-company-v1-failure", 1],

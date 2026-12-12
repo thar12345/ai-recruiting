@@ -14,7 +14,13 @@ const operationalPaths = new Set(["/api/health", "/api/ready"]);
  */
 const providerIngressPaths = new Set(["/api/slack/events"]);
 const publicIntakePaths = new Set(["/api/search-requests"]);
-const publicSessionPaths = new Set(["/", "/auth/callback", "/not-authorized"]);
+const publicSessionPaths = new Set([
+  "/",
+  "/auth/callback",
+  "/intelligence",
+  "/not-authorized",
+  "/privacy",
+]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -76,6 +82,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       pathname,
     ) ||
     /^\/connect\/calcom\/(?:[A-Za-z0-9_-]{43}|callback)$/u.test(pathname) ||
+    pathname === "/connect/calendly/callback" ||
+    /^\/connect\/calendar\/[A-Za-z0-9_-]{43}$/u.test(pathname) ||
+    pathname === "/connect/google-calendar/callback" ||
     // The consent page for an assistant sign-in. Its two capabilities are the
     // handle in the path and the cookie the client connect leaf set, so this
     // leaf sets no cookie of its own.

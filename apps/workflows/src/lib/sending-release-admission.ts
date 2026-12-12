@@ -7,6 +7,8 @@ import type {
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 
+import { workflowsLogger } from "../observability";
+
 export type SendingReleaseEffectAdmissionStoreRequest = Readonly<{
   controlRequestId: string;
   expectedClaimToken: string;
@@ -31,6 +33,27 @@ export const unavailableSendingReleaseEffectAdmission: SendingReleaseEffectAdmis
   Object.freeze({
     admit: async () => Object.freeze({ outcome: "unavailable" as const }),
   });
+
+/** Records a timed-out admission check apart from a refusal or an outage. The
+ * line carries the operation and elapsed time only: no identifier, credential
+ * or database error text. */
+async function reportingTimeout(
+  operation: SendingReleaseEffectAdmissionRequest["operation"],
+  admit: () => Promise<SendingReleaseEffectAdmissionResult>,
+): Promise<SendingReleaseEffectAdmissionResult> {
+  const startedAt = performance.now();
+  const result = await admit();
+  if (result.outcome === "unavailable" && result.cause === "database_timeout")
+    workflowsLogger.warn(
+      {
+        operation,
+        elapsed_ms: Math.round(performance.now() - startedAt),
+        reason_code: "release_authority_timeout",
+      },
+      "sending_release_admission_timed_out",
+    );
+  return result;
+}
 
 /** Add the workflow-owned credential binding without mutating a shared store. */
 export function bindSendingReleaseEffectAdmission<T extends object>(
@@ -86,31 +109,37 @@ export function createSendingReleaseEffectAdmission(
   if (scoped !== undefined)
     return Object.freeze({
       admissionPolicy: "scoped_acceptance_v1" as const,
-      admit: (request: SendingReleaseEffectAdmissionRequest) =>
-        request.operation === "lead_resume" ||
-        typeof store.admitScopedSendingControl !== "function"
+      admit: (request: SendingReleaseEffectAdmissionRequest) => {
+        const admitScoped = store.admitScopedSendingControl;
+        return request.operation === "lead_resume" ||
+          typeof admitScoped !== "function"
           ? Promise.resolve({ outcome: "unavailable" as const })
-          : store.admitScopedSendingControl({
-              grantId: scoped.grantId,
-              controlRequestId: request.controlRequestId,
-              expectedClaimToken: request.ownerToken,
-              expectedClaimGeneration: request.ownerGeneration,
-              expectedEffectClaimToken: request.effectToken,
-              expectedEffectClaimGeneration: request.effectGeneration,
-              providerCredentialSha256,
-              correlationId: request.correlationId,
-            }),
+          : reportingTimeout(request.operation, () =>
+              admitScoped.call(store, {
+                grantId: scoped.grantId,
+                controlRequestId: request.controlRequestId,
+                expectedClaimToken: request.ownerToken,
+                expectedClaimGeneration: request.ownerGeneration,
+                expectedEffectClaimToken: request.effectToken,
+                expectedEffectClaimGeneration: request.effectGeneration,
+                providerCredentialSha256,
+                correlationId: request.correlationId,
+              }),
+            );
+      },
     });
   return Object.freeze({
     admit: (request: SendingReleaseEffectAdmissionRequest) =>
-      store.admitSendingReleaseEffect({
-        controlRequestId: request.controlRequestId,
-        expectedClaimToken: request.ownerToken,
-        expectedClaimGeneration: request.ownerGeneration,
-        expectedEffectClaimToken: request.effectToken,
-        expectedEffectClaimGeneration: request.effectGeneration,
-        providerCredentialSha256,
-        correlationId: request.correlationId,
-      }),
+      reportingTimeout(request.operation, () =>
+        store.admitSendingReleaseEffect({
+          controlRequestId: request.controlRequestId,
+          expectedClaimToken: request.ownerToken,
+          expectedClaimGeneration: request.ownerGeneration,
+          expectedEffectClaimToken: request.effectToken,
+          expectedEffectClaimGeneration: request.effectGeneration,
+          providerCredentialSha256,
+          correlationId: request.correlationId,
+        }),
+      ),
   });
 }

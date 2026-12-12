@@ -19,7 +19,7 @@ run_selected() {
 
 case "${1:-}" in
   production)
-    run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop|submits a waitlist signup from the public home' 'Auth and keyboard access'
+    run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop|submits a search request from the public home|opens the public privacy policy from the home footer on desktop' 'Auth and keyboard access'
     run_selected playwright.config.ts e2e/app.spec.ts 'opens the chat from the signed-in home|renders the accessible roles workspace' 'Signed-in home'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'persists pasted and uploaded transcript versions through the private intake boundary' 'Persisted Role'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'imports client DNC CSV into the Company list at 320px' 'CSV suppression intake'
@@ -34,8 +34,12 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/outreach-sending.spec.ts 'records a domain order without contacting a provider|renders the warmed state and still blocks on the other gates|reports Provena.s cap without offering a control' 'Sending capacity'
     run_selected playwright.config.ts e2e/candidate-stages.spec.ts 'records the stages and a final outcome from the Candidates tab and survives a reload' 'Candidate stages'
     run_selected playwright.config.ts e2e/client-mailbox.spec.ts 'connects a company inbox without starting outreach at 320px$|reuses, transfers and disconnects a company inbox at 320px$' 'Client mailbox connection and reuse'
+    run_selected playwright.config.ts e2e/booking-sync-calendly.spec.ts 'at (1440|375)px$' 'Calendly connect'
+    run_selected playwright.config.ts e2e/booking-sync-connect.spec.ts 'with Calendly live is offered only a Calendly reconnect' 'Booking provider reconnect'
+    run_selected playwright.config.ts e2e/booking-sync-calendly-link.spec.ts 'warns about a Calendly link that is not the hiring manager.s own at (1440|375)px$' 'Calendly link ownership'
     run_selected playwright.config.ts e2e/company-domain-sending.spec.ts 'two roles reuse one company domain and retain exclusive inboxes' 'Shared company domain'
     run_selected playwright.config.ts e2e/role-archive.spec.ts 'archives a Role after confirmation, frees its mailboxes and renders it archived' 'Role archive'
+    run_selected playwright.config.ts e2e/outreach-archived-stop.spec.ts 'confirms an archived Role.s provider stop only from a recent Instantly readback' 'Archived Role stop confirmation'
     run_selected playwright.config.ts e2e/chat-sourcing-search.spec.ts 'confirms a compensation override for this search at (1280|390)px' 'Compensation proposal'
     run_selected playwright.config.ts e2e/chat-pack-panel.spec.ts 'shows estimates and reveals above-budget candidates at (1440|390)px' 'Compensation review'
     run_selected playwright.config.ts e2e/autonomous-sourcing-review.spec.ts 'refreshes a pending compensation estimate without withdrawing the current candidate at (1280|390)px' 'Autonomous compensation review'

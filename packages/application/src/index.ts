@@ -3315,66 +3315,94 @@ export type {
   LinkedInDeliveryControlTarget,
   LinkedInDeliveryLedgerPort,
 } from "./linkedin-delivery-ledger.ts";
-export {
-  calcomWebhookTriggers,
-  processCalcomConnectionWork,
-  type CalcomApiPort,
-  type CalcomApiResult,
-  type CalcomConnectionList,
-  type CalcomConnectionPort,
-  type CalcomConnectionSettlement,
-  type CalcomConnectionStatus,
-  type CalcomConnectionWorkClaim,
-  type CalcomConnectionWorkDependencies,
-  type CalcomConnectionWorkResult,
-  type CalcomConnectionWorkerPort,
-  type CalcomDisconnectResult,
-  type CalcomHiringManager,
-  type CalcomInvitationCommandResult,
-  type CalcomInvitationStatus,
-  type CalcomProfile,
-  type CalcomSecretCipher,
-  type CalcomSecretPurpose,
-  type CalcomTokens,
-  type CalcomWebhook,
-  type PublicCalcomCommandResult,
-  type PublicCalcomInvitation,
-} from "./calcom-connection.ts";
-export {
-  calcomReconcilePageLimit,
-  reconcileCalcomConnection,
-  type CalcomApplyBookingResult,
-  type CalcomInboxDelivery,
-  type CalcomInboxStore,
-  type CalcomReconcileClaim,
-  type CalcomReconcileDependencies,
-  type CalcomReconcileResult,
-  type CalcomReconcileStore,
-  type CalcomReconcileSummary,
-  type CalcomWebhookProcessResult,
-} from "./calcom-bookings.ts";
-export type { CalcomBookingPage } from "./calcom-connection.ts";
-export type { CalcomBookingProjection } from "@provena/contracts";
-export {
-  composeCalcomBookingAlert,
-  postCalcomBookingAlert,
-  type CalcomBookingAlertContent,
-  type CalcomBookingAlertPorts,
-  type CalcomBookingAlertResult,
-  type CalcomBookingAlertSettlement,
-  type CalcomBookingAlertStore,
-} from "./calcom-booking-alert.ts";
 export type {
-  CalcomAmbiguousBooking,
-  CalcomAmbiguousBookings,
-  CalcomBookingReviewPort,
-  CalcomResolveBookingResult,
-  CalcomRetentionStore,
-  CalcomRoleBooking,
-  CalcomRoleBookings,
+  BookingLinkTool,
+  BookingProvider,
+  CalcomBookingProjection,
+  MeetingBooking,
+  MeetingBookingChange,
+} from "@provena/contracts";
+export type {
+  AmbiguousMeetingBooking,
+  AmbiguousMeetingBookings,
+  BookingApplyResult,
+  BookingAuthKind,
+  BookingChangePage,
+  BookingChangeQuery,
+  BookingCursorInvalid,
+  BookingConnectionList,
+  BookingConnectionPort,
+  BookingConnectionSettlement,
+  BookingConnectionStatus,
+  BookingConnectionWorkClaim,
+  BookingConnectionWorkerPort,
+  BookingCredential,
+  BookingDisconnectResult,
+  BookingHiringManager,
+  BookingInboxDelivery,
+  BookingInboxStore,
+  BookingInvitationCommandResult,
+  BookingInvitationStatus,
+  BookingProviderAdapter,
+  BookingProviderProfile,
+  BookingProviderResult,
+  BookingProviderRuntime,
+  BookingProviderRuntimes,
+  BookingReviewPort,
+  BookingRole,
+  BookingSecretCipher,
+  BookingSecretPurpose,
+  BookingSubscription,
+  BookingSubscriptionReplacement,
+  BookingSubscriptionRequest,
+  BookingSyncClaim,
+  BookingSyncContext,
+  BookingSyncContextStore,
+  BookingSyncResult,
+  BookingSyncStore,
+  BookingTokenLease,
+  BookingTokenLeaseStore,
+  BookingTokens,
+  BookingWebhookProcessResult,
+  MeetingBookingRetentionStore,
+  MeetingBookingStatus,
+  PublicBookingCommandResult,
+  PublicBookingInvitation,
+  ResolveMeetingBookingResult,
+  RoleMeetingBooking,
+  RoleMeetingBookings,
+  StoredBookingSubscription,
+} from "./booking-sync/ports.ts";
+export {
+  processBookingConnectionWork,
+  type BookingConnectionWorkDependencies,
+  type BookingConnectionWorkResult,
+} from "./booking-sync/connection-work.ts";
+export {
+  bookingSyncPageLimit,
+  syncBookingConnection,
+  type BookingSyncDependencies,
+  type BookingSyncSummary,
+} from "./booking-sync/sync.ts";
+export {
+  bookingTokenExpired,
+  bookingTokenLeaseSeconds,
+  usableBookingAccessToken,
+  type UsableAccessToken,
+} from "./booking-sync/token-lease.ts";
+export {
+  composeMeetingBookingAlert,
+  postMeetingBookingAlert,
+  type MeetingBookingAlertContent,
+  type MeetingBookingAlertPorts,
+  type MeetingBookingAlertResult,
+  type MeetingBookingAlertSettlement,
+  type MeetingBookingAlertStore,
+} from "./booking-sync/alert.ts";
+export type {
   UnbookedCandidateSweepResult,
   UnbookedCandidateSweepStore,
-} from "./calcom-booking-review.ts";
+} from "./booking-sync/unbooked.ts";
 export {
   linkedInControlInventoryIncompleteCode,
   LinkedInControlInventoryIncompleteError,
@@ -4480,3 +4508,35 @@ export {
   type NarrowClientConnectionSourcesPortCommand,
   type NarrowClientConnectionSourcesResult,
 } from "./client-connection.ts";
+export type { BookingRateLimit } from "./booking-sync/ports.ts";
+export {
+  listCalendlyChanges,
+  type CalendlyCallResult,
+} from "./booking-sync/calendly-catch-up.ts";
+export {
+  googleCalendarFirstSyncDays,
+  googleCalendarFirstSyncPageCap,
+  googleCalendarUsableAccessToken,
+  syncGoogleCalendarPage,
+  type GoogleCalendarAccessToken,
+  type GoogleCalendarSyncDependencies,
+  type GoogleCalendarSyncFilter,
+  type GoogleCalendarSyncPageInput,
+  type GoogleCalendarSyncPageResult,
+  type GoogleCalendarSyncProvider,
+  type GoogleCalendarSyncStore,
+  type GoogleCalendarTokenDependencies,
+} from "./booking-sync/google-calendar-sync.ts";
+export {
+  renewGoogleCalendarChannel,
+  type GoogleCalendarChannelProvider,
+  type GoogleCalendarChannelSettled,
+  type GoogleCalendarRenewalClaim,
+  type GoogleCalendarRenewalDependencies,
+  type GoogleCalendarRenewalResult,
+  type GoogleCalendarRenewalStore,
+} from "./booking-sync/google-calendar-renewal.ts";
+export {
+  calendlyLinkOwnership,
+  type CalendlyLinkOwnership,
+} from "./booking-sync/calendly-link-ownership.ts";

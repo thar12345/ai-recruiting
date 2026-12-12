@@ -70,7 +70,7 @@ admission and inactive provider preparation are in
 8. **Launch.** `launchCampaignAction` refuses unless `SENDING_RELEASE_ENABLED` is
    on for web (`campaign-runtime-availability.server.ts`). It also requires
    recorded sending approval from the active-Member-scoped
-   `private.load_campaign_sending_state_v2` projection before persisting intent.
+   `private.load_campaign_sending_state_v3` projection before persisting intent.
    The projection reports current, unrevoked general or scoped approval for a
    healthy connection. It does not replace credential-bound worker admission.
    Missing or unreadable approval disables Launch and direct submission fails
@@ -98,6 +98,8 @@ admission and inactive provider preparation are in
     `private.release_members`. One transaction freezes an immutable
     `send_release_batches` row and members, creates `pending` enrollments, debits
     the day ledger, records address ownership and writes `contact_safety_checks`.
+    It reads every candidate's outreach policy in one
+    `private.outreach_conflict_reasons` call before deciding each candidate.
     Only then does `packages/application/src/sending/ordered-leads-add.ts` call
     the provider `leads.bulkAdd`, once, under fences. Each lead carries the custom
     variable `provena_enrollment_id`.
@@ -440,6 +442,53 @@ and is unavailable under scoped acceptance configuration.
   `packages/application/src/provision-role-sending.ts` return `blocked` with
   `role_archived` before any provider call, so an order queued before the
   archive is not bought afterwards.
+- An archived Role's stop is confirmed only by Instantly readback.
+  `private.record_provider_campaign_recovery` stores the desired generation in
+  force in `provider_campaigns.last_status_read_generation` when it records a
+  mapped campaign status. It sets `provider_campaigns.status_readback_generation`
+  to that generation only when the previous mapped read was already recorded at
+  it. Recovery runs one pass at a time, so that read was fetched after the
+  generation existed. An unknown status clears both. Failed and missing reads
+  leave them unchanged. `provider_campaigns.last_status_read_at` is when the
+  newest mapped read happened: the worker's time, capped at the database clock
+  so a worker clock running ahead cannot stretch how long the read counts.
+  Unknown, failed and missing reads never move it, although failed reads do
+  move `last_reconciled_at`.
+  `private.load_campaign_sending_state_v3` reads those columns before its
+  projection. It reports `lastStatusReadAt`, and reports `statusReadback` when
+  the readback generation equals the desired generation and the newest mapped
+  read is at most an hour old at the read's `observedAt`, its transaction
+  timestamp. A confirmed stop lapses back to waiting once
+  Instantly goes unread for an hour, and the next mapped read restores it.
+  Recovery reads at most 50 campaigns, oldest attempt first, every 5 minutes,
+  so at most 600 an hour. A pass reads fewer when slow Instantly reads or the
+  deadline it shares with the run's earlier control steps cut it short. It
+  never retires a campaign from that scan, archived ones included. Once a
+  re-read takes longer than an hour, an archived Role's confirmed stop
+  alternates with waiting.
+  `observedProviderCampaignStop` in
+  `apps/web/src/features/outreach/campaign-sending-state-view-model.ts` confirms a
+  mailbox only when Instantly reads it Paused or Completed and `statusReadback`
+  is true. The provider must also have confirmed the desired generation, or the
+  newest intent must be an unconfirmed pause, stop or halt. A provider campaign
+  that is Active, draft, missing, unknown or ambiguous keeps the archived Role
+  waiting for confirmation. An archived Role's mailbox list shows
+  `lastStatusReadAt` rather than `lastReconciledAt`. Its Outreach page refreshes
+  every 20 seconds while it waits. Once the stop is confirmed, it re-checks
+  just after the oldest readback turns an hour old, timed from `observedAt` so
+  the browser's clock plays no part, and also every 5 minutes and whenever the
+  tab becomes visible. A lapse re-check that an open dialog or unsaved change
+  blocks retries every 20 seconds, and one the read reports as already due
+  waits that long. Only a refresh the Member asks for announces itself.
+- A released mailbox stays on the Company sending register, because its row
+  survives the archive. It exists with the provider, and costs money there,
+  only if its order was placed before the archive.
+  `private.load_company_sending_infrastructure`
+  returns each live mailbox's `inbox_released_at` as its last column.
+  `apps/web/src/features/companies/components/company-sending-register.tsx`
+  shows a released mailbox as Released from its Role instead of by warm-up
+  status. A domain whose mailboxes are all released reads as Released, and any
+  other domain takes its state from the mailboxes its Role still holds.
 - Sender identity is frozen once a mailbox has sent.
 - A reply or stop survives a later Resume. A Resume after a safety pause owns its
   own pause effect.
@@ -448,3 +497,8 @@ and is unavailable under scoped acceptance configuration.
 
 - Managed LinkedIn provider work ends at inactive preparation. See
   [linkedin-outreach.md](linkedin-outreach.md).
+- Provider campaign recovery reads at most 600 campaigns an hour and keeps
+  every archived campaign in its scan, so the age of each Instantly read grows
+  with history.
+  Nothing alerts when it passes the hour that archived stop confirmation
+  allows.

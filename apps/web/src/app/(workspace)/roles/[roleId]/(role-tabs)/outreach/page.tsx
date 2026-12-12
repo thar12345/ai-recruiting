@@ -17,6 +17,7 @@ import { loadLinkedInSequenceData } from "@/features/outreach/linkedin-sequence-
 import { loadClientMailboxesData } from "@/features/outreach/client-mailbox-data";
 import { loadCampaignSequenceData } from "@/features/outreach/sequence-data";
 import { loadCampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
+import { statusReadbackLapseMilliseconds } from "@/features/outreach/campaign-sending-state-view-model";
 import { loadRoleMailboxHealthData } from "@/features/outreach/mailbox-health-data";
 import { loadOutreachSendingData } from "@/features/outreach/sending-setup-data";
 import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability.server";
@@ -38,6 +39,7 @@ async function MembersSection({
   page,
   gate,
   refreshSending,
+  sendingLapseMilliseconds,
   triageUnmatchedHref,
   linkedinControlItems,
   senderIncident,
@@ -46,6 +48,7 @@ async function MembersSection({
   page: number;
   gate: MembersGate;
   refreshSending: boolean;
+  sendingLapseMilliseconds: number | null;
   triageUnmatchedHref: Route | null;
   linkedinControlItems: readonly LinkedInControlExecutionItem[];
   senderIncident: LinkedInSenderIncidentLink | null;
@@ -57,6 +60,7 @@ async function MembersSection({
           data={await loadMembersData(roleId, page)}
           gate={gate}
           refreshSending={refreshSending}
+          sendingLapseMilliseconds={sendingLapseMilliseconds}
           triageUnmatchedHref={triageUnmatchedHref}
         />
       </LinkedInEnrollmentControlStates>
@@ -96,11 +100,21 @@ export default async function RoleOutreachPage(
     throw new Error("Role workspace data is unavailable.");
   }
 
+  const archivedProviderState =
+    workspace.view.status === "archived" &&
+    campaignSending.status === "ready" &&
+    campaignSending.view.providerCampaigns.length > 0
+      ? campaignSending.view.aggregateState
+      : null;
+  // A confirmed archived stop lapses once its oldest Instantly read is an hour
+  // old, so the open page re-checks it then, and at recovery's cadence.
+  const sendingLapseMilliseconds =
+    archivedProviderState === "stopped" && campaignSending.status === "ready"
+      ? statusReadbackLapseMilliseconds(campaignSending.view)
+      : null;
   const refreshSending =
     workspace.view.status === "archived"
-      ? campaignSending.status === "ready" &&
-        campaignSending.view.providerCampaigns.length > 0 &&
-        campaignSending.view.aggregateState !== "stopped"
+      ? archivedProviderState !== null && archivedProviderState !== "stopped"
       : sending.status !== "ready" &&
         ((campaignSending.status === "ready" &&
           campaignSending.view.campaignStatus?.kind === "known" &&
@@ -172,6 +186,7 @@ export default async function RoleOutreachPage(
             page={parseMembersPage(searchParams.membersPage)}
             gate={toMembersGate(sequence)}
             refreshSending={refreshSending}
+            sendingLapseMilliseconds={sendingLapseMilliseconds}
             linkedinControlItems={linkedInEnrollmentControlItems(
               linkedinControls,
             )}
