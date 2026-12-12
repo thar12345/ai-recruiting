@@ -541,37 +541,6 @@ function mountHeroReveal(story) {
 
 mountHeroReveal(document.querySelector(".hero-story"));
 
-function mountRequestCopy(button, status) {
-  const code = button.closest(".intelligence-request").querySelector("code");
-  let feedbackTimer;
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(code.textContent);
-      button.dataset.feedback = "Copied";
-      status.textContent = "Request JSON copied.";
-    } catch {
-      const range = document.createRange();
-      range.selectNodeContents(code);
-      const selection = document.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      button.dataset.feedback = "Copy manually";
-      status.textContent =
-        "Request JSON selected. Use your device’s copy command.";
-    }
-    clearTimeout(feedbackTimer);
-    feedbackTimer = setTimeout(() => {
-      delete button.dataset.feedback;
-    }, 2200);
-  });
-  button.hidden = false;
-}
-
-const requestCopyStatus = document.querySelector(".intelligence-copy-status");
-document.querySelectorAll(".intelligence-request-copy").forEach((button) => {
-  mountRequestCopy(button, requestCopyStatus);
-});
-
 function mountIntelligenceGlobe(globe) {
   const canvas = globe.querySelector("canvas");
   const context = canvas.getContext("2d");
@@ -825,7 +794,7 @@ function createJsonStream(code) {
   const parts = source.split(
     /("(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b)/g,
   );
-  const placeholder = document.createTextNode("Awaiting response...");
+  const placeholder = document.createTextNode("Working...");
   const fragment = document.createDocumentFragment();
   fragment.append(placeholder);
   let offset = 0;
@@ -857,7 +826,7 @@ function createJsonStream(code) {
       fraction < 0 ? -1 : Math.ceil(Math.min(1, fraction) * source.length);
     if (count === previousCount) return;
     previousCount = count;
-    placeholder.data = count < 0 ? "Awaiting response..." : "";
+    placeholder.data = count < 0 ? "Working..." : "";
     for (const { value, start, node } of tokens) {
       const shown = value.slice(0, Math.max(0, count - start));
       if (shown !== node.data) node.data = shown;
@@ -866,7 +835,6 @@ function createJsonStream(code) {
 }
 
 function mountAgentDemo(section) {
-  const playback = section.querySelector(".agent-demo-playback");
   const selectors = [...section.querySelectorAll(".agent-demo-selector")];
   const examples = selectors.map((selector) => {
     const article = document.getElementById(selector.hash.slice(1));
@@ -896,7 +864,8 @@ function mountAgentDemo(section) {
   const duration = streamingEnd + 4500;
   let index = 0;
   let elapsed = 0;
-  let paused = motionPreference.matches;
+  let hovered = false;
+  let chosen = false;
   let visible = false;
   let frame = null;
   let lastTime = null;
@@ -927,12 +896,12 @@ function mountAgentDemo(section) {
 
     if (article.dataset.phase !== phase) {
       article.dataset.phase = phase;
-      const call = `${article.dataset.method} ${article.dataset.endpoint}`;
+      const step = article.dataset.step;
       const message = {
-        typing: "Connecting to Provena...",
-        invoking: `Calling ${call}...`,
-        streaming: `Called Provena · ${call}`,
-        hold: `Called Provena · ${call}`,
+        typing: "Sending to Provena...",
+        invoking: `${step} is on it...`,
+        streaming: `Provena · ${step}`,
+        hold: `Provena · ${step}`,
       };
       setText(status, message[phase]);
     }
@@ -941,12 +910,20 @@ function mountAgentDemo(section) {
       prompt.slice(0, Math.ceil((time / typingEnd) * prompt.length)),
     );
     stream((time - invocationEnd) / (streamingEnd - invocationEnd));
-    progress.style.transform = `scaleX(${elapsed / duration})`;
+    // A chosen step no longer rotates, so its bar reads as complete.
+    progress.style.transform = `scaleX(${chosen ? 1 : elapsed / duration})`;
   }
 
   function tick(time) {
-    elapsed += Math.max(0, time - (lastTime ?? time));
+    const next = elapsed + Math.max(0, time - (lastTime ?? time));
     lastTime = time;
+    // The console has no pause button by design. Choosing a step stops the
+    // rotation on it, hovering holds the current step once it has finished, and
+    // focus or reduced motion stop playback, so every visitor can stop it.
+    elapsed =
+      (chosen || hovered) && next > streamingEnd
+        ? Math.max(elapsed, streamingEnd)
+        : next;
     if (elapsed >= duration) {
       select((index + Math.floor(elapsed / duration)) % examples.length);
       elapsed %= duration;
@@ -956,10 +933,9 @@ function mountAgentDemo(section) {
   }
 
   function syncPlayback() {
-    playback.textContent = paused ? "Play" : "Pause";
     if (
       visible &&
-      !paused &&
+      !motionPreference.matches &&
       !document.hidden &&
       document.activeElement !== examples[index].output
     ) {
@@ -979,7 +955,8 @@ function mountAgentDemo(section) {
         return;
       event.preventDefault();
       select(nextIndex);
-      elapsed = paused && !motionPreference.matches ? streamingEnd : 0;
+      chosen = true;
+      elapsed = invocationEnd;
       lastTime = performance.now();
       render();
       if (event.detail === 0) examples[nextIndex].output.focus();
@@ -993,12 +970,16 @@ function mountAgentDemo(section) {
     });
     output.addEventListener("blur", () => queueMicrotask(syncPlayback));
   });
-  playback.addEventListener("click", () => {
-    paused = !paused;
-    syncPlayback();
-  });
+  const consoleElement = section.querySelector(".agent-demo-console");
+  for (const [type, value] of [
+    ["pointerenter", true],
+    ["pointerleave", false],
+  ]) {
+    consoleElement.addEventListener(type, (event) => {
+      if (event.pointerType === "mouse") hovered = value;
+    });
+  }
   motionPreference.addEventListener("change", () => {
-    if (motionPreference.matches) paused = true;
     render();
     syncPlayback();
   });
@@ -1006,10 +987,9 @@ function mountAgentDemo(section) {
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     syncPlayback();
-  }).observe(section.querySelector(".agent-demo-console"));
+  }).observe(consoleElement);
 
   section.classList.add("is-enhanced");
-  playback.hidden = false;
   select(
     Math.max(
       0,

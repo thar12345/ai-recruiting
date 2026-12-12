@@ -17,6 +17,7 @@ const publicIntakePaths = new Set(["/api/search-requests"]);
 const publicSessionPaths = new Set([
   "/",
   "/auth/callback",
+  "/intelligence",
   "/not-authorized",
   "/privacy",
 ]);
