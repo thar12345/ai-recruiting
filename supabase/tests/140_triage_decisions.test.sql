@@ -991,10 +991,10 @@ select is(
    from pg_catalog.jsonb_object_keys(pg_temp.d('thread-1') -> 'thread') as key),
   array['acknowledgement', 'actionRow', 'availability', 'candidacyId', 'candidate', 'channel', 'classification',
     'closing', 'companyId', 'companyName', 'companySlug', 'conversationId', 'declineAntiPatterns',
-    'edgeTag', 'facts', 'introSentAt', 'label', 'latestReplyMessageId', 'messages', 'operatorTasks', 'ownerActive',
-    'personId', 'receivingMailboxAddress', 'roleId', 'roleSchedulingUrl', 'roleTitle', 'sequence', 'status',
-    'subject', 'triageLockVersion', 'triageState'],
-  'the thread document has the fixed decision-and-intro projection shape, with the owner''s state');
+    'edgeTag', 'facts', 'introSentAt', 'label', 'latestReplyMessageId', 'messages', 'operatorTasks', 'personId',
+    'receivingMailboxAddress', 'roleId', 'roleSchedulingUrl', 'roleTitle', 'sequence', 'status', 'subject',
+    'triageLockVersion', 'triageState'],
+  'the thread document has the fixed decision-and-intro projection shape');
 select is(
   (select pg_catalog.array_agg(key order by key collate "C")
    from pg_catalog.jsonb_object_keys(pg_temp.d('thread-1') #> '{thread,closing}') as key),

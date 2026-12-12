@@ -718,9 +718,13 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
  */
 export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
 
-/** Both thread reads report whether the Role and Company are live. */
+/**
+ * Both thread reads turn Submit off for an inactive Role or Company while
+ * filling closing facts; a LinkedIn thread also carries the owner's state.
+ */
 export function isTriageOwnerInactive(thread: TriageThreadView): boolean {
-  return !thread.ownerActive;
+  if (thread.channel === "linkedin") return !thread.ownerActive;
+  return thread.availability.closingDetails && !thread.availability.submission;
 }
 
 function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {

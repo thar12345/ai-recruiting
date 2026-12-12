@@ -3,7 +3,7 @@
 -- reply and Submit-note drafts, labels, tags, classification and unmatched
 -- linking keep refusing it. Suites 135, 140, 144 and 326 prove the behaviour
 -- with real producers; this suite pins which doors still call the owner guard,
--- that the Email thread read reports it, and that patching kept every grant.
+-- that the plain Email thread read marks it, and that patching kept every grant.
 begin;
 select plan(7);
 set local role provena_migrator;
@@ -62,8 +62,8 @@ select is(
 select ok(
   pg_catalog.strpos(pg_catalog.pg_get_functiondef(
     'private.load_triage_thread(uuid,uuid,uuid)'::pg_catalog.regprocedure),
-    '''ownerActive'',coalesce(private.triage_thread_owner_is_live(p_conversation_id),false)),false);') > 0,
-  'the Email thread read reports whether its owner is live');
+    '||''{"submission":false,"unmatchedLinking":false}''::jsonb) end,false);') > 0,
+  'the plain Email thread read turns Submit and linking off for an inactive owner');
 
 select ok(
   pg_catalog.has_function_privilege('provena_web', 'private.open_triage_thread(uuid,uuid,uuid,uuid)', 'execute')

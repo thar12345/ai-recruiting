@@ -228,9 +228,9 @@ write returns `triage_conflict` and names the Member who acted first
   Submit-note drafts, Submit and its preview, the intro, and linking or
   dismissing an unmatched reply refuse it as `not_found`: the reply prompt does
   not know the Role is closed, so a drafted reply would keep recruiting for it.
-  Both thread reads report the owner's state as `ownerActive`, and the screen
-  opens Reply as a hand-written reply and turns Submit off there. An unmatched
-  reply that reaches an archived Role's mailbox can be opened but not closed.
+  Both Email thread reads turn Submit and linking off for such a thread, and the
+  screen then opens Reply as a hand-written reply. An unmatched reply that
+  reaches an archived Role's mailbox can be opened but not closed.
 
 ## Submission to the client
 

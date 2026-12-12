@@ -507,10 +507,9 @@ function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
 /**
  * Run one message draft attempt, mirroring `runReplyClassification`.
  *
- * A stale claim -- the thread closed, or a Submit note's Role or Company no
- * longer live -- was already cancelled by the claim command, so it returns with
- * no provider call. A reply draft for an inactive Role or Company is claimed
- * without the Role's selling points or booking link. Every other exit records its reason on the job before returning, so the
+ * A stale claim -- the thread closed, or its Role or Company no longer live --
+ * was already cancelled by the claim command, so it returns with no provider
+ * call. Every other exit records its reason on the job before returning, so the
  * Submit dialog shows a named state rather than one that never stops drafting.
  * A retryable failure returns `retryable_failure` and the caller throws to spend
  * an attempt; a terminal one returns having recorded its code, so no retry is

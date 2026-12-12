@@ -183,7 +183,6 @@ function thread(messages = [message(), firstReply]): TriageEmailThreadView {
       threadIdentityConflictOpen: false,
       unattributedInboundOpen: false,
     },
-    ownerActive: true,
     personId: "c0000000-0000-4000-8000-000000000005",
     // A matched thread has none: only an unmatched thread resolves a receiving
     // address, so the header must read the mailbox the composer sends from.
@@ -697,7 +696,11 @@ describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
 
   it("opens an archived Role's reply for the Member to write, and drafts nothing", async () => {
     const { composer } = renderComposer({
-      view: { ...thread(), ownerActive: false },
+      // Both thread reads turn Submit off for an inactive Role or Company.
+      view: {
+        ...thread(),
+        availability: { ...thread().availability, submission: false },
+      },
     });
     expect(body(composer)).toHaveValue("");
     await act(() => vi.advanceTimersByTimeAsync(replyDraftPollIntervalMs * 2));

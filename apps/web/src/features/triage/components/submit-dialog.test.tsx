@@ -163,7 +163,6 @@ function thread(triageLockVersion = 4): TriageEmailThreadView {
       threadIdentityConflictOpen: false,
       unattributedInboundOpen: false,
     },
-    ownerActive: true,
     personId: "c0000000-0000-4000-8000-000000000005",
     channel: "email",
     receivingMailboxAddress: "sarah@example.test",

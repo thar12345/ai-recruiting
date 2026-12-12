@@ -1452,11 +1452,12 @@ describe("schema compatibility", () => {
     // signature and one new outcome that stores nothing. A new web build reads that outcome but
     // never needs it, so no minimum moves. An older web build answers it 503 until it is replaced,
     // and Slack's retry reaches the new build; only a refused message is affected.
-    // Inactive owner replies: the open, reply, reply-draft, Decline and Not interested doors stop
-    // refusing an archived Role or inactive Company, with the same signatures and results. The web
-    // now offers those actions on such a thread, so the web minimum moves and an older database fails
-    // readiness instead of refusing the click. An older web build only offers less, and the worker's
-    // claim keeps its shape, so the worker minimum and the ledger floor stay.
+    // Inactive owner replies: the open, reply, Decline and Not interested doors stop refusing an
+    // archived Role or inactive Company, with the same signatures and results, and the plain Email
+    // thread read turns Submit and linking off for such a thread with the same keys. The web now
+    // offers those actions there, so the web minimum moves and an older database fails readiness
+    // instead of refusing the click. An older web build reads the same document and only offers
+    // less, and no worker door changes, so the worker minimum and the ledger floor stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261212200129");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {

@@ -57,13 +57,16 @@ begin
       ('private.load_linkedin_triage_reply_state(uuid,uuid,uuid)',
 'when thread_record.triage_state=''handled'' or not private.triage_thread_owner_is_live(p_conversation_id) then',
 'when thread_record.triage_state=''handled'' then'),
-      -- An Email thread now carries its owner's state as a LinkedIn thread
-      -- does, so the screen can offer a hand-written reply, and turn Submit
-      -- off, whichever thread read it uses.
+      -- The plain Email thread read now marks an inactive owner the way the
+      -- Slack client-state read already does, by turning Submit and linking
+      -- off, so the screen opens a hand-written reply whichever read it uses.
+      -- The document keeps its keys, so a deployed web build still reads it.
       ('private.load_triage_thread(uuid,uuid,uuid)',
 '    return pg_catalog.jsonb_set(original,''{thread}'',(original->''thread'')||''{"channel":"email"}''::jsonb,false);',
-'    return pg_catalog.jsonb_set(original,''{thread}'',(original->''thread'')||pg_catalog.jsonb_build_object(''channel'',''email'',
-      ''ownerActive'',coalesce(private.triage_thread_owner_is_live(p_conversation_id),false)),false);')
+'    return pg_catalog.jsonb_set(original,''{thread}'',(original->''thread'')||''{"channel":"email"}''::jsonb
+      ||case when private.triage_thread_owner_is_live(p_conversation_id) then ''{}''::jsonb
+        else pg_catalog.jsonb_build_object(''availability'',(original#>''{thread,availability}'')
+          ||''{"submission":false,"unmatchedLinking":false}''::jsonb) end,false);')
     ) as patch_row(signature, before_text, after_text)
   loop
     definition := pg_catalog.pg_get_functiondef(
@@ -81,7 +84,7 @@ end
 $patch$;
 
 comment on function private.triage_thread_owner_is_live(uuid) is
-  'Whether a Triage thread''s Role and Company are live. Submit, intros, reply and Submit-note drafts, labels, tags, classification and unmatched linking refuse a thread whose owner is not; opening, hand-written replies, Decline and Not interested do not, so a late reply to an archived Role can still be read, answered and closed. Both thread reads report it as ownerActive.';
+  'Whether a Triage thread''s Role and Company are live. Submit, intros, reply and Submit-note drafts, labels, tags, classification and unmatched linking refuse a thread whose owner is not; opening, hand-written replies, Decline and Not interested do not, so a late reply to an archived Role can still be read, answered and closed. Both Email thread reads turn Submit and linking off for such a thread.';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
 values ('20261212200129', '20261130133859', null);

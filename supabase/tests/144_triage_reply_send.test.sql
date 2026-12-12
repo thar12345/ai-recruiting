@@ -2350,7 +2350,7 @@ select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.request_triag
 
 -- A late reply to an archived Role is answered by hand: no reply or Submit-note
 -- draft is offered, because the reply prompt does not know the Role is closed,
--- and no intro goes out. Both thread reads report the owner as not live.
+-- and no intro goes out. Both thread reads turn Submit off for it.
 select pg_temp.slot(98);
 set local role provena_worker;
 select private.record_sending_inbox_provisioned(pg_temp.s(98,'inbox_id'),(select mailbox_address from ts where slot=98));
@@ -2389,11 +2389,17 @@ insert into tr select 'archived-send-older-door',to_jsonb(r) from private.reques
  pg_temp.tid(15105),pg_temp.tid(900),'A second synthetic late reply.',null,true) r;
 set local role provena_migrator;
 select ok(
-  pg_temp.d('archived-read-live') #> '{thread,ownerActive}' = 'true'::jsonb
-  and pg_temp.d('archived-read') #> '{thread,ownerActive}' = 'false'::jsonb
-  and pg_temp.d('archived-read') #>> '{thread,channel}' = 'email'
-  and pg_temp.d('archived-read-client') #> '{triage,thread,ownerActive}' = 'false'::jsonb,
-  'both Email thread reads report whether the Role and Company are live');
+  pg_temp.d('archived-read-live') #> '{thread,availability}'
+    = '{"closingDetails": true, "submission": true, "replySend": true, "unmatchedLinking": true}'::jsonb
+  and pg_temp.d('archived-read') #> '{thread,availability}'
+    = '{"closingDetails": true, "submission": false, "replySend": true, "unmatchedLinking": false}'::jsonb
+  and pg_temp.d('archived-read-client') #> '{triage,thread,availability}'
+    = pg_temp.d('archived-read') #> '{thread,availability}'
+  and (select pg_catalog.array_agg(key order by key collate "C")
+       from pg_catalog.jsonb_object_keys(pg_temp.d('archived-read') -> 'thread') as key)
+    = (select pg_catalog.array_agg(key order by key collate "C")
+       from pg_catalog.jsonb_object_keys(pg_temp.d('archived-read-live') -> 'thread') as key),
+  'both Email thread reads turn Submit and linking off for an archived Role, keeping the document''s keys');
 select is(
   pg_temp.dv('archived-draft','outcome') || ',' || pg_temp.dv('archived-note','outcome') || ','
     || pg_temp.dv('archived-intro','outcome'),
