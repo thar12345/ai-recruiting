@@ -938,34 +938,33 @@ select is(pg_temp.d('thread-10') #> '{thread,facts,providerStopPending}', 'true'
   'TS27: a reused open stop still reads as pending on the not-interested thread');
 
 -- ---------------------------------------------------------------------------
--- Archived owners refuse; the reads still load
+-- A late reply to an archived Role or Company can still be closed
 -- ---------------------------------------------------------------------------
 
 update app.roles set status = 'archived', archived_at = now() where id = pg_temp.s(7, 'role_id');
 update app.companies set status = 'archived', archived_at = now() where id = pg_temp.tid(21);
-insert into tsnap values ('archived-before', pg_temp.decision_digest());
 set local role provena_web;
 insert into tr select 'dc-7-archived', to_jsonb(r) from private.decline_triage_thread(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('c7'), pg_temp.kn('c7'), pg_temp.tid(5501), pg_temp.tid(900), '["too_senior"]', null) as r;
-insert into tr select 'ni-7-archived', to_jsonb(r) from private.close_triage_thread_not_interested(pg_temp.tid(11), pg_temp.tid(1),
-  pg_temp.k('c7'), pg_temp.kn('c7'), pg_temp.tid(5502), pg_temp.tid(900), '["not_looking"]', null) as r;
-insert into tr select 'dc-8-company-archived', to_jsonb(r) from private.decline_triage_thread(pg_temp.tid(11), pg_temp.tid(1),
-  pg_temp.k('c8'), pg_temp.kn('c8'), pg_temp.tid(5503), pg_temp.tid(900), '["too_senior"]', null) as r;
 insert into tr select 'ni-8-company-archived', to_jsonb(r) from private.close_triage_thread_not_interested(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('c8'), pg_temp.kn('c8'), pg_temp.tid(5504), pg_temp.tid(900), '["not_looking"]', null) as r;
 insert into tr values ('thread-7-archived', private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c7')));
 set local role provena_migrator;
-insert into tsnap values ('archived-after', pg_temp.decision_digest());
 
 select is(
-  pg_temp.dv('dc-7-archived', 'outcome') || ',' || pg_temp.dv('ni-7-archived', 'outcome') || ','
-    || pg_temp.dv('dc-8-company-archived', 'outcome') || ',' || pg_temp.dv('ni-8-company-archived', 'outcome'),
-  'not_found,not_found,not_found,not_found',
-  'both decisions refuse a thread whose Role is archived or whose Company is archived');
+  pg_temp.dv('dc-7-archived', 'outcome') || ',' || pg_temp.dv('ni-8-company-archived', 'outcome'),
+  'declined,closed_not_interested',
+  'Decline closes a thread whose Role is archived and Not interested one whose Company is archived');
 select ok(
-  (select digest from tsnap where label = 'archived-after') = (select digest from tsnap where label = 'archived-before')
+  (select triage_state = 'handled' and close_outcome = 'declined'
+   from app.conversations where id = pg_temp.k('c7'))
+  and (select triage_state = 'handled' and close_outcome = 'not_interested'
+   from app.conversations where id = pg_temp.k('c8'))
+  and exists (select 1 from app.feedback_events
+    where id = (pg_temp.dv('dc-7-archived', 'feedback_event_id'))::uuid and kind = 'triage_decline')
+  and pg_temp.dv('ni-8-company-archived', 'suppression_outcome') = 'created'
   and pg_temp.d('thread-7-archived') ->> 'outcome' = 'loaded',
-  'the refusals wrote nothing and the archived thread still reads');
+  'each records its feedback, Not interested suppresses at the archived Company, and the thread still reads');
 
 -- ---------------------------------------------------------------------------
 -- Reads: closing details, Company slug, anti-patterns, availability

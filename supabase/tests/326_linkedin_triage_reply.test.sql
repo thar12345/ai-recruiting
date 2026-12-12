@@ -316,6 +316,15 @@ select is(pg_temp.as_operator($op$select private.authorize_linkedin_delivery('12
 set local role provena_web;
 insert into results values('state-0',pg_temp.reply_state());
 select is(pg_temp.r('state-0')->'composer','{"available":true,"refusalCode":null}'::jsonb,'the composer opens once every check passes');
+-- A late reply to an archived Role can still be answered.
+set local role provena_migrator;
+savepoint archived_role;
+update app.roles set status='archived',archived_at=now() where id=(select role_id from app.conversations where id=pg_temp.conv());
+set local role provena_web;
+select is(pg_temp.reply_state()->'composer','{"available":true,"refusalCode":null}'::jsonb,'an archived Role''s thread keeps its composer open');
+select is(pg_temp.request_now('request-archived',730,'A late answer')->>'outcome','queued','an archived Role''s thread queues a reply');
+rollback to archived_role;
+set local role provena_web;
 insert into results values('request-1',pg_temp.request_at(701,E'  Hello Ada,\r\nthanks for replying.  ',(pg_temp.r('state-0')->>'lockVersion')::bigint,(pg_temp.r('state-0')->>'latestMessageId')::uuid));
 select ok(pg_temp.r('request-1')->>'outcome'='queued' and pg_temp.r('request-1')->'replayed'='false'::jsonb
   and (pg_temp.r('request-1')->>'lockVersion')::bigint=(pg_temp.r('state-0')->>'lockVersion')::bigint+1,'the reply is queued and moves the Triage version');
