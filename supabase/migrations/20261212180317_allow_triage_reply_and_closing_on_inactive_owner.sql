@@ -8,9 +8,9 @@ set search_path = '';
 -- A candidate can answer weeks after their Role is archived. Until now every
 -- Triage door refused such a thread as not found, so it stayed open in the
 -- inbox, unread, with no way to answer or close it. Opening it, replying, a
--- reply draft, Decline and Not interested now work on it; each still refuses
--- an unmatched, closed or stale thread, an unusable mailbox and a suppressed
--- person as before.
+-- reply draft and its discard, Decline and Not interested now work on it; each
+-- still refuses an unmatched, closed or stale thread, an unusable mailbox and a
+-- suppressed person as before.
 -- Submit, intros, Submit-note drafts, labels, tags, classification and
 -- unmatched linking keep refusing an inactive Role or Company.
 --
@@ -70,6 +70,27 @@ begin
   if current_conversation_id is null
     or (job_record.kind <> ''candidate_reply''
       and not private.triage_thread_owner_is_live(current_conversation_id))'),
+      -- Discard checks the owner itself rather than through the guard. A
+      -- discarded reply draft must not be offered again, so it follows the claim.
+      ('private.discard_message_draft(uuid,uuid,uuid,uuid,uuid)',
+'  if exists (
+      select 1 from app.roles as role_row
+      where role_row.id = draft_record.role_id and role_row.archived_at is not null)
+    or exists (
+      select 1 from app.companies as company_row
+      where company_row.id = draft_record.company_id
+        and (company_row.status <> ''active''::app.company_status
+          or company_row.archived_at is not null))
+  then',
+'  if draft_record.kind <> ''candidate_reply'' and (exists (
+      select 1 from app.roles as role_row
+      where role_row.id = draft_record.role_id and role_row.archived_at is not null)
+    or exists (
+      select 1 from app.companies as company_row
+      where company_row.id = draft_record.company_id
+        and (company_row.status <> ''active''::app.company_status
+          or company_row.archived_at is not null)))
+  then'),
       ('private.request_linkedin_triage_reply(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,boolean)',
 'latest_reply_id is null or not private.triage_thread_owner_is_live(p_conversation_id) then',
 'latest_reply_id is null then'),
@@ -93,7 +114,7 @@ end
 $patch$;
 
 comment on function private.triage_thread_owner_is_live(uuid) is
-  'Whether a Triage thread''s Role and Company are live. Submit, intros, Submit-note drafts, labels, tags, classification and unmatched linking refuse a thread whose owner is not; opening, replies, reply drafts, Decline and Not interested do not, so a late reply to an archived Role can still be read, answered and closed.';
+  'Whether a Triage thread''s Role and Company are live. Submit, intros, Submit-note drafts, labels, tags, classification and unmatched linking refuse a thread whose owner is not; opening, replies, reply drafts, Decline and Not interested do not, so a late reply to an archived Role can still be read, answered and closed. Discarding a reply draft checks the owner directly and follows the same split.';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
 values ('20261212180317', '20261130133859', null);

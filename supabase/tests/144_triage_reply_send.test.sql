@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(188);
+select plan(189);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -2371,7 +2371,19 @@ insert into tr select 'archived-note',to_jsonb(r) from private.request_message_d
  pg_temp.k('archived-thread'),pg_temp.tid(15102),pg_temp.tid(900),'submission_note',null,null,null,null) r;
 set local role provena_worker;
 insert into tr select 'archived-draft-claim',to_jsonb(c) from private.claim_message_draft(pg_temp.du('archived-draft','job_id')) c;
+insert into tr select 'archived-draft-complete',to_jsonb(c) from private.complete_message_draft(pg_temp.du('archived-draft','job_id'),
+ pg_temp.du('archived-draft','ai_run_id'),pg_temp.du('archived-draft-claim','claim_token'),'Glad you wrote back.','[]',1,1,0) c;
+set local role provena_web;
+insert into tr select 'archived-discard',to_jsonb(r) from private.discard_message_draft(pg_temp.tid(11),pg_temp.tid(1),
+ pg_temp.du('archived-draft-complete','draft_id'),pg_temp.tid(15106),pg_temp.tid(900)) r;
+insert into tr select 'archived-draft-state',private.load_triage_message_draft_state(pg_temp.tid(11),pg_temp.tid(1),
+ pg_temp.k('archived-thread'),'candidate_reply');
 set local role provena_migrator;
+select ok(
+  pg_temp.dv('archived-discard','outcome') = 'discarded'
+  and (select status = 'discarded' from app.message_drafts where id = pg_temp.du('archived-draft-complete','draft_id'))
+  and pg_temp.d('archived-draft-state') -> 'draft' = 'null'::jsonb,
+  'a discarded reply draft on an archived Role''s thread is not offered again');
 select pg_temp.keep_thread('archived-thread',pg_temp.k('archived-thread'));
 set local role provena_web;
 insert into tr select 'archived-intro',to_jsonb(r) from private.request_triage_reply_send(

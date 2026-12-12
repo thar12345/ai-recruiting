@@ -1,11 +1,12 @@
--- Opening, replying, reply drafts, Decline and Not interested accept a Triage
--- thread whose Role is archived or whose Company is inactive; Submit, intros,
+-- Opening, replying, reply drafts and their discard, Decline and Not
+-- interested accept a Triage thread whose Role is archived or whose Company is
+-- inactive; Submit, intros,
 -- Submit-note drafts, labels, tags, classification and unmatched linking keep
 -- refusing it. Suites 135, 140, 144 and 326 prove the behaviour with real
 -- producers; this suite pins which doors still call the owner guard and that
 -- patching kept every door's grants.
 begin;
-select plan(7);
+select plan(8);
 set local role provena_migrator;
 
 create function pg_temp.calls_guard(p_signature text) returns boolean
@@ -46,6 +47,12 @@ select ok(
     'private.claim_message_draft(uuid)'::pg_catalog.regprocedure),
     'or (job_record.kind <> ''candidate_reply''') > 0,
   'intros, Submit-note draft requests and Submit-note draft claims still refuse an inactive owner');
+
+select ok(
+  pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+    'private.discard_message_draft(uuid,uuid,uuid,uuid,uuid)'::pg_catalog.regprocedure),
+    'if draft_record.kind <> ''candidate_reply'' and (exists (') > 0,
+  'a reply draft discards on an inactive owner; a Submit note still refuses');
 
 select is(
   (select pg_catalog.array_agg(signature order by signature)
