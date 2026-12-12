@@ -1448,7 +1448,11 @@ describe("schema compatibility", () => {
     // Booking cancellation follow-up replaces the booking trigger and the Slack task work-is-done
     // check with the same signatures and adds an ungranted helper. No runtime calls anything new
     // and every result shape is unchanged, so the ledger floor and both runtime minimums stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261212034105");
+    // The client-channel Slack message revision replaces the Slack event intake with the same
+    // signature and one new outcome that stores nothing. A new web build reads that outcome but
+    // never needs it, so no minimum moves. An older web build answers it 503 until it is replaced,
+    // and Slack's retry reaches the new build; only a refused message is affected.
+    expect(MAX_SCHEMA_REVISION).toBe("20261212183019");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes

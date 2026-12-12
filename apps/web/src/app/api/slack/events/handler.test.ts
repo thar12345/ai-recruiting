@@ -305,6 +305,20 @@ describe("POST /api/slack/events", () => {
     });
   });
 
+  it("drops a message outside every client channel with 202 and says so in the log", async () => {
+    harness.acceptSlackEvent.mockResolvedValue({
+      outcome: "not_client_channel",
+    });
+    const response = await handle(request(fixture("event-message-changed")));
+    expect(response.status).toBe(202);
+    expect(await response.text()).toBe("");
+    expect(harness.logs[0]).toMatchObject({
+      event_type: "message:message_changed",
+      outcome: "dropped",
+      reason: "not_client_channel",
+    });
+  });
+
   it("answers 503 and closes the handle when the store refuses, so Slack retries", async () => {
     harness.acceptSlackEvent.mockRejectedValue(new Error("connection detail"));
     const response = await handle(request(fixture("event-invite-accepted")));
