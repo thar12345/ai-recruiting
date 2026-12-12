@@ -224,9 +224,11 @@ write returns `triage_conflict` and names the Member who acted first
 - A thread whose Role is archived or whose Company is not active
   (`private.triage_thread_owner_is_live`) stays in the inbox. Open, Reply, a
   reply draft and its discard, Decline and Not interested accept it, so a late
-  reply can be answered and closed. Relabel, tag, classify, Submit and its preview, the
-  intro, a Submit-note draft and unmatched linking refuse it as `not_found`, and
-  the thread read turns Submit off.
+  matched reply can be answered and closed. Relabel, tag, classify, Submit and
+  its preview, the intro, a Submit-note draft, and linking or dismissing an
+  unmatched reply refuse it as `not_found`, and the thread read turns Submit and
+  linking off. An unmatched reply that reaches an archived Role's mailbox can
+  therefore be opened but not closed.
 
 ## Submission to the client
 
