@@ -1,3 +1,7 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -9,7 +13,6 @@ vi.mock("@/features/outreach/member-sending-control-actions", () => ({
   stopEnrollmentAction: vi.fn(),
   resumeEnrollmentAction: vi.fn(),
 }));
-vi.mock("./heyreach-export-sheet", () => ({ HeyReachExportSheet: () => null }));
 
 import {
   memberFixture,
@@ -20,14 +23,20 @@ import {
   sendingFacetsFixture,
 } from "@/test/members-fixture";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { linkedInSnapshot } from "@/test/linkedin-members-fixture";
 import { toMembersView } from "../members-view-model";
 import { MembersTable } from "./members-table";
+import englishMessages from "../../../../messages/en.json";
 
 const unavailablePool = { outcome: "unavailable" } as const;
 const membership = memberFixture(1, { status: "enrolled" });
 const hold = (
   index: number,
-  cause: "mailbox_unusable" | "mailbox_health" | "manual",
+  cause:
+    | "mailbox_unusable"
+    | "mailbox_health"
+    | "manual"
+    | "reply_ownership_ambiguous",
 ) => ({
   holdId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
   cause: { kind: "known" as const, value: cause },
@@ -90,6 +99,38 @@ describe("PUB-11 Sending row binding", () => {
       if (classificationState !== "labelled")
         expect(within(row).queryByText("Replied")).toBeNull();
       expect(within(row).queryByRole("button", { name: "Resume" })).toBeNull();
+    },
+  );
+
+  it.each([true, false])(
+    "renders the reply review hold and gates Resume (%s)",
+    (reviewPending) => {
+      renderWithIntl(
+        <MembersTable
+          view={view(
+            sendingEnrollmentFixture({
+              state: { kind: "known", value: "paused" },
+              activeHolds: [
+                { ...hold(1, "reply_ownership_ambiguous"), reviewPending },
+              ],
+            }),
+          )}
+        />,
+      );
+      const row = screen.getByRole("row", { name: /Synthetic candidate 1/u });
+      expect(row).toHaveTextContent(
+        reviewPending
+          ? "Review it in Triage before resuming follow-ups."
+          : "Follow-ups remain paused until you resume them.",
+      );
+      if (reviewPending)
+        expect(
+          within(row).queryByRole("button", { name: "Resume" }),
+        ).toBeNull();
+      else
+        expect(
+          within(row).getByRole("button", { name: "Resume" }),
+        ).toBeEnabled();
     },
   );
 
@@ -284,4 +325,54 @@ describe("PUB-11 Sending row binding", () => {
     expect(row).not.toHaveTextContent("halt");
     expect(within(row).queryByRole("button")).toBeNull();
   });
+});
+
+it("keeps Email actions unavailable when mixed-channel history is read-only", () => {
+  renderWithIntl(<MembersTable view={view()} emailActionsAvailable={false} />);
+  expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Stop" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /resume/iu }),
+  ).not.toBeInTheDocument();
+});
+it("never borrows Email status or actions for a proven managed LinkedIn row without its facts", () => {
+  const original = view();
+  const rows = original.rows.map((member) => ({
+    ...member,
+    managedLinkedIn: true,
+  }));
+  renderWithIntl(<MembersTable view={{ ...original, rows }} />);
+  expect(
+    screen.getByText(
+      englishMessages.Product.Outreach.members.linkedin.stages.unavailable,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Stop" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("In sequence")).not.toBeInTheDocument();
+});
+it("routes proven LinkedIn work to its own negative control independently of Email authoring", () => {
+  const linkedin = toMembersView(
+    linkedInSnapshot(),
+    unavailablePool,
+    membersNow,
+    null,
+  );
+  renderWithIntl(
+    <MembersTable view={linkedin} emailActionsAvailable={false} />,
+  );
+  expect(
+    screen.getByRole("button", {
+      name: englishMessages.Product.Outreach.linkedinControls.stopTrigger,
+    }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Stop" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /resume/iu }),
+  ).not.toBeInTheDocument();
 });

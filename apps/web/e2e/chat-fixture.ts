@@ -8,6 +8,7 @@ import {
   type ChatActor,
   type ChatWorker,
 } from "./chat-worker-client";
+import { ensureApprovedRoleBrain } from "./sourcing-fixture";
 import type { SyntheticSession } from "./synthetic-member-session";
 
 /**
@@ -25,6 +26,12 @@ export type ChatFixture = Readonly<{
   acme: Readonly<{ companyId: string; name: string }>;
   acmeRole: Readonly<{ roleId: string; title: string }>;
   actor: ChatActor;
+  /**
+   * Adds active Companies named to sort before every real name, enough to fill
+   * the first page of the Company picker, so a Company after them can be
+   * reached only by searching. `dispose` removes them.
+   */
+  addFillerCompanies: (count: number) => Promise<void>;
   /** A chat of the signed-in Member holding words only they wrote. */
   memberWords: Readonly<{ chatId: string; token: string }>;
   /** A chat whose roles_list result holds a token no search may find. */
@@ -34,6 +41,8 @@ export type ChatFixture = Readonly<{
   running: Readonly<{ chatId: string; turnId: string }>;
   /** A turn whose lease has passed, so the load marks it interrupted. */
   interrupted: Readonly<{ chatId: string; turnId: string }>;
+  /** The teammate's identity, to script a chat as them for the signed-in Member to read. */
+  teammateActor: ChatActor;
   /** A teammate's chats the signed-in Member may or may not read. */
   teammate: Readonly<{
     linkChatId: string;
@@ -41,8 +50,6 @@ export type ChatFixture = Readonly<{
     privateChatId: string;
   }>;
   dispose: () => Promise<void>;
-  enroll: () => Promise<void>;
-  withdraw: () => Promise<void>;
   /** Runs a scripted turn through the app's doors, for the browser's own requests. */
   worker: ChatWorker;
   queryOwner: <Row extends Record<string, unknown>>(
@@ -73,6 +80,7 @@ export async function createChatFixture(
     memberId: randomUUID(),
   };
   const unique = randomUUID().slice(0, 8);
+  const fillerSlugPrefix = `chat-e2e-filler-${unique}-`;
   const companyId = randomUUID();
   const roleId = randomUUID();
   const toolTokenRoleId = randomUUID();
@@ -116,8 +124,6 @@ export async function createChatFixture(
           await owner.query(
             `delete from app.audit_events
              where (member_id = $1::uuid and action like 'agent.%')
-                or (resource_type = 'member' and resource_id = $1::uuid
-                    and action like 'member.chat_pilot_%')
                 or agent_turn_id in (
                   select id from app.agent_turns
                   where requested_by_member_id = $1::uuid)
@@ -144,6 +150,10 @@ export async function createChatFixture(
             [member.memberId],
           );
           await owner.query(
+            `delete from app.agent_sourcing_briefs where conversation_id in ${owned}`,
+            [member.memberId],
+          );
+          await owner.query(
             `delete from app.agent_tool_calls where conversation_id in ${owned}`,
             [member.memberId],
           );
@@ -167,10 +177,6 @@ export async function createChatFixture(
             "delete from app.agent_conversations where owner_member_id = $1::uuid",
             [member.memberId],
           );
-          await owner.query(
-            "delete from app.chat_pilot_members where member_id = $1::uuid",
-            [member.memberId],
-          );
           await owner.query("commit");
         } catch {
           await owner.query("rollback").catch(() => undefined);
@@ -180,8 +186,35 @@ export async function createChatFixture(
       await owner.query("begin");
       await owner.query("set local session_replication_role = replica");
       await owner.query("set local role provena_migrator");
+      // A draft Role the agent created leaves rows a seeded Role does not.
+      const companyRoles =
+        "(select id from app.roles where company_id = $1::uuid)";
+      await owner.query(
+        `delete from app.idempotency_records
+         where scope = 'role.create_draft' and resource_id in ${companyRoles}`,
+        [companyId],
+      );
+      await owner.query(
+        `delete from app.role_brain_versions
+         where role_brain_id in (
+           select id from app.role_brains where role_id in ${companyRoles})`,
+        [companyId],
+      );
+      for (const table of [
+        "job_description_versions",
+        "role_brains",
+        "role_target_events",
+      ]) {
+        await owner.query(
+          `delete from app.${table} where role_id in ${companyRoles}`,
+          [companyId],
+        );
+      }
       await owner.query("delete from app.roles where company_id = $1::uuid", [
         companyId,
+      ]);
+      await owner.query("delete from app.companies where slug like $1", [
+        `${fillerSlugPrefix}%`,
       ]);
       await owner.query("delete from app.companies where id = $1::uuid", [
         companyId,
@@ -232,6 +265,21 @@ export async function createChatFixture(
               ($4::uuid, $2::uuid, $5, 'active', 'UTC', $3::uuid)`,
       [roleId, companyId, actor.memberId, toolTokenRoleId, toolResultToken],
     );
+    // The search brief is locked until the Role's current Role Brain is
+    // approved, so the Role the brief tools run on is seeded with one.
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        "insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)",
+        [randomUUID(), roleId],
+      );
+      await ensureApprovedRoleBrain(owner, roleId, actor.memberId);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
 
     const active = await queryOwner<{ id: string }>(
       `select id from app.ai_prompt_versions
@@ -349,13 +397,17 @@ export async function createChatFixture(
       acme: { companyId, name: "Acme Synthetic" },
       acmeRole: { roleId, title: "Founding Engineer" },
       actor,
-      dispose,
-      enroll: async () => {
+      addFillerCompanies: async (count) => {
         await queryOwner(
-          "select * from private.set_chat_pilot_enrollment($1::extensions.citext, true)",
-          [session.member.email],
+          `insert into app.companies(id, name, slug, time_zone, created_by_member_id)
+           select pg_catalog.gen_random_uuid(),
+                  pg_catalog.format('000 Filler %s %s', $2::text, n),
+                  pg_catalog.format('%s%s', $3::text, n), 'UTC', $1::uuid
+           from pg_catalog.generate_series(1, $4::int) as n`,
+          [actor.memberId, unique, fillerSlugPrefix, count],
         );
       },
+      dispose,
       interrupted: {
         chatId: interrupted.conversationId,
         turnId: interrupted.turnId,
@@ -366,6 +418,7 @@ export async function createChatFixture(
       },
       queryOwner,
       running: { chatId: running.conversationId, turnId: running.turnId },
+      teammateActor: teammate,
       teammate: {
         linkChatId: teammateLink.conversationId,
         linkTitle: teammateLinkTitle,
@@ -377,12 +430,6 @@ export async function createChatFixture(
         token: toolResultToken,
       },
       worker,
-      withdraw: async () => {
-        await queryOwner(
-          "select * from private.set_chat_pilot_enrollment($1::extensions.citext, false)",
-          [session.member.email],
-        );
-      },
     });
   } catch (error) {
     await dispose().catch(() => undefined);

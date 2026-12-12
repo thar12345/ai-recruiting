@@ -125,6 +125,7 @@ exit 22`,
     });
   return {
     directory,
+    executable,
     run,
     daemonMarker,
     runDirectory,
@@ -264,6 +265,8 @@ test("the session environment is written to the offered env file", (t) => {
     "export INSTANTLY_PROVIDER_EXECUTION_ENABLED=",
     "export TRIAGE_REPLY_SEND_ENABLED=",
     "export SLACK_CLIENT_APPROVAL_ENABLED=",
+    "export HEYREACH_MANUAL_REPLY_ENABLED=",
+    "export HEYREACH_DELIVERY_ENABLED=",
   ])
     assert.ok(exported.includes(line), line);
   // Credentials come from the environment's variables, never overwritten here.
@@ -271,4 +274,62 @@ test("the session environment is written to the offered env file", (t) => {
     exported.some((line) => /(?:_API_KEY|_TOKEN|_SECRET)=/u.test(line)),
     false,
   );
+});
+
+test("without GH_TOKEN the session leaves gh alone", (t) => {
+  const fixture = harness(t);
+  writeFileSync(fixture.daemonMarker, "");
+  fixture.executable("gh", `printf 'gh %s\\n' "$*" >> "$PROVENA_TEST_TRACE"`);
+  const result = fixture.run({ CLAUDE_CODE_REMOTE: "true" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /GH_TOKEN is not set/u);
+  assert.doesNotMatch(fixture.calls(), /^gh /mu);
+});
+
+test("with GH_TOKEN the session installs the gh-stack extension", (t) => {
+  const fixture = harness(t);
+  writeFileSync(fixture.daemonMarker, "");
+  fixture.executable("gh", `printf 'gh %s\\n' "$*" >> "$PROVENA_TEST_TRACE"`);
+  const result = fixture.run({
+    CLAUDE_CODE_REMOTE: "true",
+    GH_TOKEN: "synthetic-do-not-use",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /gh stack is ready/u);
+  assert.match(fixture.calls(), /^gh extension install github\/gh-stack$/mu);
+  assert.doesNotMatch(result.stdout, /synthetic-do-not-use/u);
+});
+
+test("an installed gh-stack extension is not reinstalled", (t) => {
+  const fixture = harness(t);
+  writeFileSync(fixture.daemonMarker, "");
+  fixture.executable(
+    "gh",
+    `printf 'gh %s\\n' "$*" >> "$PROVENA_TEST_TRACE"
+[ "$*" != "extension list" ] || printf 'gh stack\\tgithub/gh-stack\\tv0.1.0\\n'`,
+  );
+  const result = fixture.run({
+    CLAUDE_CODE_REMOTE: "true",
+    GH_TOKEN: "synthetic-do-not-use",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /gh stack is ready/u);
+  assert.doesNotMatch(fixture.calls(), /gh extension install/u);
+});
+
+test("a gh that cannot be installed is reported and Docker still starts", (t) => {
+  const fixture = harness(t);
+  fixture.executable(
+    "apt-get",
+    `printf 'apt-get %s\\n' "$*" >> "$PROVENA_TEST_TRACE"
+exit 100`,
+  );
+  const result = fixture.run({
+    CLAUDE_CODE_REMOTE: "true",
+    GH_TOKEN: "synthetic-do-not-use",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(fixture.calls(), /^apt-get install .* gh$/mu);
+  assert.match(result.stdout, /gh could not be installed; see \/tmp\//u);
+  assert.match(result.stdout, /Docker Engine 29\.6\.2 started/u);
 });

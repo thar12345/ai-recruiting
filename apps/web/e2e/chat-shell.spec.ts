@@ -67,13 +67,8 @@ async function waitForTurnRows(
     .toBe(status);
 }
 
-test.describe("the pilot", () => {
-  test("lands an enrolled Member on the chat after sign-in", async ({
-    chat,
-    page,
-  }) => {
-    await chat.enroll();
-
+test.describe("the chat for every active Member", () => {
+  test("lands a Member on the chat after sign-in", async ({ page }) => {
     await page.goto("/login");
 
     await expect(page).toHaveURL("/chat");
@@ -81,53 +76,44 @@ test.describe("the pilot", () => {
       page.getByRole("heading", { level: 1, name: shell.home.heading }),
     ).toBeVisible();
   });
-
-  test("keeps everyone else on the roles page and answers not found for chat", async ({
-    chat,
-    page,
-  }) => {
-    await page.goto("/login");
-
-    await expect(page).toHaveURL("/roles");
-
-    await page.goto("/chat");
-    await expectNotFoundPage(page);
-    await page.goto(`/chat/${chat.titled.chatId}`);
-    await expectNotFoundPage(page);
-    await page.goto(`/chat/${chat.teammate.linkChatId}`);
-    await expectNotFoundPage(page);
-  });
-
-  test("refuses a turn from a Member who is not enrolled", async ({
-    chat,
-    page,
-  }) => {
-    await page.goto("/roles");
-    const status = await page.evaluate(async () => {
-      const response = await fetch("/api/chat/turns", {
-        body: JSON.stringify({
-          conversationId: null,
-          focus: null,
-          idempotencyKey: crypto.randomUUID(),
-          message: "Hello",
-          retryOfTurnId: null,
-        }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
-      return response.status;
-    });
-    expect(status).toBe(404);
-    const rows = await chat.queryOwner<{ count: string }>(
-      "select count(*)::text as count from app.agent_messages where text = 'Hello'",
-    );
-    expect(rows[0]?.count).toBe("0");
-  });
 });
 
 test.describe("the home", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
+  test("finds a Company beyond the first page by typing and says when none matches", async ({
+    chat,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await chat.addFillerCompanies(60);
+    await openHome(page);
+
+    const company = page.getByRole("combobox", {
+      exact: true,
+      name: shell.focus.company,
+    });
+    await company.click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await expect(
+      page.getByRole("option", { name: chat.acme.name }),
+    ).toHaveCount(0);
+
+    await company.fill(chat.acme.name);
+    await page.getByRole("option", { name: chat.acme.name }).click();
+    await expect(company).toHaveValue(chat.acme.name);
+    await page
+      .getByRole("combobox", { exact: true, name: shell.focus.role })
+      .click();
+    await expect(
+      page.getByRole("listbox").getByRole("option", {
+        name: chat.acmeRole.title,
+      }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await company.fill("No such company anywhere");
+    await expect(page.getByText(shell.focus.companyEmpty)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(company).toHaveValue(chat.acme.name);
   });
 
   test("limits the Roles to the picked Company and starts a chat that sets the focus", async ({
@@ -138,17 +124,23 @@ test.describe("the home", () => {
     const harness = await installChatTurnHarness(page, chat);
     const box = await openHome(page);
 
-    await page.getByRole("combobox", { name: shell.focus.company }).click();
+    await page
+      .getByRole("combobox", { exact: true, name: shell.focus.company })
+      .click();
     await page.getByRole("option", { name: chat.acme.name }).click();
-    await page.getByRole("combobox", { name: shell.focus.role }).click();
+    await page
+      .getByRole("combobox", { exact: true, name: shell.focus.role })
+      .click();
     const roleOptions = page.getByRole("listbox").getByRole("option");
     await expect(
       roleOptions.filter({ hasText: "Founding Engineer" }),
     ).toHaveCount(1);
     await expect(roleOptions.filter({ hasText: " at " })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await page.getByRole("combobox", { name: shell.focus.company }).click();
-    await page.getByRole("option", { name: shell.focus.anyCompany }).click();
+    await page.getByRole("button", { name: shell.focus.clearCompany }).click();
+    await expect(
+      page.getByRole("combobox", { exact: true, name: shell.focus.company }),
+    ).toHaveValue("");
 
     await expectNoAccessibilityViolations({
       attachmentName: "chat-home-1280-axe",
@@ -231,6 +223,7 @@ test.describe("the home", () => {
   });
 
   test("fills the box from a suggestion and lists the active roles", async ({
+    chat,
     page,
   }) => {
     const box = await openHome(page);
@@ -241,7 +234,7 @@ test.describe("the home", () => {
     await expect(box).toBeFocused();
     await expect(
       page.getByRole("region", { name: shell.home.activeRoles.heading }),
-    ).toContainText("Founding Engineer");
+    ).toContainText(chat.acmeRole.title);
     await expect(
       page.getByRole("region", { name: shell.home.waiting.heading }),
     ).toContainText(shell.home.waiting.empty);
@@ -249,10 +242,6 @@ test.describe("the home", () => {
 });
 
 test.describe("history", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
-  });
-
   test("finds a chat by its title or the Member's own words, never by a tool result", async ({
     chat,
     page,
@@ -283,44 +272,81 @@ test.describe("history", () => {
     await expect(sidebar(page).getByRole("link")).toHaveCount(0);
   });
 
-  test("archives a chat out of Recent and restores it", async ({
+  test("renames, archives, and restores a chat from the sidebar", async ({
     chat,
     page,
   }) => {
-    await page.goto(`/chat/${chat.titled.chatId}`);
-    await expect(
-      page.getByRole("heading", { level: 1, name: chat.titled.title }),
-    ).toBeVisible();
-    const details = page.getByRole("button", {
-      name: shell.conversation.details,
+    await openHome(page);
+    const label = (title: string) =>
+      shell.sidebar.chatActions.replace("{title}", title);
+    const actions = (title: string) =>
+      sidebar(page).getByRole("button", { name: label(title) });
+    const renamedTitle = "Updated synthetic search";
+    const menu = actions(chat.titled.title);
+    await expectHydrated(menu);
+    await menu.click();
+    await page
+      .getByRole("menuitem", { name: shell.details.rename.title })
+      .click();
+    const rename = page.getByRole("dialog", {
+      name: shell.details.rename.title,
     });
-    await expectHydrated(details);
-    await details.click();
+    await rename
+      .getByRole("textbox", { name: shell.details.rename.label })
+      .fill(renamedTitle);
+    await rename
+      .getByRole("button", { name: shell.details.rename.save })
+      .click();
+    await expect(rename.getByText(shell.details.saved)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: renamedTitle }),
+    ).toBeVisible();
+    await actions(renamedTitle).click();
+    await page
+      .getByRole("menuitem", { name: shell.details.archive.archive })
+      .click();
     const panel = page.getByRole("dialog", {
-      name: shell.conversation.details,
+      name: shell.details.archive.archive,
     });
     await panel
       .getByRole("button", { name: shell.details.archive.archive })
       .click();
-    await expect(panel.getByText(shell.details.saved).first()).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog", { name: shell.details.archive.restore })
+        .getByText(shell.details.saved),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
 
     await expect(
       page.getByText(shell.conversation.archivedBanner),
     ).toBeVisible();
     await expect(
-      sidebar(page).getByRole("link", { name: chat.titled.title }),
+      sidebar(page).getByRole("link", { name: renamedTitle }),
     ).toHaveCount(0);
     await sidebar(page)
       .getByRole("button", { name: shell.sidebar.archived })
       .click();
     await expect(
-      sidebar(page).getByRole("link", { name: chat.titled.title }),
+      sidebar(page).getByRole("link", { name: renamedTitle }),
     ).toBeVisible();
 
+    await actions(renamedTitle).click();
     await page
-      .getByRole("button", { name: shell.conversation.restore })
+      .getByRole("menuitem", { name: shell.details.archive.restore })
       .click();
+    await page
+      .getByRole("dialog", { name: shell.details.archive.restore })
+      .getByRole("button", { name: shell.details.archive.restore })
+      .click();
+    await expect(
+      page
+        .getByRole("dialog", { name: shell.details.archive.archive })
+        .getByText(shell.details.saved),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByText(shell.conversation.archivedBanner)).toHaveCount(
       0,
     );
@@ -328,7 +354,7 @@ test.describe("history", () => {
       .getByRole("button", { name: shell.sidebar.recent })
       .click();
     await expect(
-      sidebar(page).getByRole("link", { name: chat.titled.title }),
+      sidebar(page).getByRole("link", { name: renamedTitle }),
     ).toBeVisible();
   });
 });
@@ -338,8 +364,6 @@ test.describe("sharing", () => {
     chat,
     page,
   }, testInfo) => {
-    await chat.enroll();
-
     await page.goto(`/chat/${chat.teammate.linkChatId}`);
 
     await expect(
@@ -368,10 +392,6 @@ test.describe("sharing", () => {
 });
 
 test.describe("stopping and retrying", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
-  });
-
   test("stops a running answer from the keyboard", async ({ chat, page }) => {
     await page.goto(`/chat/${chat.running.chatId}`);
     const box = page.getByRole("textbox", { name: shell.composer.label });
@@ -426,7 +446,6 @@ test.describe("the keyboard", () => {
     chat,
     page,
   }) => {
-    await chat.enroll();
     const harness = await installChatTurnHarness(page, chat);
     harness.enqueue([{ text: ["Hello from the keyboard."] }]);
     await openHome(page);
@@ -460,10 +479,6 @@ test.describe("the keyboard", () => {
 });
 
 test.describe("small screens and themes", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
-  });
-
   test("opens and closes the sidebar drawer, fills the screen with the panel and never overflows", async ({
     chat,
     page,
@@ -534,10 +549,16 @@ test.describe("small screens and themes", () => {
     });
   });
 
-  test("keeps the home legible in dark mode", async ({ page }, testInfo) => {
+  test("keeps the home legible in dark mode", async ({
+    chat,
+    page,
+  }, testInfo) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.setViewportSize({ width: 1280, height: 900 });
     await openHome(page);
+    await expect(
+      page.getByRole("region", { name: shell.home.activeRoles.heading }),
+    ).toContainText(chat.acmeRole.title);
     await expectNoAccessibilityViolations({
       attachmentName: "chat-home-dark-axe",
       page,

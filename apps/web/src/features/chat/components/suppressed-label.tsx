@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 export function SuppressedLabel() {
   const t = useTranslations("Product.Chat.labels");
   return (
-    <Badge variant="destructive">
+    <Badge size="lg" variant="destructive">
       <BanIcon aria-hidden="true" />
       {t("suppressed")}
     </Badge>

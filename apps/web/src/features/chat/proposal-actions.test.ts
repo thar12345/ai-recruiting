@@ -3,7 +3,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   dismissAgentProposedAction: vi.fn(),
@@ -28,9 +27,6 @@ vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: mocks.loadWebServerConfig,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  assertChatPilot: mocks.assertChatPilot,
-}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
@@ -77,7 +73,6 @@ const confirmFields = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.requireActiveMember.mockResolvedValue(actor);
-  mocks.assertChatPilot.mockResolvedValue(undefined);
   mocks.loadWebServerConfig.mockReturnValue({
     databaseUrl: "postgresql://synthetic",
   });
@@ -195,16 +190,11 @@ describe("loadProposedActionAction", () => {
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  it("requires the Member and the chat pilot", async () => {
+  it("requires the Member", async () => {
     mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
     await expect(
       loadProposedActionAction(form({ proposalId })),
     ).rejects.toThrow("redirect");
-    mocks.requireActiveMember.mockResolvedValue(actor);
-    mocks.assertChatPilot.mockRejectedValue(new Error("not found"));
-    await expect(
-      loadProposedActionAction(form({ proposalId })),
-    ).rejects.toThrow("not found");
     expect(mocks.loadAgentProposedAction).not.toHaveBeenCalled();
   });
 });
@@ -389,11 +379,11 @@ describe("confirmProposedActionAction", () => {
     expect(mocks.executeProposedAction).not.toHaveBeenCalled();
   });
 
-  it("requires the Member and the chat pilot before the command", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("not found"));
+  it("requires the Member before the command", async () => {
+    mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
     await expect(
       confirmProposedActionAction(form(confirmFields)),
-    ).rejects.toThrow("not found");
+    ).rejects.toThrow("redirect");
     expect(mocks.executeProposedAction).not.toHaveBeenCalled();
   });
 });

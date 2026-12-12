@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { withSentryConfig } from "@sentry/nextjs";
@@ -5,6 +6,18 @@ import { withSentryConfig } from "@sentry/nextjs";
 const nextConfig: NextConfig = {
   experimental: {
     serverActions: { bodySizeLimit: "2mb" },
+  },
+  outputFileTracingRoot: path.resolve(__dirname, "../.."),
+  outputFileTracingIncludes: {
+    "/": ["../../landing-page/index.html"],
+    "/intelligence": ["../../landing-page/intelligence/index.html"],
+    "/landing-assets/*": [
+      "../../landing-page/site.js",
+      "../../landing-page/styles.css",
+      "../../landing-page/intelligence/site.js",
+      "../../landing-page/intelligence/styles.css",
+      "../../landing-page/assets/*",
+    ],
   },
   logging: {
     incomingRequests: {

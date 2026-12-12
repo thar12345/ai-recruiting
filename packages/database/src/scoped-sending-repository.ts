@@ -1,4 +1,7 @@
-import type { SendingControlIntent } from "@provena/domain";
+import {
+  isSendingInboxOrigin,
+  type SendingControlIntent,
+} from "@provena/domain";
 import type {
   SendingControlStore,
   ReleaseCampaign,
@@ -9,6 +12,8 @@ import type {
   PendingSendingDayCommand,
   SyncMailboxCandidate,
 } from "@provena/application";
+
+import { isDatabaseTimeout } from "./database-timeout.ts";
 
 const scopedSendingTransitionKinds = [
   "launch",
@@ -311,20 +316,24 @@ export function createScopedSendingRepository(
     async listScopedSendingSyncMailboxes(input) {
       inputScope(input);
       return rows(
-        await execute`select sending_inbox_id as "sendingInboxId",sending_domain_id as "sendingDomainId",email,
+        await execute`select sending_inbox_id as "sendingInboxId",sending_domain_id as "sendingDomainId",origin,email,
         first_name as "firstName",last_name as "lastName",title,warmup_status as "warmupStatus",has_sent as "hasSent",
         identity_revision::text as "identityRevision",provider_mapping_id as "providerMappingId",last_health_sync_at as "lastHealthSyncAt"
         from private.list_scoped_sending_sync_mailboxes(${input.grantId}::uuid,${input.providerCredentialSha256})`,
       ).map((r) => {
         if (
+          !isSendingInboxOrigin(r.origin) ||
+          (r.origin === "client_connected") !== (r.sendingDomainId === null) ||
           typeof r.hasSent !== "boolean" ||
           !inboxWarmupStatuses.some((value) => value === r.warmupStatus)
         )
           throw invalid();
         return {
+          origin: r.origin,
           identityRevision: text(r.identityRevision),
           sendingInboxId: uuid(r.sendingInboxId),
-          sendingDomainId: uuid(r.sendingDomainId),
+          sendingDomainId:
+            r.sendingDomainId === null ? null : uuid(r.sendingDomainId),
           email: text(r.email),
           firstName: text(r.firstName),
           lastName: text(r.lastName),
@@ -502,11 +511,18 @@ export function createScopedSendingRepository(
       uuid(input.correlationId);
       integer(input.expectedClaimGeneration);
       integer(input.expectedEffectClaimGeneration);
-      const r = result(
-        await execute`select private.admit_scoped_sending_control(${input.grantId}::uuid,${input.controlRequestId}::uuid,
+      let admitted: unknown;
+      try {
+        admitted =
+          await execute`select private.admit_scoped_sending_control(${input.grantId}::uuid,${input.controlRequestId}::uuid,
         ${input.expectedClaimToken}::uuid,${input.expectedClaimGeneration}::bigint,${input.expectedEffectClaimToken}::uuid,${input.expectedEffectClaimGeneration}::bigint,
-        ${input.providerCredentialSha256},${input.correlationId}::uuid) as value`,
-      );
+        ${input.providerCredentialSha256},${input.correlationId}::uuid) as value`;
+      } catch (error) {
+        if (isDatabaseTimeout(error))
+          return { outcome: "unavailable", cause: "database_timeout" };
+        throw error;
+      }
+      const r = result(admitted);
       if (r.outcome === "admitted" || r.outcome === "replayed")
         return {
           outcome: r.outcome,

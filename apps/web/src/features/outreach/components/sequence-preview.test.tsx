@@ -365,6 +365,7 @@ describe("toCampaignPreviewSenders", () => {
       warmupStatus: OutreachInboxView["warmupStatus"],
     ): OutreachInboxView =>
       Object.freeze({
+        origin: "provisioned",
         effectiveDailyCap: 15,
         elapsedHours: null,
         email: `${firstName.toLowerCase()}@warpcareers.example`,

@@ -57,7 +57,15 @@ are in [triage.md](triage.md). The generic provider-effect protocol is in
   `send_in_flight`, `thread_closed`, `thread_unmatched`, `no_inbound_to_answer`,
   `recipient_unverified`, `intro_not_approved`, `intro_already_sent`.
 - `claim_triage_reply_send` rechecks suppression, mailbox, recipient,
-  `send_expired` and `thread_closed`.
+  `send_expired` and `thread_closed`. It locks the inbox and reserves one unit
+  against shared mailbox/day capacity before dispatch, or refuses with
+  `mailbox_daily_limit`. The ceiling is 75 for client-connected inboxes and 150
+  for provisioned inboxes, tightened by policy, provider, ledger and scoped
+  limits. Sequence reservations, replies and introductions all count across
+  Role assignments. `budget_policy_day` and `budget_time_zone` pin the claim.
+  Confirmed sends count on their actual sent day. Unresolved claims and
+  ambiguous or unknown outcomes retain capacity on possible later days; only
+  definite refusal or proven non-delivery releases it.
 - `sendTriageReply` in `packages/application/src/triage/reply-send.ts` appends the
   sender closing and calls the provider inside `executeProviderEffect`. It never
   resends. An outcome that may hide a delivered email settles the row `ambiguous`.
@@ -92,3 +100,44 @@ are in [triage.md](triage.md). The generic provider-effect protocol is in
 
 `onFailure` of `send-triage-reply-v1` only logs the exhausted retries. The
 settlement sweeps decide the final state.
+
+## LinkedIn reply
+
+PRO-619. A Member answers a LinkedIn thread from Triage as the original
+verified hiring manager account, in the existing provider conversation. The
+schema, worker and echo reconciliation are in
+[linkedin-inbox.md](linkedin-inbox.md) and
+[linkedin-outreach.md](linkedin-outreach.md). Email reply send is unchanged
+and still refuses a LinkedIn thread as `channel_unsupported`.
+
+- Ports: `packages/application/src/triage/linkedin-reply.ts`
+  (`LinkedInTriageReplyWebPort`): `loadLinkedInTriageReplyState` and
+  `requestLinkedInTriageReply`, over `private.load_linkedin_triage_reply_state`
+  and `private.request_linkedin_triage_reply`. Codes and send states are the
+  worker port's (`packages/application/src/linkedin-reply/ports.ts`).
+- Read: `apps/web/src/features/triage/linkedin-reply-data.ts` runs inside the
+  LinkedIn thread read and never fails it. Anything but `loaded` keeps the
+  history readable with Reply off (`state_unavailable`).
+- Composer state (`linkedin-reply-view-model.ts`), first match wins:
+  `HEYREACH_MANUAL_REPLY_ENABLED` off (`reply_disabled`); a send in `unknown`
+  (`send_outcome_unknown`, until the echo confirms it or the sweep marks it
+  `unresolved`); the read's composer refusal; a `queued`, `claimed` or
+  `dispatching` send (`send_in_flight`). Each code has its own reason line.
+  `authority_unavailable` and `reply_disabled` both say replying from Provena
+  is not available yet.
+- Composer (`components/linkedin-reply-composer.tsx`): one plain textarea, no
+  subject, signature, intro or assistant draft. It counts characters after the
+  door's normalisation (NFC, CR and CRLF to LF, spaces and newlines trimmed)
+  against 4,000 and refuses control characters other than a newline. Send
+  carries the read's `lockVersion` and `latestMessageId` and one idempotency
+  key per mount and text, so a retry after `unavailable` replays.
+- Action: `sendLinkedInTriageReplyAction` in `triage-linkedin-reply-actions.ts`.
+  It answers `queued` (durable intent only), `changed` (`lock_conflict` or
+  `thread_changed`; text kept), `blocked` with the reason, `stale` or an error
+  code. Nothing on screen says sent until the read does.
+- History (`components/message-history.tsx`): a send with no thread message
+  draws a bubble with its state in words: Sending… for `queued`, `claimed`
+  and `dispatching`; Not sent with its reason for `refused` and `failed`; May
+  have been sent, check LinkedIn, for `unknown` and `unresolved`. The message an
+  `accepted` or `confirmed` send became is marked Sent or Delivered on
+  LinkedIn and never collapses.

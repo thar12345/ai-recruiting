@@ -1073,13 +1073,18 @@ insert into app.provider_connections(
   config_json, capabilities_json, company_id, created_by_member_id)
 values (pg_temp.tid(70), 'instantly', 'global', 'global', 'Synthetic sending',
   'connected', now(), '{}', '{}', null, pg_temp.tid(11));
+insert into app.sending_domains(id,company_id,role_id,domain_name,status,created_by_member_id)
+values(pg_temp.tid(71),pg_temp.tid(20),pg_temp.tid(31),'slack-webhook.example.test','ready',pg_temp.tid(11));
+insert into app.sending_inboxes(id,company_id,sending_domain_id,local_part,email,first_name,last_name,title,provider_connection_id)
+values(pg_temp.tid(72),pg_temp.tid(20),pg_temp.tid(71),'sender','sender@slack-webhook.example.test','Synthetic','Sender','Recruiter',pg_temp.tid(70));
 create temporary table tpub(public_id uuid) on commit drop;
 grant select on tpub to provena_worker;
 insert into tpub select public_id from app.provider_connections where id = pg_temp.tid(70);
 set local role provena_worker;
 insert into tr select 'wh-instantly', to_jsonb(r) from private.accept_webhook_event(
   'instantly', (select public_id from tpub),
-  'reply_received', '{"event_type": "reply_received"}'::jsonb, pg_catalog.repeat('b', 64),
+  'reply_received', pg_catalog.jsonb_build_object('event_type','reply_received',
+    'email_account','sender@slack-webhook.example.test','timestamp',now()::text), pg_catalog.repeat('b', 64),
   'instantly:synthetic:1', now(), now(), pg_temp.tid(900)) as r;
 set local role provena_web;
 insert into tr select 'wh-slack', to_jsonb(r) from private.accept_slack_event(

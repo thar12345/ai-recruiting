@@ -683,3 +683,119 @@ describe("ProposedActionCard following the search it started", () => {
     );
   });
 });
+
+describe("ProposedActionCard confirming a batch of candidate decisions", () => {
+  function setupBatch() {
+    renderWithIntl(
+      <ProposedActionCard
+        onSend={vi.fn()}
+        outcomeKind="candidate_decisions"
+        proposalId={proposalId}
+        sendDisabled={false}
+      >
+        <p>Reject these candidates</p>
+      </ProposedActionCard>,
+    );
+  }
+
+  it("says how the batch ended in words once the Member's confirmation settles it", async () => {
+    load.mockResolvedValueOnce(loaded({ items: [{ key: "a1" }] }));
+    confirm.mockResolvedValue({ status: "settled" });
+    load.mockResolvedValueOnce(
+      loaded({
+        canConfirm: false,
+        items: [{ key: "a1" }],
+        outcomeCode: "candidate_decisions_executed",
+        result: {
+          counts: {
+            blocked: 0,
+            changed: 0,
+            decided: 1,
+            failed: 0,
+            suppressed: 0,
+            superseded: 0,
+          },
+          decision: "reject",
+          items: [{ key: "a1", outcome: "decided" }],
+        },
+        status: "executed",
+      }),
+    );
+    setupBatch();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    expect(
+      await screen.findByText("Done. 1 candidate was rejected."),
+    ).toBeVisible();
+  });
+});
+
+describe("ProposedActionCard approving a search prompt", () => {
+  function setupSearch(superseded = false) {
+    const onSend = vi.fn();
+    renderWithIntl(
+      <ProposedActionCard
+        onSend={onSend}
+        proposalId={proposalId}
+        searchApproval={{
+          requestChanges: { maxLength: 4_000, onSubmit: onSend },
+          superseded,
+        }}
+        sendDisabled={false}
+      >
+        {({ expires, replaced }) => (
+          <p>
+            {replaced ? "Replaced prompt" : "Current prompt"} {expires}
+          </p>
+        )}
+      </ProposedActionCard>,
+    );
+    return onSend;
+  }
+
+  it("approves through the same confirm path, bound to the hash it read", async () => {
+    load.mockResolvedValue(loaded());
+    confirm.mockResolvedValue({ status: "settled" });
+    setupSearch();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await settle();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(fieldsOf(confirm.mock.calls[0]?.[0])).toMatchObject({
+      excludedItemKeys: "",
+      expectedPayloadSha256: sha,
+      proposalId,
+    });
+    expect(screen.getByText("Current prompt", { exact: false })).toBeVisible();
+  });
+
+  it("sends the Member's change request through the chat and leaves the proposal alone", async () => {
+    load.mockResolvedValue(loaded());
+    const onSend = setupSearch();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Request changes" }),
+    );
+    const field = screen.getByRole("textbox", { name: "What should change?" });
+    fireEvent.change(field, { target: { value: "Make Go a nice-to-have" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Make Go a nice-to-have");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it("draws a replaced proposal without buttons or a countdown", async () => {
+    load.mockResolvedValue(loaded());
+    setupSearch(true);
+
+    expect(
+      await screen.findByText("Replaced by a newer proposal"),
+    ).toBeVisible();
+    expect(screen.getByText("Replaced prompt", { exact: false })).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/Expires in/u)).toBeNull();
+  });
+});

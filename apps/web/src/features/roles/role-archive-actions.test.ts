@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { LinkedInControlInventoryIncompleteError } from "@provena/application";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -12,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@provena/application", () => ({ archiveRole: mocks.archiveRole }));
+vi.mock("@provena/application", async (original) => ({
+  ...(await original<typeof import("@provena/application")>()),
+  archiveRole: mocks.archiveRole,
+}));
 vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: mocks.loadWebServerConfig,
 }));
@@ -206,5 +210,16 @@ describe("archiveRoleAction", () => {
     await expect(archiveRoleAction(idle, form())).resolves.toEqual({
       status: "success",
     });
+  });
+  it("reports incomplete LinkedIn stop scope without claiming archive success", async () => {
+    mocks.archiveRole.mockRejectedValue(
+      new LinkedInControlInventoryIncompleteError(),
+    );
+    expect(await archiveRoleAction(idle, form())).toEqual({
+      status: "error",
+      code: "linkedin_control_incomplete",
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 });

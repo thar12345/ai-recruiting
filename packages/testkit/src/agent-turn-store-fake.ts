@@ -98,6 +98,12 @@ export class FakeAgentTurnStore
 {
   readonly clock: TestClock;
   readonly messages: FakeStoredMessage[] = [];
+  /** The history each successful context load returned, by turn. */
+  readonly contextLoads: {
+    readonly full: number;
+    readonly stubs: number;
+    readonly turnId: string;
+  }[] = [];
   readonly requests: RequestAgentTurnCommand[] = [];
   readonly toolCalls: FakeStoredToolCall[] = [];
   readonly turns: FakeStoredTurn[] = [];
@@ -498,6 +504,11 @@ export class FakeAgentTurnStore
         sequence: turn.sequence,
       },
     };
+    this.contextLoads.push({
+      full: history.filter((entry) => entry.full).length,
+      stubs: history.filter((entry) => !entry.full).length,
+      turnId: turn.id,
+    });
     return { context, outcome: "loaded" };
   };
 

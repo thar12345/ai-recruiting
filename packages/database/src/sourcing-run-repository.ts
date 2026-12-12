@@ -55,6 +55,14 @@ export interface SourcingProfileRedactionStore {
   readonly redactExpiredFilteredProfileSnapshots: (
     request: Readonly<{ batchSize: number; now: Date }>,
   ) => Promise<number>;
+  /**
+   * PRO-645: the second redaction door, for the profile and the quotes of an
+   * autonomous judge rejection nobody reviewed in 30 days. Returns how many
+   * snapshots it blanked.
+   */
+  readonly redactExpiredAutonomousRejectProfiles: (
+    request: Readonly<{ batchSize: number; now: Date }>,
+  ) => Promise<number>;
 }
 
 /**
@@ -1655,6 +1663,43 @@ export function createSourcingRunRepository(
         throw createError();
       }
     },
+    async redactExpiredAutonomousRejectProfiles(
+      request: Readonly<{ batchSize: number; now: Date }>,
+    ) {
+      try {
+        if (
+          !Number.isInteger(request.batchSize) ||
+          request.batchSize < 1 ||
+          request.batchSize > 250 ||
+          !(request.now instanceof Date) ||
+          Number.isNaN(request.now.getTime())
+        ) {
+          throw new Error("Invalid autonomous reject profile redaction input.");
+        }
+        const rows = await execute`
+          select redacted_count as "redactedCount"
+          from private.redact_expired_autonomous_reject_profiles_v3(
+            ${request.batchSize}::pg_catalog.int4,
+            ${request.now}::pg_catalog.timestamptz
+          )
+        `;
+        const parsed = exactRows(rows, ["redactedCount"]);
+        if (
+          parsed === null ||
+          parsed.length !== 1 ||
+          !Number.isInteger(parsed[0]!.redactedCount) ||
+          (parsed[0]!.redactedCount as number) < 0 ||
+          (parsed[0]!.redactedCount as number) > request.batchSize
+        ) {
+          throw new Error(
+            "Invalid autonomous reject profile redaction result.",
+          );
+        }
+        return parsed[0]!.redactedCount as number;
+      } catch {
+        throw createError();
+      }
+    },
     async drawSourcingLabelSamples(
       request: Readonly<{ batchSize: number; perKind: number; now: Date }>,
     ) {
@@ -1806,7 +1851,7 @@ export function createSourcingRunRepository(
             company_id as "companyId", was_replayed as "wasReplayed",
             outbox_event_id as "outboxEventId",
             blocking_strategy_id as "blockingStrategyId"
-          from private.request_sourcing_run(
+          from private.request_sourcing_run_with_compensation(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
             ${identifiers[2]}::pg_catalog.uuid,
@@ -1828,7 +1873,8 @@ export function createSourcingRunRepository(
             ${identifiers[5]}::pg_catalog.uuid,
             ${source}::pg_catalog.text,
             ${costCapMicroUsd}::pg_catalog.int8,
-            ${queryVariantCap}::pg_catalog.int4
+            ${queryVariantCap}::pg_catalog.int4,
+            ${command.compensationPolicy == null ? null : JSON.stringify(command.compensationPolicy)}::pg_catalog.jsonb
           )
         `;
         return mapRequest(rows);
@@ -2064,9 +2110,15 @@ export function createSourcingRunRepository(
           !["all", "80_plus", "50_to_80", "below_50"].includes(command.score) ||
           !["all", "match", "near_miss"].includes(command.band ?? "all") ||
           ((command.band ?? "all") !== "all" && command.tier !== "all") ||
-          !["all", "undecided", "approved", "rejected"].includes(
-            command.review ?? "all",
-          ) ||
+          ![
+            "all",
+            "undecided",
+            "approved",
+            "rejected",
+            "previously_seen",
+            "decided",
+            "above_budget",
+          ].includes(command.review ?? "all") ||
           (command.company !== null && !validCompanyToken(command.company))
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });

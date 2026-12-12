@@ -35,8 +35,14 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.web.OPENAI_API_KEY, "");
   assert.equal("SND06_INACTIVE_CAMPAIGN_ENABLED" in bundle.web, false);
   assert.equal(bundle.workflows.EXA_API_KEY, "");
+  assert.equal(bundle.workflows.MARKET_REFRESH_ENABLED, "");
+  assert.equal(bundle.workflows.TALENT_INTELLIGENCE_ENABLED, "");
+  assert.equal("TALENT_INTELLIGENCE_ENABLED" in bundle.web, false);
   assert.equal("EXA_API_KEY" in bundle.web, false);
   assert.equal(bundle.workflows.TRIAGE_CLASSIFIER_ENABLED, "");
+  // Both apps read the Role personas gate, so both bundles write it closed.
+  assert.equal(bundle.workflows.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED, "");
+  assert.equal(bundle.web.AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED, "");
   // Both apps read the classifier gate; only the web reads the inbox gate.
   // Local setup writes both closed, and each browser suite pins its own.
   assert.equal(bundle.web.TRIAGE_CLASSIFIER_ENABLED, "");
@@ -49,13 +55,54 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.root.EXA_SEARCH_AVAILABLE, "");
   assert.equal(bundle.root.TRIAGE_CLASSIFIER_ENABLED, "");
   assert.equal(bundle.root.TRIAGE_INBOX_ENABLED, "");
+  // The web links to the connector and the workflows app serves it, so both
+  // read its origin. Local setup points it at the workflows origin. Only the
+  // workflows app reads the OAuth gate, which local setup writes closed, and the
+  // redirect allow-list that Claude's callback and loopback clients need.
+  assert.equal(bundle.web.MCP_PUBLIC_ORIGIN, "http://127.0.0.1:3001");
+  assert.equal(bundle.root.MCP_PUBLIC_ORIGIN, "http://127.0.0.1:3001");
+  assert.equal(bundle.workflows.MCP_PUBLIC_ORIGIN, "http://127.0.0.1:3001");
+  assert.equal(bundle.workflows.MCP_CONNECT_ENABLED, "");
+  assert.equal(
+    bundle.workflows.MCP_OAUTH_REDIRECT_ALLOWLIST,
+    "https://claude.ai/api/mcp/auth_callback,http://localhost/callback,http://127.0.0.1/callback",
+  );
+  assert.equal("MCP_CONNECT_ENABLED" in bundle.web, false);
+  assert.equal("MCP_OAUTH_REDIRECT_ALLOWLIST" in bundle.web, false);
   assert.equal(bundle.web.SLACK_CLIENT_APPROVAL_ENABLED, "");
   assert.equal(bundle.web.SLACK_SIGNING_SECRET, "");
+  assert.equal(bundle.web.HEYREACH_API_KEY, "");
+  assert.equal(bundle.web.HEYREACH_CONNECTION_ENABLED, "");
+  assert.equal(bundle.web.HEYREACH_WORKSPACE_ID, "");
+  assert.equal(bundle.workflows.HEYREACH_API_KEY, "");
+  assert.equal(bundle.workflows.HEYREACH_CONNECTION_ENABLED, "");
+  assert.equal(bundle.workflows.HEYREACH_PREPARATION_ENABLED, "");
+  assert.equal(bundle.workflows.HEYREACH_INBOX_ENABLED, "");
+  assert.equal(bundle.workflows.HEYREACH_CONTROLS_ENABLED, "");
+  assert.equal(bundle.workflows.HEYREACH_DELIVERY_ENABLED, "");
+  assert.equal(bundle.workflows.HEYREACH_MANUAL_REPLY_ENABLED, "");
+  assert.equal(bundle.web.HEYREACH_MANUAL_REPLY_ENABLED, "");
+  assert.equal("HEYREACH_PREPARATION_ENABLED" in bundle.web, false);
+  assert.equal("HEYREACH_INBOX_ENABLED" in bundle.web, false);
+  assert.equal("HEYREACH_CONTROLS_ENABLED" in bundle.web, false);
+  assert.equal("HEYREACH_DELIVERY_ENABLED" in bundle.web, false);
+  assert.equal(bundle.workflows.HEYREACH_WORKSPACE_ID, "");
   assert.equal(bundle.web.SLACK_BOT_TOKEN, "");
   assert.equal(bundle.workflows.SLACK_CLIENT_APPROVAL_ENABLED, "");
   assert.equal(bundle.workflows.SLACK_BOT_TOKEN, "");
   assert.equal(bundle.workflows.SLACK_SIGNING_SECRET, "");
   assert.equal(bundle.workflows.SLACK_INTERESTED_REPLY_CHANNEL_ID, "");
+  // Calendly connects by OAuth alone and has no fake adapter, so local setup
+  // writes its key and OAuth pair blank and Calendly is not offered.
+  for (const name of [
+    "CALENDLY_TOKEN_ENCRYPTION_KEY",
+    "CALENDLY_OAUTH_CLIENT_ID",
+    "CALENDLY_OAUTH_CLIENT_SECRET",
+  ] as const) {
+    assert.equal(bundle.web[name], "");
+    assert.equal(bundle.workflows[name], "");
+    assert.equal(bundle.root[name], "");
+  }
   assert.equal(bundle.root.SLACK_SIGNING_SECRET, "");
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);

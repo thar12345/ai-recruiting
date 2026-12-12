@@ -31,6 +31,7 @@ import {
  */
 
 const shell = englishMessages.Product.Shell;
+const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const triage = englishMessages.Product.Triage;
 
 /** Fills an ICU message's simple arguments, including `{count, number}`. */
@@ -46,10 +47,6 @@ function message(
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
-function primaryNavigation(page: Page): Locator {
-  return page.getByRole("navigation", { name: shell.navigationLabel });
 }
 
 function listRegion(page: Page): Locator {
@@ -92,10 +89,12 @@ function tab(
 }
 
 function badgeLink(page: Page, count: number): Locator {
-  return primaryNavigation(page).getByRole("link", {
-    exact: true,
-    name: message(shell.triageUnread, { count }),
-  });
+  return page
+    .getByRole("navigation", { name: sidebar.moreNavigationLabel })
+    .getByRole("link", {
+      exact: true,
+      name: message(shell.triageUnread, { count }),
+    });
 }
 
 function rowLink(scope: Locator, name: string): Locator {

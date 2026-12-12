@@ -4,6 +4,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 
+import { Badge } from "@/components/ui/badge";
 import { timeZone } from "@/i18n/config";
 import { cn } from "@/lib/utils";
 
@@ -160,6 +161,16 @@ export function InboxRow({
         </span>
       </span>{" "}
       <span className="flex min-w-0 items-center gap-2 type-body">
+        {row.channel === "linkedin" ? (
+          <Badge variant="outline" className="shrink-0">
+            {t("linkedin")}
+          </Badge>
+        ) : null}
+        {row.pendingHistoricalReplyReview ? (
+          <Badge variant="warning" className="shrink-0">
+            {t("pendingHistoricalReview")}
+          </Badge>
+        ) : null}
         {row.pill === null ? null : (
           <TriageStatePillBadge pill={row.pill} className="shrink-0" />
         )}{" "}

@@ -40,6 +40,83 @@ export const outboxEventEnvelopeSchema = z
 
 export type OutboxEventEnvelope = z.infer<typeof outboxEventEnvelopeSchema>;
 
+export const candidateCompensationRequestedEventName =
+  "provena/candidate-compensation.estimate.requested.v1" as const;
+export const candidateCompensationRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({ candidacyId: z.null(), outboxEventId: z.uuid() })
+    .strict();
+
+export const linkedInAdmissionRequestedEventName =
+  "provena/linkedin.admission.requested.v1" as const;
+export const linkedInEnrollmentAdmittedEventName =
+  "provena/linkedin.enrollment.admitted.v1" as const;
+export const linkedInStagePrepareRequestedEventName =
+  "provena/linkedin.stage.prepare.requested.v1" as const;
+
+/**
+ * Admission wakes name one membership or the Role whose eligible pool must be
+ * rechecked. Candidate profiles, copy and sender credentials stay in PostgreSQL.
+ */
+export const linkedInAdmissionRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      companyId: z.uuid(),
+      membershipId: z.uuid().nullable(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict()
+    .refine(
+      (value) => value.recordId === (value.membershipId ?? value.roleId),
+      {
+        message: "recordId must identify the admission membership or Role",
+        path: ["recordId"],
+      },
+    );
+
+/** A committed enrollment wakes downstream preparation by its immutable ID. */
+export const linkedInEnrollmentAdmittedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.uuid(),
+      companyId: z.uuid(),
+      enrollmentId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict()
+    .refine((value) => value.recordId === value.enrollmentId, {
+      message: "recordId must identify the admitted enrollment",
+      path: ["recordId"],
+    });
+
+/** Stage configuration is reloaded under the durable stage ID before I/O. */
+export const linkedInStagePrepareRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+      stageId: z.uuid(),
+    })
+    .strict()
+    .refine((value) => value.recordId === value.stageId, {
+      message: "recordId must identify the provider stage",
+      path: ["recordId"],
+    });
+
+export type LinkedInAdmissionRequestedEnvelope = z.infer<
+  typeof linkedInAdmissionRequestedEnvelopeSchema
+>;
+export type LinkedInEnrollmentAdmittedEnvelope = z.infer<
+  typeof linkedInEnrollmentAdmittedEnvelopeSchema
+>;
+export type LinkedInStagePrepareRequestedEnvelope = z.infer<
+  typeof linkedInStagePrepareRequestedEnvelopeSchema
+>;
+
 /**
  * Company creation, explicit retries, and fenced recovery produce this event.
  * `recordId` is the pending Company Brain `app.job_runs.id`; `causationId`
@@ -294,6 +371,144 @@ export type WebhookProcessRequestedEnvelope = z.infer<
   typeof webhookProcessRequestedEnvelopeSchema
 >;
 
+export const contextItemExtractionRequestedEventName =
+  "provena/context-item.extraction.requested.v1" as const;
+
+/**
+ * A context item completing, through `private.accept_context_item_part`, is the
+ * producer for this event, and extraction is its consumer. `recordId` is the
+ * `app.context_items.id`. The text is read inside the step that uses it, never
+ * carried here. Produced by MC-07; consumed by MC-14.
+ *
+ * `roleId` is the Role the item is about, or null for a Company-wide item.
+ * `companyId` is always set because the door derives it from the connection.
+ */
+export const contextItemExtractionRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextItemExtractionRequestedEnvelope = z.infer<
+  typeof contextItemExtractionRequestedEnvelopeSchema
+>;
+
+export const contextBrainBuildRequestedEventName =
+  "provena/context-brain.build.requested.v1" as const;
+
+/**
+ * The extraction of a context item finishing with facts, through
+ * `private.complete_context_item_extraction`, is the producer for this event: one event for the
+ * Company Brain when a Company fact was kept and one for each Role Brain with a Role fact. The
+ * build that composes a Brain from checked facts is its consumer. `recordId` is the
+ * `app.context_item_extractions.id`, so the build reads the facts of that extraction and nothing
+ * else here carries them. Produced by MC-14; consumed by `build-context-brain-v1`, which builds
+ * the Company Brain (MC-15) or, when `roleId` is set, that Role's Brain (MC-16).
+ *
+ * `roleId` is the Role whose Brain is to be built, or null for the Company Brain.
+ */
+export const contextBrainBuildRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextBrainBuildRequestedEnvelope = z.infer<
+  typeof contextBrainBuildRequestedEnvelopeSchema
+>;
+
+export const contextBrainComposeRequestedEventName =
+  "provena/context-brain.compose.requested.v1" as const;
+
+/**
+ * One queued Company or Role Brain build asking for its run. The producers are the context sweep, which
+ * queues a build when the research version changed or an extraction finished after the last build,
+ * the Member door that asks for a rebuild, and the settle door when a stale Brain ends a build and
+ * a new one is queued, all through `private.queue_context_brain_build`. `recordId` is the
+ * `app.context_brain_builds.id`, so the consumer reads nothing from the event but ids.
+ * Consumed by `build-context-brain-v1`.
+ *
+ * `roleId` is the Role whose Brain the build makes, or null for a Company Brain build.
+ */
+export const contextBrainComposeRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
+    })
+    .strict();
+
+export type ContextBrainComposeRequestedEnvelope = z.infer<
+  typeof contextBrainComposeRequestedEnvelopeSchema
+>;
+
+export const contextItemRemovedEventName =
+  "provena/context-item.removed.v1" as const;
+
+/**
+ * A Member removing a Member or imported context item, through
+ * `private.remove_member_context_item`, is the producer for this event. The
+ * Brain builds that must forget the item's text are its consumers. `recordId`
+ * is the `app.context_items.id`, whose text is already cleared by the time the
+ * event exists. Produced by MC-10; consumed by `build-context-brain-v1`, which queues the Brain the
+ * item belongs to: the Company Brain for a Company-wide item (MC-15), that Role's Brain for a Role
+ * item (MC-16).
+ *
+ * `roleId` is the Role the item was about, or null for a Company-wide item.
+ */
+export const contextItemRemovedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid().nullable(),
+  })
+  .strict();
+
+export type ContextItemRemovedEnvelope = z.infer<
+  typeof contextItemRemovedEnvelopeSchema
+>;
+
+export const contextRequestQueuedEventName =
+  "provena/context-request.queued.v1" as const;
+
+/**
+ * Queueing a context request, through `private.queue_context_request`, is the
+ * producer for this event, and the bell is its consumer. `recordId` is the
+ * `app.context_requests.id`. The request's asks are read by the consumer, never
+ * carried here. Produced by MC-08 (a client connecting, a Member's door and the
+ * sweep); consumed by MC-21.
+ *
+ * `roleId` is the Role a Role request is about, or null for a Company request.
+ */
+export const contextRequestQueuedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid().nullable(),
+  })
+  .strict();
+
+export type ContextRequestQueuedEnvelope = z.infer<
+  typeof contextRequestQueuedEnvelopeSchema
+>;
+
 /** Publish pins the batch and canonical initial outbox UUID; retries retain IDs-only lineage. */
 export const publicationEnrichmentRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -385,6 +600,433 @@ export type SendingReconcileRequestedEnvelope = z.infer<
   typeof sendingReconcileRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingCycleRequestedEventName =
+  "provena/autonomous-sourcing-cycle.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_cycle` is the producer for this event.
+ * `recordId` is the `app.autonomous_sourcing_cycles.id`; the Role Brain version,
+ * the policy and every company name stay off this envelope and are reloaded from
+ * the pinned cycle row in the claim.
+ */
+export const autonomousSourcingCycleRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingCycleRequestedEnvelope = z.infer<
+  typeof autonomousSourcingCycleRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingTargetCompanyConfirmRequestedEventName =
+  "provena/autonomous-sourcing-target-company.confirm.requested.v1" as const;
+
+/**
+ * `private.add_autonomous_sourcing_target_company` is the producer for this
+ * event. `recordId` is the `app.job_runs.id` of the company check; the company
+ * name and website a Member typed stay off this envelope and are reloaded from
+ * the target company row in the claim.
+ */
+export const autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope = z.infer<
+  typeof autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingTargetListBuildRequestedEventName =
+  "provena/autonomous-sourcing-target-list.build.requested.v1" as const;
+
+/**
+ * `private.queue_autonomous_sourcing_target_list_build` is the producer for this
+ * event, for a switch-on, a Refresh and a change of the Role's inputs. `recordId`
+ * is the `app.autonomous_sourcing_target_list_builds.id`; the Role Brain, the
+ * Company Brain, the job description and every company name stay off this
+ * envelope and are reloaded from the pinned build row in the claim.
+ */
+export const autonomousSourcingTargetListBuildRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingTargetListBuildRequestedEnvelope = z.infer<
+  typeof autonomousSourcingTargetListBuildRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingJudgeReplayRequestedEventName =
+  "provena/autonomous-sourcing-judge-replay.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_judge_replay` is the producer for this event,
+ * when an operator asks for a replay of a judge prompt that is not a dry run.
+ * `recordId` is the `app.autonomous_sourcing_judge_replays.id`. A replay covers one
+ * Role or every Role, so the envelope names neither a Company nor a Role; the
+ * decisions, profiles, Role Brain text and prompt stay off it and are reloaded from
+ * the pinned replay in the claim.
+ */
+export const autonomousSourcingJudgeReplayRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type AutonomousSourcingJudgeReplayRequestedEnvelope = z.infer<
+  typeof autonomousSourcingJudgeReplayRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingFitJudgeReplayRequestedEventName =
+  "provena/autonomous-sourcing-fit-judge-replay.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_fit_judge_replay` is the producer for this event, when an
+ * operator asks for a replay of the fit judge that is not a dry run. `recordId` is the
+ * `app.autonomous_sourcing_judge_replays.id`. Like the batch judge's replay, the envelope names
+ * neither a Company nor a Role: the Role, the decisions, the brief and the prompt stay off it and
+ * are reloaded from the pinned replay in the claim.
+ */
+export const autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type AutonomousSourcingFitJudgeReplayRequestedEnvelope = z.infer<
+  typeof autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingLearningsUpdateRequestedEventName =
+  "provena/autonomous-sourcing-learnings.update.requested.v1" as const;
+
+/**
+ * `private.enqueue_due_autonomous_sourcing_learning_runs` is the producer for
+ * this event, for a Role whose Members decided enough new results, or whose last
+ * ended cycle is decided enough. `recordId` is the
+ * `app.autonomous_sourcing_learning_runs.id`; the decisions, notes, learnings and
+ * Role Brain text stay off this envelope and are reloaded from the pinned run in
+ * the claim.
+ */
+export const autonomousSourcingLearningsUpdateRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
+  typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingPersonaAdvanceRequestedEventName =
+  "provena/autonomous-sourcing-persona-advance.requested.v1" as const;
+
+/**
+ * `private.resume_autonomous_sourcing_v2` and `private.request_autonomous_sourcing_extra_round` are
+ * the producers for this event, for an enabled Role in the role_personas persona mode whose Member
+ * lifted a pause or asked for one more round, so the next round does not wait for the five-minute
+ * sweep. `recordId` is the Role id. Nothing else travels: the visit reads every rule from
+ * PostgreSQL.
+ */
+export const autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingPersonaAdvanceRequestedEnvelope = z.infer<
+  typeof autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingPersonaCycleRequestedEventName =
+  "provena/autonomous-sourcing-persona-cycle.requested.v1" as const;
+
+/**
+ * `private.open_autonomous_sourcing_persona_cycle` is the producer for this event, for a round of a
+ * Role in the role_personas persona mode. `recordId` is the `app.autonomous_sourcing_cycles.id`; the
+ * brief, the policy, the lessons version, every persona and every company stay off this envelope and
+ * are reloaded from the pinned cycle row in each claim.
+ */
+export const autonomousSourcingPersonaCycleRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingPersonaCycleRequestedEnvelope = z.infer<
+  typeof autonomousSourcingPersonaCycleRequestedEnvelopeSchema
+>;
+
+export const autonomousSourcingRolePersonasWriteRequestedEventName =
+  "provena/autonomous-sourcing-role-personas.write.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_persona_writing` is the producer for this event, for a
+ * round that needs its Role's personas written. `recordId` is the
+ * `app.autonomous_sourcing_persona_runs.id`; the brief, the companies, the lessons and the
+ * personas stay off this envelope and are reloaded from the pinned run in the claim.
+ */
+export const autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingRolePersonasWriteRequestedEnvelope = z.infer<
+  typeof autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema
+>;
+
+export const marketHeadcountBackfillRequestedEventName =
+  "provena/market-headcount.backfill.requested.v1" as const;
+
+/**
+ * `private.prepare_market_headcount_backfill` and
+ * `private.queue_market_headcount_backfill_runs` are the producers for this event.
+ * `recordId` is the pending `backfill-market-headcount-v1` job run id, and
+ * `causationId` names the outbox event of the job the continuation follows, which is
+ * null for the first job of a request. A company name, an industry, a headcount point
+ * and the credits spent stay off this envelope and are reloaded from the request, its
+ * fetches and the market tables in the claim.
+ */
+export const marketHeadcountBackfillRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.uuid().nullable(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketHeadcountBackfillRequestedEnvelope = z.infer<
+  typeof marketHeadcountBackfillRequestedEnvelopeSchema
+>;
+
+export const marketCompanyRefreshRequestedEventName =
+  "provena/market-company.refresh.requested.v1" as const;
+
+/**
+ * `private.enqueue_market_data_refresh` is the producer for this event, once for each
+ * tracked market company the day's cap pays for, and `private.queue_market_refresh_snapshots`
+ * is a second producer with the identical payload, once for each company a manual run
+ * queues. `recordId` is the pending
+ * `refresh-market-company-v1` job run id. The company is the job's subject, so its name,
+ * domain, Exa id and every figure Exa returns stay off this envelope and are reloaded
+ * from the market tables in the claim.
+ */
+export const marketCompanyRefreshRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketCompanyRefreshRequestedEnvelope = z.infer<
+  typeof marketCompanyRefreshRequestedEnvelopeSchema
+>;
+
+export const marketCompanyTrackRequestedEventName =
+  "provena/market-company.track.requested.v1" as const;
+
+/**
+ * `private.queue_market_tracking_request` is the producer for this event, called by
+ * `private.request_market_company_tracking` for a Member and by
+ * `private.request_market_company_peer_tracking` for a job. `recordId` is the pending
+ * `track-market-company-v1` job run id. The request is the job's subject, so the company's
+ * name and domain, a peer's Crustdata id and every Exa answer stay off this envelope and are
+ * reloaded from the tracking request in the claim.
+ */
+export const marketCompanyTrackRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketCompanyTrackRequestedEnvelope = z.infer<
+  typeof marketCompanyTrackRequestedEnvelopeSchema
+>;
+
+export const personProfileRefreshRequestedEventName =
+  "provena/person-profile-refresh.requested.v1" as const;
+
+/**
+ * `private.queue_person_profile_refresh` is the producer for this event, called by
+ * `private.request_person_profile_refresh` for a Member and by
+ * `private.request_person_profile_refresh_for_pool_match` for the talent pool; the hourly Ready pool queue
+ * writes no event, because the function's own cron claims its requests. `recordId` is the pending
+ * `app.person_profile_refreshes` id. The person, the Role and every profile stay off this envelope and
+ * are reloaded by the claim and the begin door, so the event only wakes the function.
+ */
+export const personProfileRefreshRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type PersonProfileRefreshRequestedEnvelope = z.infer<
+  typeof personProfileRefreshRequestedEnvelopeSchema
+>;
+
+export const roleTalentStudyRequestedEventName =
+  "provena/role-talent-study.requested.v1" as const;
+
+/**
+ * `private.queue_role_talent_study` is the producer for this event, called by
+ * `private.request_role_talent_study_for_member` for a Member; the worker's sweep writes no event, because
+ * the function's own cron claims its studies. `recordId` is the queued `app.role_talent_studies` id. The
+ * brief, the companies compared with and every figure of a study stay in PostgreSQL and are reloaded by the
+ * claim, so the event only wakes the function.
+ */
+export const roleTalentStudyRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type RoleTalentStudyRequestedEnvelope = z.infer<
+  typeof roleTalentStudyRequestedEnvelopeSchema
+>;
+
+export const roleTargetRankingRequestedEventName =
+  "provena/role-target-ranking.requested.v1" as const;
+
+/**
+ * `private.queue_role_target_ranking_request` is the producer for this event, called by the worker door
+ * and the Member door that request a ranking. `recordId` is the `app.role_target_ranking_requests` id.
+ * The brief, the study and every figure of a ranking stay in PostgreSQL and are read by the run, which
+ * also settles every request it finds pending, so the event only wakes the function.
+ */
+export const roleTargetRankingRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type RoleTargetRankingRequestedEnvelope = z.infer<
+  typeof roleTargetRankingRequestedEnvelopeSchema
+>;
+
+export const marketNewsResearchRequestedEventName =
+  "provena/market-news.research.requested.v1" as const;
+
+/**
+ * `private.enqueue_market_news_research` is the producer for this event, once for each industry
+ * or company the day's research covers. `recordId` is the pending `research-market-news-v1` job
+ * run id. The subject is the task the job belongs to, so the industry label, the company's name
+ * and domain and everything the research model returns stay off this envelope and are reloaded
+ * from the market tables in the claim.
+ */
+export const marketNewsResearchRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketNewsResearchRequestedEnvelope = z.infer<
+  typeof marketNewsResearchRequestedEnvelopeSchema
+>;
+
+export const marketRefreshRequestedEventName =
+  "provena/market-refresh.requested.v1" as const;
+
+/**
+ * `private.queue_market_refresh_request_job` is the producer for this event, called by
+ * `private.request_market_refresh` for a Member's manual run and by
+ * `private.open_scheduled_market_refresh` for the day's scheduled run. `recordId` is the
+ * pending `run-market-refresh-request-v1` job run id. The run is the job's subject, so the
+ * Member who asked, the estimate, the counts and every company stay off this envelope and are
+ * reloaded from the market refresh request in the claim.
+ */
+export const marketRefreshRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.null(),
+    outboxEventId: z.uuid(),
+    roleId: z.null(),
+  })
+  .strict();
+
+export type MarketRefreshRequestedEnvelope = z.infer<
+  typeof marketRefreshRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -440,6 +1082,110 @@ export type TriageReplySendRequestedEnvelope = z.infer<
   typeof triageReplySendRequestedEnvelopeSchema
 >;
 
+export const calcomConnectionSetupRequestedEventName =
+  "provena/calcom.connection.setup.requested.v1" as const;
+
+/**
+ * Written by the booking connect doors (`private.request_booking_connection_setup`
+ * and `private.request_booking_teardown`) whenever a hiring manager's booking
+ * connection, of any provider, has setup or teardown work to do. The event keeps
+ * its cal.com name until the cal.com wrappers are dropped. `recordId` is the
+ * `app.provider_connections.id`; the worker claims the work and reads the
+ * encrypted credential inside the step that calls cal.com, so the event
+ * carries only the owning Company.
+ */
+export const calcomConnectionSetupRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type CalcomConnectionSetupRequestedEnvelope = z.infer<
+  typeof calcomConnectionSetupRequestedEnvelopeSchema
+>;
+
+export const bookingSyncRequestedEventName =
+  "provena/booking.sync.requested.v1" as const;
+
+/**
+ * Written by `private.request_booking_sync` when an authenticated Google
+ * Calendar push ping says a connected calendar changed, at most once while
+ * that account's `sync_requested_at` is set, and by
+ * `private.request_due_google_calendar_syncs` for a connection due a sync.
+ * `recordId` is the `app.provider_connections.id`; the worker claims the sync
+ * and reads the encrypted token and the event list inside its own steps, so
+ * the event carries only the owning Company.
+ */
+export const bookingSyncRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.null(),
+  })
+  .strict();
+
+export type BookingSyncRequestedEnvelope = z.infer<
+  typeof bookingSyncRequestedEnvelopeSchema
+>;
+
+export const landingSearchNotifyRequestedEventName =
+  "provena/landing-search.notify.requested.v1" as const;
+
+/** The intake door enqueues only the request row id. Contact details stay in PostgreSQL. */
+export const landingSearchNotifyRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export const calcomBookingAlertRequestedEventName =
+  "provena/calcom.booking.alert.requested.v1" as const;
+
+/**
+ * Written by `private.request_meeting_booking_alert` when a kept booking is
+ * booked or cancelled. `recordId` is the `app.meeting_booking_alerts.id`; the
+ * candidate's name and the meeting time are read inside the worker's claim.
+ */
+export const calcomBookingAlertRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type CalcomBookingAlertRequestedEnvelope = z.infer<
+  typeof calcomBookingAlertRequestedEnvelopeSchema
+>;
+
+export type LinkedInReplySendRequestedEnvelope = z.infer<
+  typeof linkedInReplySendRequestedEnvelopeSchema
+>;
+
+export const linkedInReplySendRequestedEventName =
+  "provena/linkedin-reply.send.requested.v1" as const;
+/**
+ * `recordId` is the `app.linkedin_triage_replies.id`. The Member's text, the
+ * original sender account and the provider conversation are frozen on that row
+ * before the event exists; the event carries none of them.
+ */
+export const linkedInReplySendRequestedEnvelopeSchema =
+  triageClassificationRunRequestedEnvelopeSchema;
 export const interestedReplyNotifyRequestedEventName =
   "provena/interested-reply.notify.requested.v1" as const;
 
@@ -587,6 +1333,76 @@ export type OutboxEventRegistryEntry = Readonly<{
  * fresh, so two registered Triage names sat outside the union unnoticed.
  */
 const outboxEventRegistrySource = {
+  [candidateCompensationRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: candidateCompensationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingCycleRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingFitJudgeReplayRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingFitJudgeReplayRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingJudgeReplayRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingJudgeReplayRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingLearningsUpdateRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingPersonaAdvanceRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingPersonaAdvanceRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingPersonaCycleRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingPersonaCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingRolePersonasWriteRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingRolePersonasWriteRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingTargetCompanyConfirmRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingTargetListBuildRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [landingSearchNotifyRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: landingSearchNotifyRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [bookingSyncRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: bookingSyncRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/calcom.booking.alert.requested.v1": Object.freeze({
+    lane: "integration",
+    schema: calcomBookingAlertRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/calcom.connection.setup.requested.v1": Object.freeze({
+    lane: "integration",
+    schema: calcomConnectionSetupRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
     lane: "bulk",
     schema: campaignCopyDraftRequestedEnvelopeSchema,
@@ -595,6 +1411,31 @@ const outboxEventRegistrySource = {
   "provena/company-brain.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: companyBrainGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextBrainBuildRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextBrainBuildRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextBrainComposeRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextBrainComposeRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextItemExtractionRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: contextItemExtractionRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextItemRemovedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: contextItemRemovedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [contextRequestQueuedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: contextRequestQueuedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/enrollment.resume.requested.v1": Object.freeze({
@@ -617,6 +1458,51 @@ const outboxEventRegistrySource = {
     schema: linkedinImportRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [linkedInAdmissionRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: linkedInAdmissionRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInEnrollmentAdmittedEventName]: Object.freeze({
+    lane: "integration",
+    schema: linkedInEnrollmentAdmittedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInReplySendRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: linkedInReplySendRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [linkedInStagePrepareRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: linkedInStagePrepareRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketCompanyRefreshRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketCompanyRefreshRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketCompanyTrackRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: marketCompanyTrackRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketHeadcountBackfillRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketHeadcountBackfillRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketNewsResearchRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketNewsResearchRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketRefreshRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: marketRefreshRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   [messageDraftGenerateRequestedEventName]: Object.freeze({
     lane: "interactive",
     schema: messageDraftGenerateRequestedEnvelopeSchema,
@@ -625,6 +1511,11 @@ const outboxEventRegistrySource = {
   "provena/outbox.scan.requested.v1": Object.freeze({
     lane: "recovery",
     schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [personProfileRefreshRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: personProfileRefreshRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/provider-command.execute.requested.v1": Object.freeze({
@@ -670,6 +1561,16 @@ const outboxEventRegistrySource = {
   "provena/role-sending.setup.requested.v1": Object.freeze({
     lane: "interactive",
     schema: roleSendingSetupRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [roleTalentStudyRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: roleTalentStudyRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [roleTargetRankingRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: roleTargetRankingRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/sending.reconcile.requested.v1": Object.freeze({

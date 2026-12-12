@@ -1,5 +1,13 @@
 import "server-only";
 
+export {
+  createInstantlyMailboxOAuth,
+  createInstantlyMailboxDisconnect,
+  unavailableMailboxOAuth,
+  type InstantlyMailboxOAuthOptions,
+  type InstantlyMailboxOAuthTelemetryEvent,
+} from "./oauth.ts";
+
 import type {
   SendingCampaignPort,
   SendingInfrastructurePort,

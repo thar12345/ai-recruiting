@@ -19,9 +19,9 @@ import type {
 } from "@/features/roles/sourcing-results-view-model";
 
 /**
- * What `GET /api/roles/{roleId}/sourcing/cards` answers: one page of a band's
- * cards, as the chat's candidate cards read them (`Show more`). The server and
- * the browser both import this file, so it carries no server-only code. The
+ * One page of a band's cards, as the chat's pack panel reads them (`Show more`).
+ * The server and the browser both import this file, so it carries no
+ * server-only code. The
  * browser parses every answer with it, because a profile is personal data drawn
  * into the page and its photo and links are followed.
  *
@@ -37,6 +37,10 @@ const httpsUrl = z
   .refine(
     (value) => URL.canParse(value) && new URL(value).protocol === "https:",
   );
+
+/** The most Role Brain anti-patterns a results read offers as rejection
+ * reasons. A rejection can cite each once, so this also bounds its picks. */
+export const sourcingRejectionBrainReasonMaximum = 100;
 
 const decisionSchema = z.strictObject({
   action: z.enum(["approve", "reject"]),
@@ -168,7 +172,7 @@ const reviewRunSchema = z.strictObject({
           text: z.string().min(1),
         }),
       )
-      .max(100),
+      .max(sourcingRejectionBrainReasonMaximum),
     brainVersionId: uuid.nullable(),
     standardCatalogVersion: z.number().int().min(0),
     standards: z.array(z.enum(candidateReviewStandardReasonCodes)).max(20),

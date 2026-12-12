@@ -16,7 +16,10 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-import type { DismissUnmatchedReplyActionState } from "../triage-action-state";
+import type {
+  DismissUnmatchedReplyActionState,
+  DismissUnmatchedReplyInput,
+} from "../triage-action-state";
 import { dismissUnmatchedReplyAction } from "../triage-unmatched-actions";
 import type { TriageDecisionDialogProps } from "./decision-dialog-props";
 import {
@@ -40,6 +43,8 @@ function refusalText(
   switch (code) {
     case "note_too_long":
       return t("decisions.textTooLong", { max: unmatchedDismissNoteMaxLength });
+    case "linkedin_control_incomplete":
+      return t("errors.linkedinControlIncomplete");
     case "not_enabled":
       return t("errors.notEnabled");
     case "not_found":
@@ -51,6 +56,16 @@ function refusalText(
   }
 }
 
+type HistoricalDismissal = Readonly<{
+  replyMessageId: string;
+  expectedLockVersion: number;
+  submit: (
+    input: DismissUnmatchedReplyInput,
+  ) => Promise<DismissUnmatchedReplyActionState>;
+}>;
+type DismissDialogProps = TriageDecisionDialogProps &
+  Readonly<{ historical?: HistoricalDismissal }>;
+
 function DismissForm({
   model,
   onConflict,
@@ -59,7 +74,8 @@ function DismissForm({
   onReload,
   onSettled,
   pending,
-}: Omit<TriageDecisionDialogProps, "open" | "returnFocusRef"> & {
+  historical,
+}: Omit<DismissDialogProps, "open" | "returnFocusRef"> & {
   onPendingChange: (pending: boolean) => void;
   pending: boolean;
 }) {
@@ -68,6 +84,8 @@ function DismissForm({
   const countId = useId();
   const tooLongId = useId();
   const { thread } = model;
+  const lockVersion =
+    historical?.expectedLockVersion ?? thread.triageLockVersion;
   const [note, setNote] = useState("");
   const [error, setError] = useState<InlineError | null>(null);
   // The version a refused press held: after Reload the confirm waits for the
@@ -80,8 +98,7 @@ function DismissForm({
   const trimmedLength = [...note.trim()].length;
   const tooLong = trimmedLength > unmatchedDismissNoteMaxLength;
   const conflicted =
-    error?.kind === "conflict" ||
-    conflictedVersion === thread.triageLockVersion;
+    error?.kind === "conflict" || conflictedVersion === lockVersion;
 
   /**
    * One key per intent: retrying `unavailable` reuses it; another note, a
@@ -90,8 +107,9 @@ function DismissForm({
    */
   function intentKey(): string {
     const discriminator = JSON.stringify([
+      historical?.replyMessageId ?? thread.latestReplyMessageId,
       note.trim(),
-      thread.triageLockVersion,
+      lockVersion,
     ]);
     if (intent.current?.discriminator !== discriminator) {
       intent.current = { discriminator, key: crypto.randomUUID() };
@@ -105,9 +123,9 @@ function DismissForm({
     onPendingChange(true);
     let state: DismissUnmatchedReplyActionState;
     try {
-      state = await dismissUnmatchedReplyAction({
+      state = await (historical?.submit ?? dismissUnmatchedReplyAction)({
         conversationId: thread.conversationId,
-        expectedLockVersion: thread.triageLockVersion,
+        expectedLockVersion: lockVersion,
         idempotencyKey: intentKey(),
         note,
       });
@@ -122,7 +140,7 @@ function DismissForm({
         return;
       case "conflict":
         intent.current = null;
-        setConflictedVersion(thread.triageLockVersion);
+        setConflictedVersion(lockVersion);
         setError({ kind: "conflict", name: state.lastActorDisplayName });
         onConflict({ changedByDisplayName: state.lastActorDisplayName });
         return;
@@ -259,7 +277,7 @@ export function NotACandidateDialog({
   open,
   returnFocusRef,
   ...props
-}: TriageDecisionDialogProps) {
+}: DismissDialogProps) {
   const [pending, setPending] = useState(false);
   return (
     <Dialog
@@ -278,6 +296,10 @@ export function NotACandidateDialog({
       >
         {open ? (
           <DismissForm
+            key={
+              props.historical?.replyMessageId ??
+              props.model.thread.latestReplyMessageId
+            }
             {...props}
             onPendingChange={setPending}
             pending={pending}

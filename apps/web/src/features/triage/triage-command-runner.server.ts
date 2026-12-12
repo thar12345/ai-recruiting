@@ -2,7 +2,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import type { TriageActor } from "@provena/application";
+import {
+  LinkedInControlInventoryIncompleteError,
+  type TriageActor,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { refresh, revalidatePath } from "next/cache";
@@ -23,6 +26,8 @@ export type TriageOperation =
   | "decline"
   | "discard_reply_draft"
   | "dismiss_unmatched"
+  | "resolve_linkedin_review"
+  | "review_historical_reply"
   | "link_unmatched"
   | "load_card_preview"
   | "load_note_draft"
@@ -32,6 +37,7 @@ export type TriageOperation =
   | "request_note_draft"
   | "request_reply_draft"
   | "search_unmatched"
+  | "send_linkedin_reply"
   | "send_reply"
   | "submit"
   | "withdraw_submission"
@@ -72,6 +78,7 @@ export async function runTriageCommand<State>(
     correlationId: string,
   ) => Promise<State>,
   onThrow: State,
+  onLinkedInControlIncomplete: State = onThrow,
 ): Promise<State> {
   const correlationId = randomUUID();
   let database: Database | undefined;
@@ -84,12 +91,14 @@ export async function runTriageCommand<State>(
       { actorAuthUserId: member.authUserId, actorMemberId: member.id },
       correlationId,
     );
-  } catch {
+  } catch (error) {
     webLogger.error(
       { correlation_id: correlationId, operation },
       "triage_command_failed",
     );
-    return onThrow;
+    return error instanceof LinkedInControlInventoryIncompleteError
+      ? onLinkedInControlIncomplete
+      : onThrow;
   } finally {
     await database?.close().catch(() => undefined);
   }

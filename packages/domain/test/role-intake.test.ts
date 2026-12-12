@@ -10,6 +10,9 @@ import {
   normalizeRoleIntake,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
+  roleWeeklyApprovalTargetDefault,
+  roleWeeklyApprovalTargetMaximum,
+  roleWeeklyApprovalTargetMinimum,
 } from "../src/index.js";
 
 describe("Role Company selection normalization", () => {
@@ -448,6 +451,18 @@ describe("Role intake normalization", () => {
       "https://provena.cal.com/team/interview#availability",
       "https://provena.cal.com/team/interview#availability",
     ],
+    [
+      "https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ2Ex_ample-1",
+      "https://calendar.google.com/calendar/appointments/schedules/AcZssZ2Ex_ample-1",
+    ],
+    [
+      "https://Calendar.Google.com/calendar/appointments/schedules/AcZssZ2Example/?gv=true",
+      "https://calendar.google.com/calendar/appointments/schedules/AcZssZ2Example/?gv=true",
+    ],
+    [
+      "https://calendar.app.google/Ab12Cd34Ef",
+      "https://calendar.app.google/Ab12Cd34Ef",
+    ],
   ])("accepts and canonicalizes %s", (schedulingUrl, expected) => {
     expect(normalized({ schedulingUrl }).schedulingUrl).toBe(expected);
   });
@@ -470,6 +485,13 @@ describe("Role intake normalization", () => {
     "https://cal.com",
     "https://calendly.com/",
     "https://cal.com/sarah chen",
+    "https://calendar.google.com/calendar/u/0/r/week",
+    "https://calendar.google.com/calendar/appointments/schedules/",
+    "https://calendar.google.com/appointments/schedules/AcZssZ2Example",
+    "https://calendar.google.com/calendar/appointments/schedules/AcZss/extra",
+    "https://team.calendar.google.com/calendar/appointments/schedules/AcZss",
+    "https://calendar.app.google/",
+    "https://calendar.app.google.evil.example/Ab12Cd34Ef",
     "not a url",
     42,
   ])("rejects the non-scheduling URL %s", (schedulingUrl) => {
@@ -483,6 +505,20 @@ describe("Role intake normalization", () => {
       ok: false,
     });
     expect(JSON.stringify(result)).not.toContain(String(schedulingUrl));
+  });
+
+  it("starts a Role on a default target the normalizer accepts", () => {
+    expect(roleWeeklyApprovalTargetDefault).toBe(3);
+    expect(roleWeeklyApprovalTargetDefault).toBeGreaterThanOrEqual(
+      roleWeeklyApprovalTargetMinimum,
+    );
+    expect(roleWeeklyApprovalTargetDefault).toBeLessThanOrEqual(
+      roleWeeklyApprovalTargetMaximum,
+    );
+    expect(
+      normalized({ weeklyApprovalTarget: roleWeeklyApprovalTargetDefault })
+        .weeklyApprovalTarget,
+    ).toBe(roleWeeklyApprovalTargetDefault);
   });
 
   it.each([1, 3, 50])("accepts weekly target %i", (weeklyApprovalTarget) => {

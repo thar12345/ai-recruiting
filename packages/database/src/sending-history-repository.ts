@@ -112,7 +112,6 @@ const resourceKinds = new Set<SendingHistoryResourceKind>([
   "inbound",
   "outbound",
 ]);
-const observationKinds = new Set(["bounce", "reply", "send", "unsubscribe"]);
 
 type CursorState = Readonly<{
   cursor: string | null;
@@ -721,7 +720,7 @@ export function createSendingHistoryRepository(
         !uuidPattern.test(input.providerConnectionId) ||
         !uuidPattern.test(input.correlationId) ||
         (input.deliveryId !== null && !uuidPattern.test(input.deliveryId)) ||
-        !observationKinds.has(input.kind) ||
+        !["reply", "unattributed_inbound"].includes(input.kind) ||
         !/^[0-9a-f]{64}$/u.test(input.evidenceSha256) ||
         !validDate(input.occurredAt) ||
         !validDate(input.resourceCreatedAt) ||
@@ -766,13 +765,30 @@ export function createSendingHistoryRepository(
             ${input.replyContent.replySenderAddress}::pg_catalog.text,
             ${input.replyContent.addressDiffers}::pg_catalog.bool
           ) as recorded
-          cross join lateral private.load_sending_observation_route(
+          left join lateral private.load_sending_observation_route(
             recorded.observation_id
-          ) as route
+          ) as route on true
         `,
         ),
         createError,
       );
+      if (row.outcome === "ignored") {
+        if (
+          !exactKeys(row, [
+            "applicationState",
+            "kind",
+            "observationId",
+            "outcome",
+            "sequenceEnrollmentId",
+          ]) ||
+          row.observationId !== null ||
+          row.applicationState !== null ||
+          row.kind !== null ||
+          row.sequenceEnrollmentId !== null
+        )
+          throw createError("invalid_result");
+        return Object.freeze({ outcome: "ignored" as const });
+      }
       if (
         !exactKeys(row, [
           "applicationState",
@@ -790,7 +806,7 @@ export function createSendingHistoryRepository(
           String(row.outcome),
         ) ||
         typeof row.kind !== "string" ||
-        !observationKinds.has(row.kind) ||
+        !["reply", "unattributed_inbound"].includes(row.kind) ||
         (row.sequenceEnrollmentId !== null &&
           (typeof row.sequenceEnrollmentId !== "string" ||
             !uuidPattern.test(row.sequenceEnrollmentId)))
@@ -862,7 +878,7 @@ export function createSendingHistoryRepository(
               where outcome in ('recorded','attribution_pending','conflict')
             ))::int4 as "observationsPersisted",
             1 / case when pg_catalog.count(*) filter (
-              where outcome in ('recorded','attribution_pending','conflict','duplicate')
+              where outcome in ('recorded','attribution_pending','conflict','duplicate','ignored')
             ) = pg_catalog.count(*) then 1 else 0 end as "outcomeGuard"
             from reduced
           `,
@@ -928,7 +944,7 @@ export function createSendingHistoryRepository(
             ))::int4 as "observationsPersisted",
             1 / case when pg_catalog.count(*) filter (
               where outcome in (
-                'recorded', 'attribution_pending', 'conflict', 'duplicate'
+                'recorded', 'attribution_pending', 'conflict', 'duplicate', 'ignored'
               )
             ) = pg_catalog.count(*) then 1 else 0 end as "outcomeGuard"
           from recorded

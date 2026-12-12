@@ -5,11 +5,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import messages from "../../../../messages/en.json";
 import type {
   SubmissionClientState,
   SubmissionDeliveryView,
   TriageThreadMessage,
   TriageThreadView,
+  TriageEmailThreadView,
+  TriageLinkedInThreadView,
+  TriageThreadActionRow,
 } from "@provena/application";
 import type { TriageThreadFacts } from "@provena/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,8 +55,16 @@ const replyActions = vi.hoisted(() => ({
   sendTriageReplyAction: vi.fn(),
 }));
 vi.mock("@/features/triage/triage-reply-actions", () => replyActions);
+const linkedInReplyActions = vi.hoisted(() => ({
+  sendLinkedInTriageReplyAction: vi.fn(),
+}));
+vi.mock(
+  "@/features/triage/triage-linkedin-reply-actions",
+  () => linkedInReplyActions,
+);
 const unmatchedActions = vi.hoisted(() => ({
   dismissUnmatchedReplyAction: vi.fn(),
+  reviewHistoricalReplyAction: vi.fn(),
   linkUnmatchedReplyAction: vi.fn(),
   searchUnmatchedLinkCandidatesAction: vi.fn(),
 }));
@@ -72,6 +84,11 @@ vi.mock("@/features/triage/components/triage-refresher", () => ({
 }));
 
 vi.mock("server-only", () => ({}));
+import type {
+  LinkedInReplyBlockReason,
+  LinkedInReplyPanel,
+  LinkedInReplySendView,
+} from "../linkedin-reply-view-model";
 import { toTriageMessageBodies } from "../message-body-data";
 
 import englishMessages from "../../../../messages/en.json";
@@ -146,8 +163,8 @@ const reply = message({
 
 function thread(
   factOverrides: Partial<TriageThreadFacts> = {},
-  overrides: Partial<TriageThreadView> = {},
-): TriageThreadView {
+  overrides: Partial<TriageEmailThreadView> = {},
+): TriageEmailThreadView {
   const threadFacts = facts(factOverrides);
   return {
     acknowledgement: { handoffState: null, outcome: null, refused: false },
@@ -223,6 +240,7 @@ function thread(
       unattributedInboundOpen: false,
     },
     personId: "c0000000-0000-4000-8000-000000000005",
+    channel: "email",
     receivingMailboxAddress: "sarah@example.test",
     roleId,
     roleTitle: "Sr SDR",
@@ -239,7 +257,17 @@ function ready(
   view: TriageThreadView,
   at = generatedAt,
 ): TriageRegionData<TriageThreadViewModel> {
-  return { status: "ready", view: toTriageThreadView(view, at) };
+  return {
+    status: "ready",
+    view: {
+      ...toTriageThreadView(view, at),
+      historicalReviews: {
+        status: "ready",
+        triageLockVersion: view.triageLockVersion,
+        replies: [],
+      },
+    },
+  };
 }
 
 function renderPane(
@@ -1224,6 +1252,10 @@ describe("linking and dismissing an unmatched reply (§K, TS45–TS47, U1–U6)"
       "This reply came through a different Instantly connection from Jay Patel's sequence, so it cannot be linked here.",
     ],
     ["unavailable", "That did not save. Try again."],
+    [
+      "linkedin_control_incomplete",
+      messages.Product.Triage.errors.linkedinControlIncomplete,
+    ],
   ])("names the refusal %s in the confirm", async (code, text) => {
     unmatchedActions.linkUnmatchedReplyAction.mockResolvedValue({
       code,
@@ -1737,7 +1769,7 @@ describe("Decline and Not interested (§G, §H, flows D1–D5, N1–N3)", () => 
   } as const;
   const antiPatternId = "c0000000-0000-4000-8000-0000000000a1";
 
-  function decidable(overrides: Partial<TriageThreadView> = {}) {
+  function decidable(overrides: Partial<TriageEmailThreadView> = {}) {
     return thread(
       {},
       {
@@ -2108,9 +2140,9 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
   const sendId = "c0000000-0000-4000-8000-0000000000aa";
 
   function replyThread(
-    actionRow: Partial<TriageThreadView["actionRow"]> = {},
-    overrides: Partial<TriageThreadView> = {},
-  ): TriageThreadView {
+    actionRow: Partial<TriageThreadActionRow> = {},
+    overrides: Partial<TriageEmailThreadView> = {},
+  ): TriageEmailThreadView {
     return thread(
       { currentLabelSource: "member" },
       {
@@ -2157,10 +2189,8 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
   }
 
   function send(
-    overrides: Partial<
-      NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
-    >,
-  ): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+    overrides: Partial<NonNullable<TriageThreadActionRow["latestReplySend"]>>,
+  ): NonNullable<TriageThreadActionRow["latestReplySend"]> {
     return {
       ambiguous: false,
       bodyText: null,
@@ -2513,9 +2543,9 @@ describe("approved client intro in Triage (OS24–OS27)", () => {
   };
 
   function introThread(
-    actionOverrides: Partial<TriageThreadView["actionRow"]> = {},
-    overrides: Partial<TriageThreadView> = {},
-  ): TriageThreadView {
+    actionOverrides: Partial<TriageThreadActionRow> = {},
+    overrides: Partial<TriageEmailThreadView> = {},
+  ): TriageEmailThreadView {
     const base = thread({
       closeOutcome: "submitted",
       currentLabelSource: "member",
@@ -2565,10 +2595,8 @@ describe("approved client intro in Triage (OS24–OS27)", () => {
   }
 
   function introSend(
-    overrides: Partial<
-      NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
-    >,
-  ): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+    overrides: Partial<NonNullable<TriageThreadActionRow["latestReplySend"]>>,
+  ): NonNullable<TriageThreadActionRow["latestReplySend"]> {
     return {
       ambiguous: false,
       bodyText: null,
@@ -2907,5 +2935,456 @@ describe("stored sequence HTML presentation", () => {
     expect(collapsed).not.toHaveTextContent("<p>");
     fireEvent.click(collapsed);
     expect(screen.getByText("Earlier structured step")).toBeVisible();
+  });
+});
+
+describe("historical reply ownership review", () => {
+  const oldMessageId = "c0000000-0000-4000-8000-000000000090";
+  const firstEnrollmentId = "c0000000-0000-4000-8000-000000000091";
+  const secondEnrollmentId = "c0000000-0000-4000-8000-000000000092";
+  function historicalView() {
+    const view = toTriageThreadView(
+      thread(
+        {
+          triageState: "handled",
+          handledAt: generatedAt,
+          closeOutcome: "declined",
+        },
+        {
+          messages: [
+            {
+              ...reply,
+              messageId: oldMessageId,
+              body: "An earlier ambiguous reply",
+            },
+            reply,
+          ],
+        },
+      ),
+      generatedAt,
+    );
+    return {
+      ...view,
+      historicalReviews: {
+        status: "ready" as const,
+        triageLockVersion: 12,
+        replies: [
+          {
+            replyMessageId: oldMessageId,
+            receivedAt: generatedAt,
+            senderAddress: "dana@example.test",
+            mailboxAddress: "sarah@example.test",
+            candidates: [
+              {
+                enrollmentId: firstEnrollmentId,
+                candidacyId: "c0000000-0000-4000-8000-000000000001",
+                roleId,
+                roleTitle: "Earlier role",
+                companyName: "Warp",
+                candidateName: "Dana Fox",
+                enrolledAt: generatedAt,
+              },
+              {
+                enrollmentId: secondEnrollmentId,
+                candidacyId: "c0000000-0000-4000-8000-000000000001",
+                roleId,
+                roleTitle: "Later role",
+                companyName: "Warp",
+                candidateName: "Dana Fox",
+                enrolledAt: generatedAt,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+  it("reviews an older message on a handled thread using the exact historical enrollment", async () => {
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "reviewed",
+      conversationId,
+      triageLockVersion: 13,
+      decision: "link",
+    });
+    const view = historicalView();
+    renderPane({ status: "ready", view });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Dana Fox on Earlier role" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Link this reply to Dana Fox?",
+    });
+    expect(dialog).toHaveTextContent("Earlier role");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(unmatchedActions.reviewHistoricalReplyAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          replyMessageId: oldMessageId,
+          expectedLockVersion: 12,
+          decision: { kind: "link", enrollmentId: firstEnrollmentId },
+        }),
+      ),
+    );
+    expect(view.thread.latestReplyMessageId).toBe(reply.messageId);
+    expect(unmatchedActions.linkUnmatchedReplyAction).not.toHaveBeenCalled();
+  });
+  it("keeps the link destination available after the source conversation disappears", async () => {
+    const targetId = "c0000000-0000-4000-8000-000000000099";
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "reviewed",
+      conversationId: targetId,
+      triageLockVersion: 13,
+      decision: "link",
+    });
+    const rendered = renderPane({ status: "ready", view: historicalView() });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Dana Fox on Earlier role" }),
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "Link this reply to Dana Fox?" }),
+      ).getByRole("button", { name: "Link" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", {
+          name: englishMessages.Product.Triage.unmatched.link.openThread,
+        }),
+      ).toHaveAttribute("href", `/triage?thread=${targetId}`),
+    );
+    rendered.rerender(
+      <ThreadPane
+        listHref="/triage"
+        thread={{ status: "not_found" }}
+        threadId={conversationId}
+      />,
+    );
+    expect(
+      screen.getByRole("link", {
+        name: englishMessages.Product.Triage.unmatched.link.openThread,
+      }),
+    ).toHaveAttribute("href", `/triage?thread=${targetId}`);
+    expect(screen.getByRole("status")).toHaveTextContent("Linked to Dana Fox.");
+  });
+  it.each(["unavailable", "missing"] as const)(
+    "blocks ordinary unmatched actions when the historical review state is %s",
+    async (state) => {
+      const view = toTriageThreadView(
+        thread(
+          {
+            status: "unmatched",
+            classificationState: "not_requested",
+            currentLabel: null,
+            currentLabelSource: null,
+          },
+          {
+            availability: { ...thread().availability, unmatchedLinking: true },
+            candidacyId: null,
+            candidate: null,
+            personId: null,
+          },
+        ),
+        generatedAt,
+      );
+      renderPane({
+        status: "ready",
+        view:
+          state === "missing"
+            ? view
+            : { ...view, historicalReviews: { status: "unavailable" } },
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        englishMessages.Product.Triage.historicalReview.unavailable,
+      );
+      expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Not a candidate" }),
+      ).not.toBeInTheDocument();
+      expect(
+        unmatchedActions.searchUnmatchedLinkCandidatesAction,
+      ).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: englishMessages.Product.Triage.actions.reload,
+        }),
+      );
+      expect(refresher.refreshNow).toHaveBeenCalled();
+    },
+  );
+  it("dismisses only the selected older message and retains the note", async () => {
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "reviewed",
+      conversationId,
+      triageLockVersion: 13,
+      decision: "dismiss",
+    });
+    renderPane({ status: "ready", view: historicalView() });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Not a candidate" }));
+    const dialog = screen.getByRole("dialog", { name: "Not a candidate" });
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Why (optional)" }),
+      { target: { value: " Earlier email reviewed " } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(unmatchedActions.reviewHistoricalReplyAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          replyMessageId: oldMessageId,
+          expectedLockVersion: 12,
+          decision: { kind: "dismiss", note: "Earlier email reviewed" },
+        }),
+      ),
+    );
+    expect(unmatchedActions.dismissUnmatchedReplyAction).not.toHaveBeenCalled();
+  });
+  it("reuses the selected-message request key on an uncertain retry", async () => {
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "error",
+      code: "unavailable",
+    });
+    renderPane({ status: "ready", view: historicalView() });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Dana Fox on Later role" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Link this reply to Dana Fox?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    await within(dialog).findByRole("alert");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(
+        unmatchedActions.reviewHistoricalReplyAction,
+      ).toHaveBeenCalledTimes(2),
+    );
+    expect(unmatchedActions.reviewHistoricalReplyAction.mock.calls[0]).toEqual(
+      unmatchedActions.reviewHistoricalReplyAction.mock.calls[1],
+    );
+  });
+});
+
+describe("a LinkedIn thread (PRO-618)", () => {
+  function linkedInThread(ownerActive = true): TriageLinkedInThreadView {
+    const linkedInMessage = (source: TriageThreadMessage) => ({
+      ...source,
+      recipientAddress: null,
+      senderAddress: null,
+      subject: null,
+    });
+    const base = thread(
+      {},
+      {
+        availability: {
+          closingDetails: true,
+          replySend: false,
+          submission: true,
+          unmatchedLinking: false,
+        },
+        messages: [linkedInMessage(message()), linkedInMessage(reply)],
+      },
+    );
+    return {
+      ...base,
+      actionRow: null,
+      channel: "linkedin",
+      ownerActive,
+      receivingMailboxAddress: null,
+      subject: null,
+      submissionInFlight: false,
+    };
+  }
+
+  function linkedInPanel(
+    block: LinkedInReplyBlockReason | null,
+    sends: readonly LinkedInReplySendView[] = [],
+  ): LinkedInReplyPanel {
+    return {
+      block,
+      latestMessageId: reply.messageId,
+      lockVersion: 9,
+      originalSenderDisplayName: "Hana Manager",
+      sends,
+      status: "ready",
+    };
+  }
+
+  function linkedInReady(
+    linkedInReply: LinkedInReplyPanel | null = null,
+    ownerActive = true,
+  ) {
+    const view = linkedInThread(ownerActive);
+    return {
+      status: "ready" as const,
+      view: {
+        ...toTriageThreadView(view, generatedAt, {
+          linkedInReply,
+          replySendEnabled: true,
+        }),
+        historicalReviews: {
+          status: "ready" as const,
+          triageLockVersion: view.triageLockVersion,
+          replies: [],
+        },
+      },
+    };
+  }
+
+  it("names the channel and the conversation without an email subject", () => {
+    renderPane(linkedInReady());
+    const region = screen.getByRole("region", { name: "Dana Fox" });
+    expect(within(region).getByText("LinkedIn")).toBeVisible();
+    expect(within(region).queryByText("Email")).toBeNull();
+    expect(
+      within(region).getByRole("heading", {
+        level: 3,
+        name: /LinkedIn conversation/u,
+      }),
+    ).toBeVisible();
+    expect(within(region).queryByText("No subject")).toBeNull();
+  });
+
+  it("keeps Reply off and opens nothing while the reply state is unknown, and offers Submit", () => {
+    renderPane(linkedInReady());
+    const reply = within(decisions()).getByRole("button", { name: "Reply" });
+    expect(reply).toHaveAttribute("aria-disabled", "true");
+    expect(reply).toHaveAccessibleDescription(
+      englishMessages.Product.Triage.linkedinReply.blocked.state_unavailable,
+    );
+    fireEvent.click(reply);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(replyActions.loadReplyDraftStateAction).not.toHaveBeenCalled();
+    const submit = within(decisions()).getByRole("button", { name: "Submit" });
+    expect(submit).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("shows the inactive-owner reason on every decision when the owner is not live", () => {
+    renderPane(linkedInReady(null, false));
+    for (const name of ["Submit", "Decline", "Reply", "Not interested"]) {
+      const button = within(decisions()).getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveAccessibleDescription(
+        englishMessages.Product.Triage.actions.reason.owner_inactive,
+      );
+    }
+  });
+
+  it.each(["reply_disabled", "authority_unavailable"] as const)(
+    "says replies from LinkedIn conversations are not available yet (%s) and never implies a send",
+    (block) => {
+      renderPane(linkedInReady(linkedInPanel(block)));
+      const reply = within(decisions()).getByRole("button", { name: "Reply" });
+      expect(reply).toHaveAttribute("aria-disabled", "true");
+      expect(reply).toHaveAccessibleDescription(
+        englishMessages.Product.Triage.linkedinReply.blocked[block],
+      );
+      fireEvent.click(reply);
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(
+        linkedInReplyActions.sendLinkedInTriageReplyAction,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens the LinkedIn composer, not the email one, when the read allows a reply", () => {
+    renderPane(linkedInReady(linkedInPanel(null)));
+    fireEvent.click(within(decisions()).getByRole("button", { name: "Reply" }));
+    const composer = screen.getByRole("region", {
+      name: englishMessages.Product.Triage.linkedinReply.heading,
+    });
+    expect(
+      within(composer).getByRole("textbox", {
+        name: englishMessages.Product.Triage.linkedinReply.bodyLabel,
+      }),
+    ).toHaveFocus();
+    expect(screen.queryByRole("textbox", { name: "Your reply" })).toBeNull();
+    expect(replyActions.loadReplyDraftStateAction).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(composer).getByRole("button", {
+        name: englishMessages.Product.Triage.linkedinReply.cancel,
+      }),
+    );
+    expect(
+      screen.queryByRole("region", {
+        name: englishMessages.Product.Triage.linkedinReply.heading,
+      }),
+    ).toBeNull();
+    expect(
+      within(decisions()).getByRole("button", { name: "Reply" }),
+    ).toHaveFocus();
+  });
+
+  it("draws a pending send in the history and keeps Reply off while it is in flight", () => {
+    renderPane(
+      linkedInReady(
+        linkedInPanel("send_in_flight", [
+          {
+            authorDisplayName: "Ana Member",
+            bodyText: "Tuesday works.",
+            bubble: "sending",
+            createdAt: "2026-09-17T10:30:00.000Z",
+            notSentReason: null,
+            sendId: "f0000000-0000-4000-8000-000000000001",
+            sentMessageId: null,
+            settledAt: null,
+          },
+        ]),
+      ),
+    );
+    expect(
+      screen.getByRole("article", {
+        name: englishMessages.Product.Triage.linkedinReply.bubble.label.replace(
+          "{status}",
+          englishMessages.Product.Triage.linkedinReply.bubble.sending,
+        ),
+      }),
+    ).toHaveTextContent("Tuesday works.");
+    expect(
+      within(decisions()).getByRole("button", { name: "Reply" }),
+    ).toHaveAccessibleDescription(
+      englishMessages.Product.Triage.linkedinReply.blocked.send_in_flight,
+    );
+  });
+
+  it("leaves the email thread's channel, subject and Reply exactly as before", () => {
+    renderPane(
+      ready(
+        thread(
+          {},
+          {
+            messages: [message(), reply],
+          },
+        ),
+      ),
+    );
+    const region = screen.getByRole("region", { name: "Dana Fox" });
+    expect(within(region).getByText("Email")).toBeVisible();
+    expect(within(region).queryByText("LinkedIn")).toBeNull();
+    expect(within(region).queryByText("LinkedIn conversation")).toBeNull();
+    expect(
+      within(region).getByRole("heading", {
+        level: 3,
+        name: /Founding sales at Warp/u,
+      }),
+    ).toBeVisible();
   });
 });

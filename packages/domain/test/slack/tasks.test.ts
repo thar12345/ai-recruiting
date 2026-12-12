@@ -20,6 +20,10 @@ describe("task sentences", () => {
       "pending_client_chase",
       "submission_delivery_failed",
       "slack_channel_unhealthy",
+      "booking_ambiguous",
+      "candidate_meeting_cancelled",
+      "booking_connection_unhealthy",
+      "candidate_not_booked",
     ]);
     expect(Object.isFrozen(slackTaskKinds)).toBe(true);
     for (const kind of slackTaskKinds) expect(isSlackTaskKind(kind)).toBe(true);
@@ -41,6 +45,47 @@ describe("task sentences", () => {
         days: 3,
       }),
     ).toBe("Priya Shah's card has waited 3 days — chase Warp");
+    expect(
+      composeTaskSentence("candidate_not_booked", {
+        company: "Warp",
+        candidate: "Priya Shah",
+      }),
+    ).toBe(
+      "Priya Shah hasn't booked a call with Warp after three business days — follow up",
+    );
+  });
+
+  it("names the connection's booking tool, and none when unknown", () => {
+    expect(
+      composeTaskSentence("booking_ambiguous", {
+        company: "Warp",
+        provider: "Calendly",
+      }),
+    ).toBe(
+      "A Calendly booking at Warp matches more than one candidate — choose one",
+    );
+    expect(
+      composeTaskSentence("booking_ambiguous", {
+        company: "Warp",
+        provider: null,
+      }),
+    ).toBe("A booking at Warp matches more than one candidate — choose one");
+    expect(
+      composeTaskSentence("booking_connection_unhealthy", {
+        company: "Warp",
+        provider: "cal.com",
+      }),
+    ).toBe(
+      "A hiring manager's cal.com at Warp stopped syncing — send a new connect link",
+    );
+    expect(
+      composeTaskSentence("booking_connection_unhealthy", {
+        company: "Warp",
+        provider: null,
+      }),
+    ).toBe(
+      "A hiring manager's booking calendar at Warp stopped syncing — send a new connect link",
+    );
   });
 
   it.each(slackFixedPassReasons)(

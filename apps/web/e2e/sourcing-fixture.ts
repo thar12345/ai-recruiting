@@ -149,6 +149,40 @@ export async function readNewestApprovalFeedback(roleId: string) {
   );
 }
 
+/** PRO-518. The newest rejection feedback event of the Role: its code and
+ * text columns, the stored snapshot and whether its review action links it. */
+export async function readNewestRejectionFeedback(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-newest-rejection-feedback",
+    async (client) => {
+      const result = await client.query<{
+        reasonCode: string;
+        reasonText: string | null;
+        snapshot: {
+          schemaVersion: number;
+          sourceKind: string;
+          sourceText: string;
+          note: string | null;
+          reasons: readonly { kind: string; code: string | null }[];
+        };
+        linked: boolean;
+      }>(
+        `select fe.reason_code "reasonCode", fe.reason_text "reasonText",
+                fe.structured_feedback_json snapshot,
+                (ra.feedback_event_id = fe.id and ra.action = 'reject'
+                  and fe.source_id = ra.id) linked
+         from app.feedback_events fe
+         join app.review_actions ra on ra.id = fe.source_id
+         where fe.role_id = $1::uuid and fe.kind = 'cpl_rejection'
+         order by fe.recorded_at desc, fe.id desc
+         limit 1`,
+        [roleId],
+      );
+      return result.rows[0] ?? null;
+    },
+  );
+}
+
 /** The presentation context each decision on the Role stored, oldest first.
  * Null for a decision recorded without one. */
 export async function readCandidateDecisionContexts(
@@ -509,7 +543,7 @@ const emptyRoleBrainCoverage = Object.freeze({
   target_company: "not_covered",
 } satisfies Readonly<Record<RoleBrainSection, RoleBrainCoverage>>);
 
-async function ensureApprovedRoleBrain(
+export async function ensureApprovedRoleBrain(
   owner: Client,
   roleId: string,
   memberId: string,
@@ -3049,6 +3083,105 @@ export async function setCandidacyPipelineStateByFullName(
         await owner.query("rollback").catch(() => undefined);
         fail(error);
       }
+    },
+  );
+}
+
+/**
+ * PRO-527. A Candidacy published by a campaign, as the publication door
+ * leaves it, so a spec can ask what a switch to rejected answers once a
+ * Candidacy has moved past the Ready pool without driving a whole campaign.
+ */
+export async function publishCandidacyByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_candidacy_published",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const updated = await owner.query(
+          `update app.candidacies as candidacy
+           set current_pipeline_state = 'published'::app.candidate_pipeline_state,
+               lock_version = candidacy.lock_version + 1
+           from app.people as person
+           where person.id = candidacy.person_id
+             and candidacy.role_id = $1::uuid
+             and person.full_name = $2::text
+             and candidacy.current_pipeline_state = 'cpl_approved'`,
+          [roleId, fullName],
+        );
+        if (updated.rowCount !== 1) {
+          fail(new Error("Exactly one approved Candidacy should be published"));
+        }
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-527. A person's whole decision history on the Role: the Candidacy's
+ * state, every review action oldest first with whether it replaced an earlier
+ * one and whether a later one replaced it, the feedback event kinds and the
+ * pipeline moves. A switch adds rows and changes none.
+ */
+export async function readCandidateDecisionChainByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<
+  Readonly<{
+    actions: readonly Readonly<{
+      action: string;
+      replacedLater: boolean;
+      replacesEarlier: boolean;
+    }>[];
+    feedback: readonly string[];
+    history: string;
+    state: string;
+  }>
+> {
+  return withOwnerClient(
+    "provena-e2e-candidate-decision-chain",
+    async (client) => {
+      const result = await client.query<{
+        actions: {
+          action: string;
+          replacedLater: boolean;
+          replacesEarlier: boolean;
+        }[];
+        feedback: string[];
+        history: string;
+        state: string;
+      }>(
+        `select candidacy.current_pipeline_state::text state,
+          coalesce((select jsonb_agg(jsonb_build_object(
+              'action', action_row.action::text,
+              'replacedLater', exists (select 1 from app.review_actions later
+                where later.supersedes_review_action_id = action_row.id),
+              'replacesEarlier', action_row.supersedes_review_action_id is not null)
+              order by action_row.recorded_at, action_row.id)
+            from app.review_actions action_row
+            where action_row.candidacy_id = candidacy.id), '[]'::jsonb) actions,
+          coalesce((select array_agg(feedback.kind::text order by feedback.recorded_at, feedback.id)
+            from app.feedback_events feedback
+            where feedback.candidacy_id = candidacy.id), '{}') feedback,
+          coalesce((select string_agg(event.to_state::text, '>' order by event.sequence_number)
+            from app.candidate_state_events event
+            where event.candidacy_id = candidacy.id), '') history
+         from app.candidacies candidacy
+         join app.people person on person.id = candidacy.person_id
+         where candidacy.role_id = $1::uuid and person.full_name = $2::text`,
+        [roleId, fullName],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
     },
   );
 }

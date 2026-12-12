@@ -66,14 +66,18 @@ const agentToolNeverImports = {
     "SlackDecisionIngressPort",
     "SlackDecisionCorrectionPort",
     "updateSubmissionDecisionCard",
+    "switchReviewedCandidateToApproved",
+    "switchReviewedCandidateToRejected",
+    "loadCandidateDecisionSwitches",
+    "CandidateDecisionSwitchPort",
   ],
   message:
-    "An agent tool is a Member's delegate: it cannot administer Members, hold sending authority or record a client's Slack decision.",
+    "An agent tool is a Member's delegate: it cannot administer Members, hold sending authority, record a client's Slack decision or change a decision a Member made.",
 };
 
 /**
  * What an agent tool must never name outside `src/confirmation/`: the commands
- * that start a sourcing run from an approved proposal. A tool can only propose;
+ * that start a sourcing run or decide a candidate from an approved proposal. A tool can only propose;
  * starting what a Member confirmed is the confirmation subpath's job, and only
  * the web confirm action imports that. Keep this list equal to
  * `agentToolConfirmationNames` in `scripts/architecture/verify-boundaries.ts`.
@@ -81,12 +85,17 @@ const agentToolNeverImports = {
 const agentToolConfirmationImports = {
   name: "@provena/application",
   importNames: [
+    "activateRole",
+    "activateRoleForSourcing",
     "approveAndRunSourcingProposal",
+    "approveReviewedCandidate",
+    "archiveRole",
+    "rejectReviewedCandidate",
     "requestExaSourcingRun",
     "requestSourcingRun",
   ],
   message:
-    "Only the confirmation subpath may start a sourcing run; a tool can only propose.",
+    "Only the confirmation subpath may start a sourcing run, decide a candidate or change a Role's status; a tool can only propose.",
 };
 
 /** The one import path to the confirm and settle doors, apart from the tool package's own subpath. */

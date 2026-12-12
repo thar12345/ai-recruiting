@@ -17,7 +17,7 @@ Check `git status` first. If the task is a whole feature (schema, application co
 
 ## A. Server action
 
-Read `references/server-action-template.md`, `references/action-state-template.md` and `references/action-test-template.md`. The source is `apps/web/src/features/roles/candidate-decision-actions.ts`.
+Read `references/server-action-template.md`, `references/action-state-template.md` and `references/action-test-template.md`. They are trimmed from the Sourcing tab's approve action; a live action of the same shape is `apps/web/src/features/chat/pack-decision-actions.ts`.
 
 1. Create `apps/web/src/features/<area>/<name>-actions.ts`. Its first statement is `"use server";`, then `import "server-only";`. No comment above the directive (the policy test matches the start of the file).
 2. Export only `export async function` actions. Put the state union, error codes and the frozen idle constant in `<name>-action-state.ts` with no server-only imports, so client components can import it.
@@ -57,6 +57,10 @@ Read `references/route-handler-order.md`.
 4. Export `runtime = "nodejs"`. Add `dynamic` and `maxDuration` for ingress. Inject dependencies through a factory so tests need no network. Log one content-free line.
 5. Add the path to the route list in `apps/web/src/lib/auth/route-authorization-policy.test.ts` (`references/policy-matrices.md`). A route outside the proxy gate also needs `apps/web/src/proxy.ts` and `apps/web/src/proxy.test.ts` changes.
 6. Run `pnpm --filter @provena/web test`, then hand off to `validating-a-change`.
+
+## D. `/v2` screens
+
+`/v2` pages run on sample data until wired. Loaders and actions live in `apps/web/src/features/v2/<area>/<name>-data.ts` and `<name>-actions.ts` and follow sections A and B, with three differences: components import a loader with `import type` only, a wired page must be listed in `wiredV2Pages` in the route policy test, and `apps/web/src/features/v2/boundary.test.ts` scans the files. Read the "New `/v2` page, loader or action" section of `references/policy-matrices.md`.
 
 ## Web limits that apply to every section
 

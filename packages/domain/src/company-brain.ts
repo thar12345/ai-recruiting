@@ -166,15 +166,11 @@ function normalizedText(value: string): string {
  * existing caller and test.
  */
 export { normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl } from "./public-source-url.ts";
-import { normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl } from "./public-source-url.ts";
-
-function containsObviousPersonalData(text: string): boolean {
-  return (
-    /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/iu.test(text) ||
-    /(?:\+?\d[\d ().-]{7,}\d)/u.test(text) ||
-    /https?:\/\/(?:[a-z0-9-]+\.)?linkedin\.com\/in\//iu.test(text)
-  );
-}
+import { textContainsContactDetails } from "./contact-details.ts";
+import {
+  normalizePublicSourceUrl as normalizeCompanyBrainSourceUrl,
+  pageWithoutTracking,
+} from "./public-source-url.ts";
 
 function stableHash(value: string): string {
   function fnv32(seed: number): string {
@@ -196,25 +192,6 @@ function sourceTitle(
     value === undefined || value === null ? "" : normalizedText(value);
   const title = normalized === "" ? hostname : normalized;
   return [...title].length <= 300 ? title : null;
-}
-
-function pageWithoutTracking(url: string): string {
-  const page = new URL(url);
-  for (const name of [
-    "utm_source",
-    "utm_medium",
-    "utm_campaign",
-    "utm_term",
-    "utm_content",
-    "utm_id",
-    "gclid",
-    "fbclid",
-    "msclkid",
-    "trk",
-  ]) {
-    page.searchParams.delete(name);
-  }
-  return page.toString();
 }
 
 export function deriveCompanyBrainContentState(
@@ -265,7 +242,7 @@ export function groundCompanyBrainResearch(
     const title = sourceTitle(source.title, hostname);
     if (
       title === null ||
-      containsObviousPersonalData(title) ||
+      textContainsContactDetails(title) ||
       hostname.length > 253 ||
       !/^[a-z0-9.-]+$/u.test(hostname)
     ) {
@@ -331,7 +308,7 @@ export function groundCompanyBrainResearch(
         text === "" ||
         [...text].length > 1_500 ||
         seenText.has(normalizedKey) ||
-        containsObviousPersonalData(text)
+        textContainsContactDetails(text)
       ) {
         return invalid("company_brain_output_invalid");
       }

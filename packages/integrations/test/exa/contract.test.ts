@@ -194,7 +194,7 @@ describe("Exa people search response", () => {
           },
         ],
       }),
-    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+    ).toMatchObject({ ok: false, errorCode: "provider_response_malformed" });
   });
 
   it("refuses a null properties, a wrong type and a wrongly typed attribute", () => {
@@ -204,7 +204,9 @@ describe("Exa people search response", () => {
       personResult({ workHistory: "none" }),
       companyResult({ name: "Synthetic Co" }),
     ])
-      expect(interpretExaPeopleSearchResponse({ results: [result] })).toEqual({
+      expect(
+        interpretExaPeopleSearchResponse({ results: [result] }),
+      ).toMatchObject({
         ok: false,
         errorCode: "provider_response_malformed",
       });
@@ -218,7 +220,13 @@ describe("Exa people search response", () => {
           { url: "u", title: "t", entities: [{ type: "person", name: "x" }] },
         ],
       }),
-    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+    ).toEqual({
+      ok: false,
+      errorCode: "provider_response_malformed",
+      issues: [
+        { code: "invalid_type", path: "results.1.entities.0.properties" },
+      ],
+    });
   });
 
   it("reads an entity whose every attribute is null or absent", () => {
@@ -249,11 +257,13 @@ describe("Exa people search response", () => {
   });
 
   it("rejects a malformed envelope and an over-cardinality one", () => {
-    expect(interpretExaPeopleSearchResponse({ results: "nope" })).toEqual({
-      ok: false,
-      errorCode: "provider_response_malformed",
-    });
-    expect(interpretExaPeopleSearchResponse(null)).toEqual({
+    expect(interpretExaPeopleSearchResponse({ results: "nope" })).toMatchObject(
+      {
+        ok: false,
+        errorCode: "provider_response_malformed",
+      },
+    );
+    expect(interpretExaPeopleSearchResponse(null)).toMatchObject({
       ok: false,
       errorCode: "provider_response_malformed",
     });
@@ -261,7 +271,10 @@ describe("Exa people search response", () => {
       interpretExaPeopleSearchResponse({
         results: Array.from({ length: 101 }, () => ({ url: "u" })),
       }),
-    ).toEqual({ ok: false, errorCode: "provider_response_over_cardinality" });
+    ).toMatchObject({
+      ok: false,
+      errorCode: "provider_response_over_cardinality",
+    });
   });
 });
 
@@ -295,6 +308,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-aaaa/synthetic-bbbb",
         name: "Northwind Synthetic",
+        website: "https://northwind-synthetic.example.test",
         description: "A synthetic company used only in tests.",
         foundedYear: 2018,
         headcount: 120,
@@ -315,6 +329,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-cccc/synthetic-dddd",
         name: "Contoso Synthetic",
+        website: "https://contoso-synthetic.example.test",
         description: null,
         foundedYear: null,
         headcount: null,
@@ -326,6 +341,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-eeee/synthetic-ffff",
         name: "Fabrikam Synthetic",
+        website: "https://fabrikam-synthetic.example.test",
         description: null,
         foundedYear: 2020,
         headcount: 8,
@@ -342,6 +358,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-gggg/synthetic-hhhh",
         name: "Litware Synthetic",
+        website: "https://litware-synthetic.example.test",
         description: null,
         foundedYear: 2016,
         headcount: 40,
@@ -350,6 +367,23 @@ describe("Exa company search response", () => {
         headquarters: null,
       },
     ]);
+  });
+
+  it.each([
+    [{ url: null }, null],
+    [{ url: undefined }, null],
+    [
+      { url: "https://www.northwind-synthetic.example.test/about" },
+      "https://www.northwind-synthetic.example.test/about",
+    ],
+  ])("keeps the result url as the website for %j", (override, expected) => {
+    const result = interpretExaCompanySearchResponse({
+      results: [
+        { ...syntheticExaCompanySearchResponse.results[0], ...override },
+      ],
+    });
+    if (!result.ok) throw new Error("fixture must parse");
+    expect(result.value[0]?.website).toBe(expected);
   });
 
   it("ignores extra keys such as revenueAnnual and webTraffic", () => {
@@ -406,12 +440,93 @@ describe("Exa company search response", () => {
           },
         ],
       }),
-    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+    ).toMatchObject({ ok: false, errorCode: "provider_response_malformed" });
     expect(
       interpretExaCompanySearchResponse({
         results: [personResult({ name: "Synthetic Person" })],
       }),
-    ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+    ).toMatchObject({ ok: false, errorCode: "provider_response_malformed" });
+  });
+
+  it("drops a malformed entity alone, keeps the other companies and counts it", () => {
+    const result = interpretExaCompanySearchResponse({
+      results: [
+        companyResult({ name: "Kept One" }, { id: "kept-1" }),
+        companyResult(
+          { name: 5, foundedYear: "1999", description: "Dropped Co" },
+          { id: "dropped-typed" },
+        ),
+        { url: "u" },
+        companyResult({ name: "Kept Two" }, { id: "kept-2" }),
+        personResult({ name: "Synthetic Person" }),
+        { url: "u", entities: [{ id: "dropped-flat", type: "company" }] },
+      ],
+    });
+    if (!result.ok) throw new Error("must succeed");
+    expect(result.value.map((company) => company.providerCompanyId)).toEqual([
+      "kept-1",
+      "kept-2",
+    ]);
+    expect(result.droppedCount).toBe(3);
+    expect(result.issues).toEqual([
+      { code: "invalid_type", path: "results.1.entities.0.properties.name" },
+      {
+        code: "invalid_type",
+        path: "results.1.entities.0.properties.foundedYear",
+      },
+      { code: "invalid_value", path: "results.4.entities.0.type" },
+      { code: "invalid_type", path: "results.5.entities.0.properties" },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/1999|Dropped Co|dropped-/u);
+  });
+
+  it("reports no drops or issues for a fully readable answer", () => {
+    expect(
+      interpretExaCompanySearchResponse(syntheticExaCompanySearchResponse),
+    ).toMatchObject({ ok: true, droppedCount: 0, issues: [] });
+  });
+
+  it("fails as malformed with the failing paths when no present entity parses", () => {
+    expect(
+      interpretExaCompanySearchResponse({
+        results: [
+          { url: "u" },
+          companyResult({}, { properties: null }),
+          companyResult({ name: "Synthetic Co" }, { type: "person" }),
+        ],
+      }),
+    ).toEqual({
+      ok: false,
+      errorCode: "provider_response_malformed",
+      issues: [
+        { code: "invalid_type", path: "results.1.entities.0.properties" },
+        { code: "invalid_value", path: "results.2.entities.0.type" },
+      ],
+    });
+  });
+
+  it("still fails an unreadable envelope whole, naming paths and never values", () => {
+    for (const [body, issues] of [
+      [null, [{ code: "invalid_type", path: "(root)" }]],
+      [{ results: "nope" }, [{ code: "invalid_type", path: "results" }]],
+      [
+        {
+          results: [
+            companyResult({ name: "Kept" }),
+            { url: 42, title: "Secret Title", entities: [] },
+          ],
+        },
+        [{ code: "invalid_type", path: "results.1.url" }],
+      ],
+    ] as const) {
+      const result = interpretExaCompanySearchResponse(body);
+      expect(result).toEqual({
+        ok: false,
+        errorCode: "provider_response_malformed",
+        issues,
+      });
+      expect(JSON.stringify(result)).not.toMatch(/42|Secret Title|Kept/u);
+    }
   });
 
   it("drops results with no entities and rejects more than ten", () => {
@@ -427,7 +542,10 @@ describe("Exa company search response", () => {
       interpretExaCompanySearchResponse({
         results: Array.from({ length: 11 }, () => ({ url: "u" })),
       }),
-    ).toEqual({ ok: false, errorCode: "provider_response_over_cardinality" });
+    ).toMatchObject({
+      ok: false,
+      errorCode: "provider_response_over_cardinality",
+    });
   });
 });
 

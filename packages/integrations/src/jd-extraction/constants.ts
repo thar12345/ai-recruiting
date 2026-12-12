@@ -13,3 +13,21 @@ export const JD_REQUEST_HEADERS = Object.freeze({
   "accept-encoding": "gzip, deflate, br",
   "user-agent": "Provena-JD-Extractor/1",
 });
+
+export const JD_NOTION_API_PATH = "/api/v3/loadPageChunk";
+export const JD_NOTION_CHUNK_LIMIT = 100;
+export const JD_NOTION_MAX_CHUNKS = 4;
+export const JD_NOTION_MAX_BLOCKS = 2_000;
+export const JD_NOTION_MAX_DEPTH = 12;
+export const JD_NOTION_MAX_CHILDREN_PER_BLOCK = 2_000;
+export const JD_NOTION_MAX_RICH_TEXT_SEGMENTS = 1_000;
+export const JD_NOTION_MAX_CURSOR_ENTRIES = 64;
+export const JD_NOTION_MAX_TABLE_COLUMNS = 64;
+export const JD_NOTION_MAX_BLOCK_TYPE_CHARACTERS = 64;
+
+export const JD_NOTION_REQUEST_HEADERS = Object.freeze({
+  accept: "application/json",
+  "accept-encoding": JD_REQUEST_HEADERS["accept-encoding"],
+  "content-type": "application/json",
+  "user-agent": JD_REQUEST_HEADERS["user-agent"],
+});

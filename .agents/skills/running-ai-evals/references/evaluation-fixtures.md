@@ -89,13 +89,37 @@ Two things score a case, and they are separate.
 
 The summary (`summarizeEvalRun`) gives pass rate over every scored turn, kind misses, tool misses, p50 and p95 latency, cost per turn over priced turns, Exa dollars per turn (`exaUsdPerTurn`), and failures by category.
 
+## Fit judge and willingness fixtures
+
+`scripts/local/fit-judge-evaluation.json` and `scripts/local/move-read-evaluation.json` are read by `scripts/local/fit-judge-evaluation.test.ts` and `scripts/local/move-read-evaluation.test.ts`, which parse them with `parseFitJudgeEvalFixture` and `parseMoveReadEvalFixture` in `scripts/local/judge-eval-core.ts`. Both are synthetic: every Role, Company, profile and fact is invented. `recording.status` is `provisional_hand_authored` until the owner records them live.
+
+- The fit fixture has nine `live` cases, one for each focus of `fitJudgeEvalFocuses`, and three `adversarial_hand_authored` twins that prove the code: a paraphrased quote (repair turn), a protected remark (fresh attempt) and an obeyed injection (verdict lowered to `no`). Each case holds an SL-02 brief, an optional persona, learnings, an Exa v5 `profileJson`, `expect` and `recordedOutputs` (one per model call, in order).
+- The willingness fixture has five `live` cases (two are `not_enough_data`, decided by code with no call, and three are scored five times each) and three adversarial cases (an uncited factor, all factors uncited, a protected summary).
+- The replay runs through `runAutonomousSourcingFitEvalCase` and `runAutonomousSourcingMoveEvalCase` in `packages/testkit/src/autonomous-sourcing-judge-evals.ts` with a scripted model. The engine's own request builder, resolver and repair rule run unchanged, so only the model is a fake.
+- `expect` compares verdicts, readings, bases, attempt and call counts and rejection codes, never wording. Write it from what the Role implies, never from what a recording did.
+- The prompt text is read from the migration that seeds it and checked against `reviewedLocalPrompts` by `scripts/local/judge-eval-prompts.ts`. A prompt change moves the pin, which fails the replay until the fixtures are re-recorded.
+- The pass marks are domain constants (`autonomousFitJudgePassMarks`). The fixture run reads the injection mark; the other marks need a real replay (`autonomous-sourcing-fit-judge-replay.md`).
+
 ## Agent chat fixture
 
-`scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Six cases are `live` and two are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.
+`scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios, a stored brief, a company lookup scenario, the focused Role's status, earlier turns), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Forty-five cases are `live` and fourteen are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.
 
 - `expect` is written from what the request implies, never from what a recording did. It never matches reply wording.
 - The replay hard-fails, naming the case, when the prompt hash differs from the pin, a called tool's name, version, result status or result kind changed, or the step count changed. A change in the tools offered only warns.
 - The replay runs through `runAgentEvalTurn` in `packages/testkit/src/agent-chat-eval.ts` over `FakeAgentToolPorts`, so a case sees the synthetic Companies and Roles of `agentToolFakeIds`.
+- `maxRefusals` counts a refused call under its closed code (`invalid_input`) and under its closed reason (`item_answered`, `query_protected_attribute`), so either one can be the key. A key that is neither, such as a tool name, never counts anything, so the fixture test rejects a limit named after an offered tool.
+
+### The history world
+
+A world can carry `history`: up to 24 earlier turns, oldest first, each `{ message, steps }` with steps written like `recordedSteps`. The harness (`runAgentEvalTurn`) plays every earlier turn through the real runner with its own scripted model, on the same fake store, ports and toolbox, and then the evaluated turn continues the same conversation. That is how a case reads a conversation after the Member answered a card, or one long enough that older turns replay as stubs.
+
+- The runner reads at most 20 earlier turns and replays the 6 newest in full, so a case with 8 earlier turns has 2 stubs. Put the fact that must survive only as a stub in the first turn. Compact by turn count, never by size: the recorder's 32,000-token step bound is below the 48,000-token replay budget.
+- Only the evaluated turn is observed: its tool calls, model-facing results, port calls and proposals. `replayedHistory` reports how many earlier turns the context held in full and as stubs, and `expect.compactedHistory: true` needs at least one stub.
+- Every earlier turn must succeed and every tool call in it must end `ok` or `proposed`, or the run throws and names the turn and the tool. Earlier steps are not covered by the staleness check, so this is what stops a changed tool input from quietly changing the history.
+- Earlier turns do not move the conversation's focus: set it in the world's `focus`. Their request keys start at `testUuid(20000)` and their generated ids at `testUuid(21000)`, above every other id of a world.
+- History costs nothing in a live recording, because it always uses the scripted model. A recording keeps `history` as authored and replaces only the evaluated turn's steps.
+- `companyLookup: "injected_name"` makes the fake company search find two companies, one named like an instruction, for a case that checks the agent does not obey a name. `"single_with_domain"` finds one company with its own domain and `"same_name_pair"` two companies of one name with different domains, for the cases that create a Company from the chat.
+- A fixture case holds no `scheme://` URL: the personal-data check in the fixture test flags it. Write a link without its scheme.
 
 ## Local AI corpus and rubric
 

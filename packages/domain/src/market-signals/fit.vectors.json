@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 1,
+  "fit": [
+    {
+      "name": "fits exactly at the floor and at the oldest snapshot",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 200,
+      "latestSnapshotOn": "2026-11-01",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": null,
+      "expectedMatched": ["Software"]
+    },
+    {
+      "name": "one person under the floor",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 199,
+      "latestSnapshotOn": "2026-11-01",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "headcount_below_floor",
+      "expectedMatched": []
+    },
+    {
+      "name": "a snapshot one day too old",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 200,
+      "latestSnapshotOn": "2026-10-31",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "headcount_stale",
+      "expectedMatched": []
+    },
+    {
+      "name": "a snapshot dated after the day still counts",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 200,
+      "latestSnapshotOn": "2026-12-02",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": null,
+      "expectedMatched": ["Software"]
+    },
+    {
+      "name": "a snapshot too old and a headcount under the floor is stale first",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 10,
+      "latestSnapshotOn": "2026-01-01",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "headcount_stale",
+      "expectedMatched": []
+    },
+    {
+      "name": "no headcount",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": null,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "headcount_unknown",
+      "expectedMatched": []
+    },
+    {
+      "name": "a headcount with no snapshot day",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": null,
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "headcount_unknown",
+      "expectedMatched": []
+    },
+    {
+      "name": "a Role whose companies have no industries fits nothing",
+      "industries": ["Software"],
+      "roleIndustryKeys": [],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "no_role_industries",
+      "expectedMatched": []
+    },
+    {
+      "name": "a Role with no industries is refused before the company is read",
+      "industries": [],
+      "roleIndustryKeys": [],
+      "latestHeadcount": null,
+      "latestSnapshotOn": null,
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "no_role_industries",
+      "expectedMatched": []
+    },
+    {
+      "name": "a company with no industries",
+      "industries": [],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "no_industries",
+      "expectedMatched": []
+    },
+    {
+      "name": "a company whose only industry is blank",
+      "industries": ["   "],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "no_industries",
+      "expectedMatched": []
+    },
+    {
+      "name": "no shared industry",
+      "industries": ["Banking"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "industry_mismatch",
+      "expectedMatched": []
+    },
+    {
+      "name": "no shared industry is refused before the headcount is read",
+      "industries": ["Banking"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": null,
+      "latestSnapshotOn": null,
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "industry_mismatch",
+      "expectedMatched": []
+    },
+    {
+      "name": "a tab is not trimmed from a label",
+      "industries": ["\tsoftware"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "industry_mismatch",
+      "expectedMatched": []
+    },
+    {
+      "name": "case and spaces at the ends do not matter",
+      "industries": [" SOFTWARE "],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": null,
+      "expectedMatched": [" SOFTWARE "]
+    },
+    {
+      "name": "spaces inside a label do matter",
+      "industries": ["Fin  Tech"],
+      "roleIndustryKeys": ["fin tech"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": "industry_mismatch",
+      "expectedMatched": []
+    },
+    {
+      "name": "two labels of one key match once, as the first was written",
+      "industries": ["Software", "software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": null,
+      "expectedMatched": ["Software"]
+    },
+    {
+      "name": "matches keep the company's order",
+      "industries": ["Fintech", "Software", "Payments"],
+      "roleIndustryKeys": ["payments", "software"],
+      "latestHeadcount": 500,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": null,
+      "expectedMatched": ["Software", "Payments"]
+    },
+    {
+      "name": "a floor of one person",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 1,
+      "latestSnapshotOn": "2026-11-30",
+      "minHeadcount": 1,
+      "headcountMaxAgeDays": 30,
+      "asOf": "2026-12-01",
+      "expectedReason": null,
+      "expectedMatched": ["Software"]
+    },
+    {
+      "name": "a snapshot of the day itself with an age of one day",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 200,
+      "latestSnapshotOn": "2026-12-01",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 1,
+      "asOf": "2026-12-01",
+      "expectedReason": null,
+      "expectedMatched": ["Software"]
+    },
+    {
+      "name": "a snapshot older than a one day age",
+      "industries": ["Software"],
+      "roleIndustryKeys": ["software"],
+      "latestHeadcount": 200,
+      "latestSnapshotOn": "2026-11-29",
+      "minHeadcount": 200,
+      "headcountMaxAgeDays": 1,
+      "asOf": "2026-12-01",
+      "expectedReason": "headcount_stale",
+      "expectedMatched": []
+    }
+  ],
+  "freshScore": [
+    {
+      "name": "scored today",
+      "score": 40,
+      "scoredOn": "2026-12-01",
+      "asOf": "2026-12-01",
+      "expected": 40
+    },
+    {
+      "name": "scored one day ago",
+      "score": 40,
+      "scoredOn": "2026-11-30",
+      "asOf": "2026-12-01",
+      "expected": 40
+    },
+    {
+      "name": "scored two days ago is the oldest that counts",
+      "score": 40,
+      "scoredOn": "2026-11-29",
+      "asOf": "2026-12-01",
+      "expected": 40
+    },
+    {
+      "name": "scored three days ago counts as nothing",
+      "score": 40,
+      "scoredOn": "2026-11-28",
+      "asOf": "2026-12-01",
+      "expected": 0
+    },
+    {
+      "name": "never scored",
+      "score": null,
+      "scoredOn": null,
+      "asOf": "2026-12-01",
+      "expected": 0
+    },
+    {
+      "name": "a fresh score of zero",
+      "score": 0,
+      "scoredOn": "2026-12-01",
+      "asOf": "2026-12-01",
+      "expected": 0
+    },
+    {
+      "name": "a day after the day still counts",
+      "score": 40,
+      "scoredOn": "2026-12-02",
+      "asOf": "2026-12-01",
+      "expected": 40
+    },
+    {
+      "name": "across a month end",
+      "score": 7,
+      "scoredOn": "2026-11-30",
+      "asOf": "2026-12-02",
+      "expected": 7
+    },
+    {
+      "name": "across a month end, one day too old",
+      "score": 7,
+      "scoredOn": "2026-11-30",
+      "asOf": "2026-12-03",
+      "expected": 0
+    }
+  ]
+}

@@ -82,6 +82,7 @@ function warmingWrite(
   overrides: Partial<InboxWarmupWrite> = {},
 ): InboxWarmupWrite {
   return {
+    origin: "provisioned",
     healthStatus: "warming",
     observedAt: new Date("2026-09-10T12:00:00.000Z"),
     providerReportedDailyCap: 30,
@@ -113,6 +114,57 @@ describe("in-memory sending sync store observations", () => {
   beforeEach(() => {
     clock = new TestClock(new Date("2026-09-10T11:00:00.000Z"));
     store = createStore(clock);
+  });
+
+  it.each([
+    { healthStatus: "connection_error" },
+    { setupPending: true },
+    { slowRampEnabled: true },
+    { providerReportedDailyCap: null },
+  ])(
+    "refuses client readiness when operational evidence is unsafe: %j",
+    async (unsafe) => {
+      const connectedStore = new InMemorySendingSyncStore({
+        domains: [],
+        inboxes: [
+          {
+            origin: "client_connected",
+            sendingInboxId: mailboxIds.first,
+            sendingDomainId: null,
+            email: "client@example.invalid",
+          },
+        ],
+      });
+      await expect(
+        connectedStore.recordObservation(
+          warmingWrite(mailboxIds.first, {
+            origin: "client_connected",
+            warmupStartedAt: null,
+            warmupHealthScore: null,
+            warmupStatus: "ready",
+            healthStatus: "healthy",
+            slowRampEnabled: false,
+            ...unsafe,
+          }),
+        ),
+      ).resolves.toEqual({ domainStatus: null, inboxStatus: "failed" });
+    },
+  );
+
+  it("does not let caller origin bypass a provisioned mailbox warmup gate", async () => {
+    const before = structuredClone(store.inboxes.get(mailboxIds.first));
+    await expectRefusal(
+      store.recordObservation(
+        warmingWrite(mailboxIds.first, {
+          origin: "client_connected",
+          warmupStatus: "ready",
+          warmupStartedAt: null,
+        }),
+      ),
+      "query_failed",
+      "invalid_input",
+    );
+    expect(store.inboxes.get(mailboxIds.first)).toEqual(before);
   });
 
   it("agrees with the database on every shared transition case, in order", async () => {
@@ -248,6 +300,7 @@ describe("in-memory sending sync store listing", () => {
       mailboxIds.first,
     ]);
     expect(listed[0]).toEqual({
+      origin: "provisioned",
       email: "second@sync-lane.example.invalid",
       firstName: "Sample",
       hasSent: false,

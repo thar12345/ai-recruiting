@@ -124,6 +124,8 @@ function refusalText(
       return t("decisions.noSuppressionIdentifier", {
         candidate: candidateName,
       });
+    case "linkedin_control_incomplete":
+      return t("errors.linkedinControlIncomplete");
     case "not_enabled":
       return t("errors.notEnabled");
     case "not_found":

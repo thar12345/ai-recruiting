@@ -15,7 +15,12 @@ const workflowsRoot = fileURLToPath(
 const fixtureRoot = fileURLToPath(new URL("./fixtures/", import.meta.url));
 /** Repeated literally in `eslint.config.mjs`; the checks below fail if it drifts. */
 const agentToolConfirmationNames = [
+  "activateRole",
+  "activateRoleForSourcing",
   "approveAndRunSourcingProposal",
+  "approveReviewedCandidate",
+  "archiveRole",
+  "rejectReviewedCandidate",
   "requestExaSourcingRun",
   "requestSourcingRun",
 ] as const;
@@ -105,9 +110,30 @@ async function main() {
     "integrations must declare reviewed subpath exports",
   );
   assert.equal("./jd-extraction" in integrationsManifest.exports, true);
+  assert.equal("./mcp-client-metadata" in integrationsManifest.exports, true);
   assert.equal("./exa" in integrationsManifest.exports, true);
   assert.equal("./exa/contract" in integrationsManifest.exports, true);
   assert.equal("./agent-chat/ai-sdk" in integrationsManifest.exports, true);
+  assert.equal("./heyreach/connection" in integrationsManifest.exports, true);
+  assert.equal(
+    "./autonomous-sourcing/openai-target-company-agent" in
+      integrationsManifest.exports,
+    true,
+  );
+  assert.equal(
+    "./autonomous-sourcing/openai-learning-agent" in
+      integrationsManifest.exports,
+    true,
+  );
+  assert.equal("./market-news/openai" in integrationsManifest.exports, true);
+  assert.equal(
+    "./context-brain/openai-composition" in integrationsManifest.exports,
+    true,
+  );
+  assert.equal(
+    "./context-brain/openai-extraction" in integrationsManifest.exports,
+    true,
+  );
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({
@@ -396,6 +422,26 @@ async function main() {
       },
       {
         allowed: true,
+        name: "cal.com connect ingress",
+        source: 'import "@provena/integrations/calcom/ingress";',
+      },
+      {
+        allowed: true,
+        name: "booking sync connect ingress",
+        source: 'import "@provena/integrations/booking-sync/ingress";',
+      },
+      {
+        allowed: true,
+        name: "Calendly connect ingress",
+        source: 'import "@provena/integrations/calendly/ingress";',
+      },
+      {
+        allowed: true,
+        name: "Google Calendar connect ingress",
+        source: 'import "@provena/integrations/google-calendar/ingress";',
+      },
+      {
+        allowed: true,
         name: "Slack interactive replies",
         source: 'import "@provena/integrations/slack/interactive";',
       },
@@ -432,6 +478,17 @@ async function main() {
         name: "dynamic Slack image check outside its server composition",
         ruleId: "no-restricted-syntax",
         source: 'void import("@provena/integrations/slack/image-check");',
+      },
+      {
+        allowed: false,
+        name: "MCP client metadata fetch stays outside web",
+        source: 'import "@provena/integrations/mcp-client-metadata";',
+      },
+      {
+        allowed: false,
+        name: "dynamic MCP client metadata fetch stays outside web",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/mcp-client-metadata");',
       },
       {
         allowed: false,
@@ -472,10 +529,45 @@ async function main() {
         source:
           'export { createPublicJobDescriptionResolver } from "@provena/integrations/jd-extraction";',
       },
+      ...["campaigns", "campaign-contract"].map((subpath) => ({
+        allowed: false,
+        name: `HeyReach ${subpath} stays outside web`,
+        source: `import "@provena/integrations/heyreach/${subpath}";`,
+      })),
+      {
+        allowed: false,
+        name: "HeyReach inbox stays outside web",
+        source: 'import "@provena/integrations/heyreach/inbox";',
+      },
+      {
+        allowed: false,
+        name: "HeyReach delivery stays outside web",
+        source: 'import "@provena/integrations/heyreach/delivery";',
+      },
       {
         allowed: false,
         name: "provider execution",
         source: 'import "@provena/integrations/slack/execution";',
+      },
+      {
+        allowed: false,
+        name: "cal.com provider execution",
+        source: 'import "@provena/integrations/calcom/execution";',
+      },
+      {
+        allowed: false,
+        name: "booking sync provider execution",
+        source: 'import "@provena/integrations/booking-sync/execution";',
+      },
+      {
+        allowed: false,
+        name: "Calendly provider execution",
+        source: 'import "@provena/integrations/calendly/execution";',
+      },
+      {
+        allowed: false,
+        name: "Google Calendar provider execution",
+        source: 'import "@provena/integrations/google-calendar/execution";',
       },
       {
         allowed: false,
@@ -492,6 +584,54 @@ async function main() {
         name: "dynamic provider execution",
         ruleId: "no-restricted-syntax",
         source: 'void import("@provena/integrations/slack/execution");',
+      },
+      {
+        allowed: false,
+        name: "target company agent outside the worker",
+        source:
+          'import "@provena/integrations/autonomous-sourcing/openai-target-company-agent";',
+      },
+      {
+        allowed: false,
+        name: "dynamic target company agent outside the worker",
+        ruleId: "no-restricted-syntax",
+        source:
+          'void import("@provena/integrations/autonomous-sourcing/openai-target-company-agent");',
+      },
+      {
+        allowed: false,
+        name: "learning agent outside the worker",
+        source:
+          'import "@provena/integrations/autonomous-sourcing/openai-learning-agent";',
+      },
+      {
+        allowed: false,
+        name: "dynamic learning agent outside the worker",
+        ruleId: "no-restricted-syntax",
+        source:
+          'void import("@provena/integrations/autonomous-sourcing/openai-learning-agent");',
+      },
+      {
+        allowed: false,
+        name: "market news research outside the worker",
+        source: 'import "@provena/integrations/market-news/openai";',
+      },
+      {
+        allowed: false,
+        name: "compensation estimator outside the worker",
+        source: 'import "@provena/integrations/compensation/openai";',
+      },
+      {
+        allowed: false,
+        name: "dynamic compensation estimator outside the worker",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/compensation/openai");',
+      },
+      {
+        allowed: false,
+        name: "dynamic market news research outside the worker",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/market-news/openai");',
       },
       {
         allowed: false,
@@ -876,6 +1016,53 @@ async function main() {
       ]);
     }
 
+    await verifyEslintCases(webEslint, "src/server/heyreach-connection.ts", [
+      {
+        allowed: true,
+        name: "HeyReach server connection composition",
+        source: 'import "@provena/integrations/heyreach/connection";',
+      },
+      {
+        allowed: false,
+        name: "HeyReach adapter client composition",
+        ruleId: "no-restricted-syntax",
+        source:
+          '"use client";\nimport "@provena/integrations/heyreach/connection";',
+      },
+      {
+        allowed: false,
+        name: "HeyReach dynamic client composition",
+        ruleId: "no-restricted-syntax",
+        source:
+          '"use client";\nvoid import("@provena/integrations/heyreach/connection");',
+      },
+      {
+        allowed: false,
+        name: "HeyReach adapter reexport",
+        ruleId: "no-restricted-syntax",
+        source: 'export * from "@provena/integrations/heyreach/connection";',
+      },
+    ]);
+    for (const file of [
+      "src/features/outreach/fixture.ts",
+      "src/features/outreach/components/fixture.tsx",
+      "src/server/fixture.ts",
+      "src/server/agent-chat-model.ts",
+    ]) {
+      await verifyEslintCases(webEslint, file, [
+        {
+          allowed: false,
+          name: `${file} cannot compose HeyReach`,
+          source: 'import "@provena/integrations/heyreach/connection";',
+        },
+        {
+          allowed: false,
+          name: `${file} cannot dynamically compose HeyReach`,
+          ruleId: "no-restricted-syntax",
+          source: 'void import("@provena/integrations/heyreach/connection");',
+        },
+      ]);
+    }
     await verifyEslintCases(webEslint, "src/server/agent-chat-model.ts", [
       {
         allowed: true,
@@ -1051,6 +1238,16 @@ async function main() {
         allowed: true,
         name: "workflows readiness config",
         source: 'import "@provena/config/workflows-readiness";',
+      },
+      {
+        allowed: true,
+        name: "workflows scoped HeyReach inbox",
+        source: 'import "@provena/integrations/heyreach/inbox";',
+      },
+      {
+        allowed: true,
+        name: "workflows HeyReach delivery adapter",
+        source: 'import "@provena/integrations/heyreach/delivery";',
       },
       {
         allowed: true,

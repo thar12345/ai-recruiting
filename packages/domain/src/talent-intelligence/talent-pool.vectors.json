@@ -1,0 +1,732 @@
+{
+  "entryDecisions": [
+    {
+      "name": "no candidacy",
+      "facts": {
+        "candidacyState": null,
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "no_candidacy"
+      }
+    },
+    {
+      "name": "hired",
+      "facts": {
+        "candidacyState": "hired",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "hired"
+      }
+    },
+    {
+      "name": "not approved by the CPL",
+      "facts": {
+        "candidacyState": "published",
+        "cplApproved": false,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "not_cpl_approved"
+      }
+    },
+    {
+      "name": "rejected by the CPL for this Role",
+      "facts": {
+        "candidacyState": "client_passed",
+        "cplApproved": true,
+        "cplRejected": true,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "not_cpl_approved"
+      }
+    },
+    {
+      "name": "still surfaced",
+      "facts": {
+        "candidacyState": "surfaced",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "not_cpl_approved"
+      }
+    },
+    {
+      "name": "candidacy rejected by the CPL",
+      "facts": {
+        "candidacyState": "cpl_rejected",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "not_cpl_approved"
+      }
+    },
+    {
+      "name": "imported person",
+      "facts": {
+        "candidacyState": "client_passed",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "chat_import",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "not_sourced_by_provena"
+      }
+    },
+    {
+      "name": "unknown found path",
+      "facts": {
+        "candidacyState": "client_passed",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "unknown",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "not_sourced_by_provena"
+      }
+    },
+    {
+      "name": "not now with bad timing",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": "not_interested",
+        "triageCodes": ["bad_timing"]
+      },
+      "expected": {
+        "kind": "not_now",
+        "endedBy": "not_now_reply",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "not now with every timing chip",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": "not_interested",
+        "triageCodes": ["bad_timing", "happy_where_they_are", "not_looking"]
+      },
+      "expected": {
+        "kind": "not_now",
+        "endedBy": "not_now_reply",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "not now from a chat search",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "chat_search",
+        "roleArchived": false,
+        "triageOutcome": "not_interested",
+        "triageCodes": ["not_looking"]
+      },
+      "expected": {
+        "kind": "not_now",
+        "endedBy": "not_now_reply",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "timing chip mixed with comp too low",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": "not_interested",
+        "triageCodes": ["bad_timing", "comp_too_low"]
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "closed_by_reply"
+      }
+    },
+    {
+      "name": "not interested with no chip",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": "not_interested",
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "closed_by_reply"
+      }
+    },
+    {
+      "name": "not interested for location",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": "not_interested",
+        "triageCodes": ["wrong_location"]
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "closed_by_reply"
+      }
+    },
+    {
+      "name": "declined after replying",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": "declined",
+        "triageCodes": ["too_senior"]
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "closed_by_reply"
+      }
+    },
+    {
+      "name": "a reply close wins over a client pass",
+      "facts": {
+        "candidacyState": "client_passed",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": "declined",
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "closed_by_reply"
+      }
+    },
+    {
+      "name": "client passed",
+      "facts": {
+        "candidacyState": "client_passed",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "client_passed",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "rejected by the client",
+      "facts": {
+        "candidacyState": "rejected_by_client",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "rejected_by_client",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "offer declined",
+      "facts": {
+        "candidacyState": "offer_declined",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "offer_declined",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "client pass corrected to approved on an active Role",
+      "facts": {
+        "candidacyState": "client_approved",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "in_progress"
+      }
+    },
+    {
+      "name": "role closed while published",
+      "facts": {
+        "candidacyState": "published",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": true,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "role_closed",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "role closed from cpl approved",
+      "facts": {
+        "candidacyState": "cpl_approved",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": true,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "role_closed",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "role closed at the offer",
+      "facts": {
+        "candidacyState": "offer",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": true,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "role_closed",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "role closed while the client had approved",
+      "facts": {
+        "candidacyState": "client_approved",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": true,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "role_closed",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "client pass on an archived Role is still a client pass",
+      "facts": {
+        "candidacyState": "client_passed",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": true,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "client_passed",
+        "notEnteredCode": null
+      }
+    },
+    {
+      "name": "in sequence on an active Role",
+      "facts": {
+        "candidacyState": "in_sequence",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "in_progress"
+      }
+    },
+    {
+      "name": "interviewing on an active Role",
+      "facts": {
+        "candidacyState": "interviewing",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": false,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "in_progress"
+      }
+    },
+    {
+      "name": "hired wins over an archived Role",
+      "facts": {
+        "candidacyState": "hired",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": true,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": null,
+        "endedBy": null,
+        "notEnteredCode": "hired"
+      }
+    },
+    {
+      "name": "role closed from an autonomous find",
+      "facts": {
+        "candidacyState": "replied",
+        "cplApproved": true,
+        "cplRejected": false,
+        "foundPath": "autonomous_search",
+        "roleArchived": true,
+        "triageOutcome": null,
+        "triageCodes": []
+      },
+      "expected": {
+        "kind": "second_in_line",
+        "endedBy": "role_closed",
+        "notEnteredCode": null
+      }
+    }
+  ],
+  "furthestStages": [
+    {
+      "sentToClient": false,
+      "clientApproved": false,
+      "interviewed": false,
+      "reachedOffer": false,
+      "expected": "cpl_approved"
+    },
+    {
+      "sentToClient": true,
+      "clientApproved": false,
+      "interviewed": false,
+      "reachedOffer": false,
+      "expected": "sent_to_client"
+    },
+    {
+      "sentToClient": true,
+      "clientApproved": true,
+      "interviewed": false,
+      "reachedOffer": false,
+      "expected": "client_approved"
+    },
+    {
+      "sentToClient": true,
+      "clientApproved": true,
+      "interviewed": true,
+      "reachedOffer": false,
+      "expected": "interviewed"
+    },
+    {
+      "sentToClient": true,
+      "clientApproved": true,
+      "interviewed": true,
+      "reachedOffer": true,
+      "expected": "reached_offer"
+    },
+    {
+      "sentToClient": false,
+      "clientApproved": false,
+      "interviewed": false,
+      "reachedOffer": true,
+      "expected": "reached_offer"
+    },
+    {
+      "sentToClient": false,
+      "clientApproved": false,
+      "interviewed": true,
+      "reachedOffer": false,
+      "expected": "interviewed"
+    },
+    {
+      "sentToClient": false,
+      "clientApproved": true,
+      "interviewed": false,
+      "reachedOffer": false,
+      "expected": "client_approved"
+    },
+    {
+      "sentToClient": true,
+      "clientApproved": false,
+      "interviewed": true,
+      "reachedOffer": false,
+      "expected": "interviewed"
+    }
+  ],
+  "revisitDates": [
+    {
+      "endedOn": "2026-03-15",
+      "months": 6,
+      "expected": "2026-09-15"
+    },
+    {
+      "endedOn": "2026-08-31",
+      "months": 6,
+      "expected": "2027-02-28"
+    },
+    {
+      "endedOn": "2027-08-31",
+      "months": 6,
+      "expected": "2028-02-29"
+    },
+    {
+      "endedOn": "2026-12-31",
+      "months": 2,
+      "expected": "2027-02-28"
+    },
+    {
+      "endedOn": "2026-01-31",
+      "months": 1,
+      "expected": "2026-02-28"
+    },
+    {
+      "endedOn": "2028-01-31",
+      "months": 1,
+      "expected": "2028-02-29"
+    },
+    {
+      "endedOn": "2026-11-30",
+      "months": 3,
+      "expected": "2027-02-28"
+    },
+    {
+      "endedOn": "2026-05-31",
+      "months": 36,
+      "expected": "2029-05-31"
+    },
+    {
+      "endedOn": "2026-02-28",
+      "months": 12,
+      "expected": "2027-02-28"
+    }
+  ],
+  "seniorityFits": [
+    {
+      "role": {
+        "min": "senior",
+        "max": "lead"
+      },
+      "person": {
+        "min": "mid",
+        "max": "mid"
+      },
+      "expected": true
+    },
+    {
+      "role": {
+        "min": "senior",
+        "max": "lead"
+      },
+      "person": {
+        "min": "junior",
+        "max": "junior"
+      },
+      "expected": false
+    },
+    {
+      "role": {
+        "min": "senior",
+        "max": "lead"
+      },
+      "person": {
+        "min": "manager",
+        "max": "director"
+      },
+      "expected": true
+    },
+    {
+      "role": {
+        "min": "senior",
+        "max": "lead"
+      },
+      "person": {
+        "min": "director",
+        "max": "director"
+      },
+      "expected": false
+    },
+    {
+      "role": {
+        "min": "senior",
+        "max": "lead"
+      },
+      "person": {
+        "min": "unknown",
+        "max": "unknown"
+      },
+      "expected": false
+    },
+    {
+      "role": {
+        "min": "executive",
+        "max": "executive"
+      },
+      "person": {
+        "min": "director",
+        "max": "director"
+      },
+      "expected": true
+    },
+    {
+      "role": {
+        "min": "executive",
+        "max": "executive"
+      },
+      "person": {
+        "min": "manager",
+        "max": "manager"
+      },
+      "expected": false
+    },
+    {
+      "role": {
+        "min": "junior",
+        "max": "junior"
+      },
+      "person": {
+        "min": "mid",
+        "max": "mid"
+      },
+      "expected": true
+    },
+    {
+      "role": {
+        "min": "junior",
+        "max": "junior"
+      },
+      "person": {
+        "min": "senior",
+        "max": "senior"
+      },
+      "expected": false
+    },
+    {
+      "role": {
+        "min": "senior",
+        "max": "senior"
+      },
+      "person": {
+        "min": "mid",
+        "max": "lead"
+      },
+      "expected": true
+    },
+    {
+      "role": {
+        "min": "mid",
+        "max": "senior"
+      },
+      "person": {
+        "min": "executive",
+        "max": "executive"
+      },
+      "expected": false
+    }
+  ]
+}

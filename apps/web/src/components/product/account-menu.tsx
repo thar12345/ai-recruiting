@@ -21,6 +21,7 @@ import {
 import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
 import { useSequenceDraftStore } from "@/features/outreach/sequence-drafts";
 import { signOut } from "@/lib/auth/actions";
+import { cn } from "@/lib/utils";
 
 const subscribe = () => () => undefined;
 const getClientSnapshot = () => true;
@@ -34,8 +35,12 @@ export type AccountMenuMember = Readonly<{
 
 /** The Member, their appearance setting and sign out, at the foot of a sidebar. */
 export function AccountMenu({
+  labelTypography = "control",
   member,
-}: Readonly<{ member: AccountMenuMember }>) {
+}: Readonly<{
+  labelTypography?: "control" | "reading";
+  member: AccountMenuMember;
+}>) {
   const t = useTranslations("Product.Shell");
   const draftStore = useSequenceDraftStore();
   const memberLabel = member.displayName ?? t("memberFallback");
@@ -63,7 +68,14 @@ export function AccountMenu({
               )}
               <AvatarFallback>{member.initials}</AvatarFallback>
             </Avatar>
-            <span className="truncate">{memberLabel}</span>
+            <span
+              className={cn(
+                "truncate",
+                labelTypography === "reading" && "type-reading",
+              )}
+            >
+              {memberLabel}
+            </span>
             <ChevronUpIcon className="ml-auto" />
           </DropdownMenuTrigger>
           <DropdownMenuContent

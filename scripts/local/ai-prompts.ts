@@ -63,14 +63,14 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
     }),
     Object.freeze({
       capability: "agent_chat_turn",
-      id: "d1000000-0000-4000-8000-000000000001",
+      id: "d1000000-0000-4000-8000-000000000012",
       model: "gpt-6-sol",
       provider: "openai" as const,
       schemaHash:
         "d1874b41b9a5a78e546eb77941bd40a9d6d6bf8b99afa5e3a7f52b1ab5fbefff",
       templateHash:
-        "1c95ccb3880cbf790323352fbc7c0430a7d604d66f30c58f36dfd7c92873fe2c",
-      version: 1,
+        "f525899351fd71c9e13eb4869ca1053c1d8e9041718839f9f8d82fca83229d01",
+      version: 12,
     }),
     Object.freeze({
       capability: "triage_reply_draft",
@@ -81,6 +81,94 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
         "ab4511614bfbc8e9832f95ad245e9f418a05f5de44241214777b2644a0a5f774",
       templateHash:
         "a9ea8a02c6b7ab39740c8a3471fd099ca57a182b96cf23a18974cf311cbc7d77",
+      version: 1,
+    }),
+    Object.freeze({
+      capability: "autonomous_sourcing_persona",
+      id: "a6000000-0000-4000-8000-000000000002",
+      model: "gpt-5.6-luna",
+      provider: "openai" as const,
+      schemaHash:
+        "ca7e8552eef4ff2fc60915263f4427a9f47917b8a4d103991af85581d67aeede",
+      templateHash:
+        "20e9758ef4b1e97b5a3c56867e22c1ddfdd4d8d1f2ba764e1e4cfccca466f47a",
+      version: 2,
+    }),
+    Object.freeze({
+      capability: "autonomous_sourcing_judgement",
+      id: "a7000000-0000-4000-8000-000000000001",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "4c6cb6f72c54974d700fdce34ae7fdc0b5df01e0160e6ad3ae91e19f18b900f5",
+      templateHash:
+        "41d2884414384274a164db957afce0257ebfa096178dcb71057fde75005a58be",
+      version: 1,
+    }),
+    Object.freeze({
+      capability: "autonomous_sourcing_target_companies",
+      id: "a8000000-0000-4000-8000-000000000002",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "aac2c56ab8e281cb51a0e306145eb29cda7c1142688d3fdde6492494acd1d7b5",
+      templateHash:
+        "2ff43e6cc18fd852243aa5a6b09f7fb2470f0b206de10a2c8cc6850bb7a8366c",
+      version: 2,
+    }),
+    Object.freeze({
+      capability: "autonomous_sourcing_learning",
+      id: "a9000000-0000-4000-8000-000000000002",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "febfd2854b6bc22c9e28f9fc593977fe0efbea0d289d0ab7191e08efaf439784",
+      templateHash:
+        "ce1ed0fdc1231f8e40e9f3c51894a484df06283e7338b02c30b8e7494733db60",
+      version: 2,
+    }),
+    Object.freeze({
+      capability: "market_news_research",
+      id: "aa000000-0000-4000-8000-000000000002",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "de001a2df33401533981d039593e66d4db177cb55fcf908bfd25e105c87b43e2",
+      templateHash:
+        "f36e164b387710178e261f9768f91162bcae95d2f784653e7c7a172f17282592",
+      version: 2,
+    }),
+    Object.freeze({
+      capability: "autonomous_sourcing_role_personas",
+      id: "ac000000-0000-4000-8000-000000000001",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "996b99b76315ffd5f89759c426d710e8439f83dff6db32d99a9610ae8e10b944",
+      templateHash:
+        "99f9a72c2091b6c1c67ad525977356a4a5f83137dc38a458a53d4828c6c7716b",
+      version: 1,
+    }),
+    Object.freeze({
+      capability: "autonomous_sourcing_fit_judge",
+      id: "ad000000-0000-4000-8000-000000000001",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "74ec72d943be0c0ae4a49c0be4a0ca005c5c177d7b1d18f934878b838ed7ba91",
+      templateHash:
+        "32121abea9ccb0426b3348bd8add1b0c3f7d509e9c2fe9d2291e3a0397dfe255",
+      version: 1,
+    }),
+    Object.freeze({
+      capability: "autonomous_sourcing_move_read",
+      id: "ae000000-0000-4000-8000-000000000001",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "a3a32a63a74abc24ec79f22163d2be3111a7267f66ef4f71542776f02774fb21",
+      templateHash:
+        "200d8143b2e47dcc7feedaa0fb22f5daa7b5062c2a93d6a303a179612eb4067e",
       version: 1,
     }),
   ]);

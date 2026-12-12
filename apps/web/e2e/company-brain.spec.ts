@@ -122,9 +122,16 @@ test.describe("persisted Company page", () => {
     await expect(
       page.getByRole("button", { name: brain.research.actions.start }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /^(Retry|Edit|Refresh)/u }),
-    ).toHaveCount(0);
+    for (const name of [
+      brain.research.actions.retry,
+      brain.research.actions.refresh,
+      brain.research.actions.retryRefresh,
+      brain.editor.edit,
+    ]) {
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(
+        0,
+      );
+    }
     await expectNoAccessibilityViolations({
       attachmentName: "company-live-desktop-axe-results",
       page,
@@ -717,12 +724,21 @@ test.describe("persisted Company page", () => {
       }),
     ).toBeVisible();
 
+    // The register reads the first 50 active Companies by name. Other browser
+    // fixtures retain history, so this listing fixture needs a first-window name.
     const fixture = await createCompanyBrainFixture(
       syntheticSession.ids.memberId,
       "pending",
+      "00 Company Directory",
     );
     await page.goto("/companies");
-    const companyLink = page.getByRole("link", {
+    await waitForLandmark(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Companies.title,
+      }),
+    );
+    const companyLink = workspaceMain(page).getByRole("link", {
       name: fixture.companyName,
       exact: true,
     });

@@ -18,6 +18,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.agent_sourcing_briefs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.agent_tool_calls",
       "disposition": "exported"
     },
@@ -39,6 +43,206 @@
     },
     {
       "name": "app.audit_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_briefs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_company_lookups",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_company_stages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_cycle_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_cycle_role_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_cycles",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_exclusions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replay_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replay_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judge_replays",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judgement_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judgements",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_dismissals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_examples",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_line_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_lines",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_run_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learnings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_move_reads",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_run_uncovered_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_searches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_upkeep_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_upkeeps",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_policy_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_policy_versions",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.autonomous_sourcing_replay_training_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_review_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestion_checks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestion_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_actions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_persona_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_personas",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_starts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_search_yields",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_searches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_settings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_stage_lookups",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_company_sources",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_list_builds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_proposals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.booking_accounts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.booking_connect_invitations",
       "disposition": "exported"
     },
     {
@@ -78,6 +282,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.candidacy_booking_refs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_compensation_estimates",
+      "disposition": "exported"
+    },
+    {
       "name": "app.candidate_evaluations",
       "disposition": "exported"
     },
@@ -86,7 +298,59 @@
       "disposition": "exported"
     },
     {
+      "name": "app.career_facts_walks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.chat_pilot_members",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.chat_rollout_policy",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.client_company_stages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connect_invitations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_call_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_calls",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connection_source_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_connections",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_linkedin_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_linkedin_invitations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_mailbox_assignments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_mailbox_invitations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_mailbox_oauth_sessions",
       "disposition": "exported"
     },
     {
@@ -159,6 +423,98 @@
     },
     {
       "name": "app.contact_safety_subjects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_ask_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_build_inputs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_builds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_composition_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_item_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_sections",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brain_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_brains",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_extraction_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_fact_quotes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_daily_counters",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extraction_windows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_extractions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_imports",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_parts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_refusals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_item_segments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_redactions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_request_asks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.context_requests",
       "disposition": "exported"
     },
     {
@@ -262,6 +618,170 @@
       "disposition": "exported"
     },
     {
+      "name": "app.landing_search_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_action_admissions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_action_refunds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_admission_observations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_campaign_stage_effects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_campaign_stages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_company_workspaces",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_control_execution_intents",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_control_executions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_control_intents",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_control_observations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_authorization_revocations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_capability_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_dispatches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_effect_admissions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_effect_members",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_effect_subjects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_observations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_delivery_policy",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.linkedin_enrollment_actions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_inbound_dispositions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_inbox_polls",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_message_observations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_physical_senders",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_provider_gates",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_reply_quarantine_resolutions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_role_activations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_role_delivery_cursors",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_role_resumes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_role_senders",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sender_accounts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sender_action_budgets",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sender_incidents",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sender_profile_owners",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_reviews",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_sender_contexts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_states",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_sequence_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_stage_participations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.linkedin_triage_replies",
+      "disposition": "exported"
+    },
+    {
       "name": "app.local_outreach_acceptance_database_identity",
       "disposition": "exported"
     },
@@ -283,6 +803,114 @@
     },
     {
       "name": "app.mailbox_send_ledger",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_enrichment_fetches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_function_headcount_points",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_headcount_points",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_identifier_conflicts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_open_jobs_points",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_openness_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_company_snapshots",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_funding_rounds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_headcount_backfill_fetches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_headcount_backfill_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_news_company_candidates",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_news_tasks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_request_jobs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_spend_reservations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_signal_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_signals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_tracking_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_authorization_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_clients",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_grants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.mcp_oauth_tokens",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.meeting_booking_alerts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.meeting_bookings",
       "disposition": "exported"
     },
     {
@@ -334,7 +962,35 @@
       "disposition": "exported"
     },
     {
+      "name": "app.outcome_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outcome_projection_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.outreach_contact_history",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outreach_contact_identity_keys",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outreach_person_reservations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.people",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_career_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_employment_stints",
       "disposition": "exported"
     },
     {
@@ -343,6 +999,18 @@
     },
     {
       "name": "app.person_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_moves",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_profile_refresh_queue_cursor",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.person_profile_refreshes",
       "disposition": "exported"
     },
     {
@@ -402,6 +1070,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.reply_ownership_hold_obligations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.review_actions",
       "disposition": "exported"
     },
@@ -442,11 +1114,47 @@
       "disposition": "exported"
     },
     {
+      "name": "app.role_compensation_clarifications",
+      "disposition": "exported"
+    },
+    {
       "name": "app.role_requests",
       "disposition": "exported"
     },
     {
+      "name": "app.role_talent_studies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_talent_study_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.role_talent_study_feeders",
+      "disposition": "exported"
+    },
+    {
       "name": "app.role_target_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_ranking_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.role_target_ranking_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendation_sets",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_recommendations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_title_families",
       "disposition": "exported"
     },
     {
@@ -731,6 +1439,46 @@
     },
     {
       "name": "app.suppression_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_policy_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_policy_versions",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_intelligence_spend_days",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_intelligence_spend_reservations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_pool_entries",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_pool_refresh_state",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_role_function_assignments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.talent_role_kind_cursors",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.talent_role_kinds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.tenure_baselines",
       "disposition": "exported"
     },
     {

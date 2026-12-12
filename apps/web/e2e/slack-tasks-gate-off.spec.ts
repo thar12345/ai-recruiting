@@ -1,5 +1,9 @@
+import englishMessages from "../messages/en.json";
+
 import { expect, test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
+
 test("Tasks stays unavailable and absent from navigation with the hosted-default gate off", async ({
   page,
 }) => {
@@ -10,10 +14,16 @@ test("Tasks stays unavailable and absent from navigation with the hosted-default
   await expect(tasks.getByRole("alert")).toHaveText(
     "My tasks could not be loaded.",
   );
+  const sidebar = englishMessages.Product.Chat.shell.sidebar;
+  const more = page.getByRole("button", { name: sidebar.moreLabel });
+  await expectHydrated(more);
+  await more.click();
+  const navigation = page.getByRole("navigation", {
+    name: sidebar.moreNavigationLabel,
+  });
+  await expect(navigation).toBeVisible();
   await expect(
-    page
-      .getByRole("navigation", { name: "Primary navigation" })
-      .getByRole("link", { name: /^My Tasks/u }),
+    navigation.getByRole("link", { name: /^My Tasks/u }),
   ).toHaveCount(0);
   await expect(tasks.getByRole("list")).toHaveCount(0);
 });

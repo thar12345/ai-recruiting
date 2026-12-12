@@ -137,6 +137,59 @@ export type CandidateReviewRejectionReasonResult =
         | "text_too_long";
     }>;
 
+/** What joins the labels of a rejection's picks into the snapshot's
+ * `sourceText` and the state event's reason. `private.reject_reviewed_candidate`
+ * holds the same literal; the catalogue test in `test/` fails when either side
+ * drifts. */
+export const candidateReviewRejectionReasonSeparator = "; " as const;
+
+/** One reason a Member picked when rejecting: a review standard or an
+ * anti-pattern of the current approved Role Brain. */
+export type CandidateReviewRejectionPickInput =
+  | Readonly<{ kind: "standard"; code: string; catalogVersion: number }>
+  | Readonly<{ kind: "brain"; itemId: string; versionId: string }>;
+
+export type CandidateReviewRejectionPick =
+  | Readonly<{
+      kind: "standard";
+      code: CandidateReviewStandardReasonCode;
+      catalogVersion: typeof candidateReviewRejectionStandardsVersion;
+    }>
+  | Readonly<{ kind: "brain"; itemId: string; versionId: string }>;
+
+export type CandidateReviewRejectionReasonsInput = Readonly<{
+  /** In the order the Member picked them, from either source. */
+  reasons: readonly CandidateReviewRejectionPickInput[];
+  /** The note on the picks, or the custom reason when nothing is picked. */
+  text: string | null;
+}>;
+
+/** A rejection is a custom reason, or one or more distinct picks in pick order
+ * with an optional note. The first pick is the one stored as the feedback
+ * event's `reason_code`. */
+export type CandidateReviewRejectionReasons =
+  | Readonly<{ kind: "custom"; text: string }>
+  | Readonly<{
+      kind: "picked";
+      reasons: readonly [
+        CandidateReviewRejectionPick,
+        ...CandidateReviewRejectionPick[],
+      ];
+      note: string | null;
+    }>;
+
+export type CandidateReviewRejectionReasonsResult =
+  | Readonly<{ ok: true; value: CandidateReviewRejectionReasons }>
+  | Readonly<{
+      ok: false;
+      code:
+        | "reason_required"
+        | "unknown_standard"
+        | "invalid_brain_source"
+        | "duplicate_reason"
+        | "text_too_long";
+    }>;
+
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const blank = (value: string) => value.replace(/\p{White_Space}/gu, "") === "";
@@ -208,6 +261,105 @@ export function validateCandidateReviewRejectionReason(
       itemId: input.itemId,
       versionId: input.versionId,
       note,
+    }),
+  });
+}
+
+/**
+ * A rejection names any number of reasons, each a catalogue version 1 standard
+ * or an anti-pattern of the current Role Brain, in any mix, each once, in the
+ * Member's pick order, with an optional note. With no pick, non-blank text is a
+ * custom reason. There is no count limit: the picks are distinct, so they are
+ * bounded by the options there are. The Role Brain items must all be pinned to
+ * one version, the current one. Whether the version is current, and whether
+ * each item is one of its anti-patterns, is the database's check. The same
+ * rules are in `private.reject_reviewed_candidate`.
+ */
+export function validateCandidateReviewRejectionReasons(
+  input: CandidateReviewRejectionReasonsInput,
+): CandidateReviewRejectionReasonsResult {
+  if (
+    !Array.isArray(input.reasons) ||
+    (input.text !== null && typeof input.text !== "string")
+  )
+    return Object.freeze({ ok: false, code: "reason_required" });
+  const text = normalizeText(input.text);
+  if (
+    text !== null &&
+    Array.from(text).length > candidateReviewReasonTextMaxLength
+  )
+    return Object.freeze({ ok: false, code: "text_too_long" });
+  if (input.reasons.length === 0) {
+    if (text === null)
+      return Object.freeze({ ok: false, code: "reason_required" });
+    return Object.freeze({
+      ok: true,
+      value: Object.freeze({ kind: "custom", text }),
+    });
+  }
+
+  const standards = new Set<string>(candidateReviewStandardReasonCodes);
+  const seenCodes = new Set<string>();
+  const seenItems = new Set<string>();
+  let brainVersionId: string | null = null;
+  const picks: CandidateReviewRejectionPick[] = [];
+  for (const pick of input.reasons) {
+    if (pick.kind === "standard") {
+      if (
+        typeof pick.code !== "string" ||
+        typeof pick.catalogVersion !== "number" ||
+        pick.catalogVersion !== candidateReviewRejectionStandardsVersion ||
+        !standards.has(pick.code)
+      )
+        return Object.freeze({ ok: false, code: "unknown_standard" });
+      if (seenCodes.has(pick.code))
+        return Object.freeze({ ok: false, code: "duplicate_reason" });
+      seenCodes.add(pick.code);
+      picks.push(
+        Object.freeze({
+          kind: "standard",
+          code: pick.code as CandidateReviewStandardReasonCode,
+          catalogVersion: candidateReviewRejectionStandardsVersion,
+        }),
+      );
+      continue;
+    }
+    if (
+      pick.kind !== "brain" ||
+      typeof pick.itemId !== "string" ||
+      typeof pick.versionId !== "string" ||
+      !uuid.test(pick.itemId) ||
+      !uuid.test(pick.versionId)
+    )
+      return Object.freeze({ ok: false, code: "invalid_brain_source" });
+    const versionId = pick.versionId.toLowerCase();
+    if (brainVersionId !== null && brainVersionId !== versionId)
+      return Object.freeze({ ok: false, code: "invalid_brain_source" });
+    brainVersionId = versionId;
+    const itemId = pick.itemId.toLowerCase();
+    if (seenItems.has(itemId))
+      return Object.freeze({ ok: false, code: "duplicate_reason" });
+    seenItems.add(itemId);
+    picks.push(
+      Object.freeze({
+        kind: "brain",
+        itemId: pick.itemId,
+        versionId: pick.versionId,
+      }),
+    );
+  }
+  const [first, ...rest] = picks;
+  if (first === undefined)
+    return Object.freeze({ ok: false, code: "reason_required" });
+  return Object.freeze({
+    ok: true,
+    value: Object.freeze({
+      kind: "picked",
+      reasons: Object.freeze([first, ...rest]) as readonly [
+        CandidateReviewRejectionPick,
+        ...CandidateReviewRejectionPick[],
+      ],
+      note: text,
     }),
   });
 }

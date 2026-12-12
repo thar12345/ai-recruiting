@@ -35,6 +35,25 @@ import {
 } from "./manifest.js";
 import { provisionBackupDatabaseLogin } from "./provision-database-login.js";
 import {
+  autonomousSourcingPolicyRecoveryFixture,
+  cleanAutonomousSourcingPolicyRecoveryFixture,
+  seedAutonomousSourcingPolicyRecoveryFixture,
+  type AutonomousSourcingPolicyRecoveryExpectation,
+} from "./autonomous-sourcing-policy-recovery-fixture.js";
+import {
+  cleanTalentIntelligencePolicyRecoveryFixture,
+  seedTalentIntelligencePolicyRecoveryFixture,
+  talentIntelligencePolicyRecoveryFixture,
+  type TalentIntelligencePolicyRecoveryExpectation,
+} from "./talent-intelligence-policy-recovery-fixture.js";
+import {
+  linkedInRecoveryFixture,
+  linkedInRecoveryRowIncrements,
+  seedLinkedInRecoveryFixture,
+  cleanLinkedInRecoveryFixture,
+  type LinkedInRecoveryExpectation,
+} from "./linkedin-recovery-fixture.js";
+import {
   enrichmentRecoveryFixture,
   seedEnrichmentRecoveryFixture,
   cleanEnrichmentRecoveryFixture,
@@ -45,14 +64,19 @@ import {
   restoreProductionBackupLocally,
 } from "./verify-production-backup-recovery.js";
 import { verifyRecoveryForeignKeyTransactions } from "./recovery-foreign-keys.smoke.js";
+import { verifyRecoverySnapshotTriggers } from "./recovery-snapshot-triggers.smoke.js";
 
 const smokeFailure = "Local production backup recovery smoke test failed.";
 
-// This fixture now only exercises the Contact Enrichment recovery path: one
-// synthetic Company, Role and Member carrying its enriched Person, Candidacy,
-// campaign membership and provider connection.
-const fixtureRowIncrements = Object.freeze({
-  "app.audit_events": 1n,
+// This fixture exercises two recovery paths. Contact Enrichment: one synthetic Company, Role and
+// Member carrying its enriched Person, Candidacy, campaign membership and provider connection.
+// Autonomous sourcing settings: the same Member changes one setting, and a market refresh run pins
+// the new version, which the restore has to write again because the version table is not backed up.
+// Talent intelligence policy: the same Member saves one change, and a spend day pins the new version,
+// which the restore writes again for the same reason.
+const enrichmentRowIncrements = Object.freeze({
+  "app.audit_events": 3n,
+  "app.autonomous_sourcing_policy_changes": 1n,
   "app.campaigns": 1n,
   "app.campaign_versions": 1n,
   "app.campaign_steps": 2n,
@@ -69,10 +93,28 @@ const fixtureRowIncrements = Object.freeze({
   "app.provider_connections": 1n,
   "app.companies": 1n,
   "app.idempotency_records": 1n,
+  "app.market_refresh_runs": 1n,
   "app.members": 1n,
   "app.outbox_events": 1n,
   "app.roles": 1n,
+  "app.talent_intelligence_policy_changes": 1n,
+  "app.talent_intelligence_spend_days": 1n,
 });
+const fixtureRowIncrements = Object.freeze(
+  Object.fromEntries(
+    [
+      ...new Set([
+        ...Object.keys(enrichmentRowIncrements),
+        ...Object.keys(linkedInRecoveryRowIncrements),
+      ]),
+    ].map((table) => [
+      table,
+      (Object.entries(enrichmentRowIncrements).find(
+        ([key]) => key === table,
+      )?.[1] ?? 0n) + (linkedInRecoveryRowIncrements[table] ?? 0n),
+    ]),
+  ),
+);
 
 function fail(): never {
   throw new Error(smokeFailure);
@@ -138,15 +180,33 @@ async function runSmoke(): Promise<void> {
   const syntheticRoleId = randomUUID();
   let initialRows: Readonly<Record<string, string>> = Object.freeze({});
   let enrichmentExpectation: EnrichmentRecoveryExpectation | undefined;
+  let policyExpectation:
+    AutonomousSourcingPolicyRecoveryExpectation | undefined;
+  let policySeeded = false;
+  let talentIntelligenceExpectation:
+    TalentIntelligencePolicyRecoveryExpectation | undefined;
+  let talentIntelligenceSeeded = false;
+  let linkedInExpectation: LinkedInRecoveryExpectation | undefined;
+  const linkedInFixture = linkedInRecoveryFixture(
+    syntheticCompanyId,
+    syntheticMemberId,
+  );
   const enrichmentFixture = enrichmentRecoveryFixture(
     syntheticCompanyId,
     syntheticRoleId,
+    syntheticMemberId,
+  );
+  const policyFixture =
+    autonomousSourcingPolicyRecoveryFixture(syntheticMemberId);
+  const talentIntelligenceFixture = talentIntelligencePolicyRecoveryFixture(
+    syntheticAuthUserId,
     syntheticMemberId,
   );
   try {
     await source.connect();
     sourceConnected = true;
     await verifyRecoveryForeignKeyTransactions(source);
+    await verifyRecoverySnapshotTriggers(source);
     if (await backupLoginExists(source)) fail();
     snapshotLoginOwned = true;
     const snapshotLoginPassword = `local-${randomUUID()}`;
@@ -218,12 +278,59 @@ async function runSmoke(): Promise<void> {
         source,
         enrichmentFixture,
       );
+      const linkedInExpected = await seedLinkedInRecoveryFixture(
+        source,
+        linkedInFixture,
+      );
       await source.query("set constraints all immediate");
       await source.query("commit");
       enrichmentExpectation = expected;
+      linkedInExpectation = linkedInExpected;
     } catch (error) {
       await source.query("rollback");
       throw error;
+    }
+
+    await source.query("begin");
+    try {
+      policySeeded = true;
+      policyExpectation = await seedAutonomousSourcingPolicyRecoveryFixture(
+        source,
+        policyFixture,
+      );
+      await source.query("commit");
+    } catch (error) {
+      await source.query("rollback").catch(() => undefined);
+      throw error;
+    }
+    await source.query("begin");
+    try {
+      talentIntelligenceSeeded = true;
+      talentIntelligenceExpectation =
+        await seedTalentIntelligencePolicyRecoveryFixture(
+          source,
+          talentIntelligenceFixture,
+        );
+      await source.query("commit");
+    } catch (error) {
+      await source.query("rollback").catch(() => undefined);
+      throw error;
+    }
+    if (
+      !database.excludedTables.includes(
+        "app.autonomous_sourcing_policy_versions",
+      ) ||
+      !database.exportedTables.includes(
+        "app.autonomous_sourcing_policy_changes",
+      ) ||
+      !database.excludedTables.includes(
+        "app.talent_intelligence_policy_versions",
+      ) ||
+      !database.exportedTables.includes(
+        "app.talent_intelligence_policy_changes",
+      )
+    ) {
+      fail();
     }
 
     const owner = statSync(root);
@@ -329,6 +436,9 @@ async function runSmoke(): Promise<void> {
       runner,
       {
         enrichment: enrichmentExpectation,
+        linkedin: linkedInExpectation,
+        policy: policyExpectation,
+        talentIntelligence: talentIntelligenceExpectation,
       },
     );
     const restoredFixtureCountsAreExact = Object.entries(
@@ -372,6 +482,18 @@ async function runSmoke(): Promise<void> {
             );
             if (enrichmentExpectation !== undefined)
               await cleanEnrichmentRecoveryFixture(source, enrichmentFixture);
+            if (linkedInExpectation !== undefined)
+              await cleanLinkedInRecoveryFixture(source, linkedInFixture);
+            if (policySeeded)
+              await cleanAutonomousSourcingPolicyRecoveryFixture(
+                source,
+                policyFixture,
+              );
+            if (talentIntelligenceSeeded)
+              await cleanTalentIntelligencePolicyRecoveryFixture(
+                source,
+                talentIntelligenceFixture,
+              );
             await source.query(
               "delete from app.crust_token_rate_gate where singleton",
             );

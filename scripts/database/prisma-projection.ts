@@ -52,6 +52,13 @@ const inferredManyRelationCorrections = Object.freeze([
     "people_people_current_profile_snapshot_id_idToperson_profile_snapshots",
     "people",
   ],
+  // person_id is the facts row's primary key, so the composite (snapshot, person) foreign key looks
+  // one-to-one to Prisma. A snapshot can still be named by one person's facts only until the next run
+  // replaces them, and the checked Client keeps the many-side shape.
+  ["person_profile_snapshots", "person_career_facts", "person_career_facts"],
+  // A person has at most one open refresh request, a single-column partial unique key on person_id that
+  // makes Prisma infer a one-to-one inverse, while the person keeps every settled refresh. Keep the many side.
+  ["people", "person_profile_refreshes", "person_profile_refreshes"],
   ["sourcing_run_results", "review_actions", "review_actions"],
   // The result+strategy uniqueness implies at most one evaluation, but Prisma
   // cannot validate the inferred optional inverse without an exact five-column
@@ -60,6 +67,37 @@ const inferredManyRelationCorrections = Object.freeze([
     "sourcing_run_results",
     "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results",
     "candidate_evaluations",
+  ],
+  [
+    "context_brain_versions",
+    "context_brains_context_brains_current_version_id_idTocontext_brain_versions",
+    "context_brains",
+  ],
+  // An item is extracted again after a failure, so it has many attempts; the partial unique keys on
+  // item_id (one live and one extracted attempt) make Prisma infer a 1:1 inverse it cannot validate.
+  ["context_items", "context_item_extractions", "context_item_extractions"],
+  // A Brain has many builds and so does a version it read or made, but the partial unique keys on
+  // brain_id (one queued and one composing build) make Prisma infer a 1:1 inverse from each foreign
+  // key that starts with brain_id.
+  [
+    "context_brain_versions",
+    "context_brain_builds_context_brain_builds_previous_version_id_brain_idTocontext_brain_versions",
+    "context_brain_builds",
+  ],
+  [
+    "context_brain_versions",
+    "context_brain_builds_context_brain_builds_version_id_brain_idTocontext_brain_versions",
+    "context_brain_builds",
+  ],
+  [
+    "context_brains",
+    "context_brain_builds_context_brain_builds_brain_id_company_id_scopeTocontext_brains",
+    "context_brain_builds",
+  ],
+  [
+    "context_brains",
+    "context_brain_builds_context_brain_builds_brain_id_role_idTocontext_brains",
+    "context_brain_builds",
   ],
   [
     "role_brain_versions",
@@ -106,6 +144,58 @@ const inferredManyRelationCorrections = Object.freeze([
   ["reply_label_events", "reply_label_event_notes", "reply_label_event_notes"],
   ["companies", "slack_channel_requests", "slack_channel_requests"],
   ["companies", "slack_channels", "slack_channels"],
+  // A result holds a rejection and the approval that supersedes it, and the
+  // partial unique key on result_id (one original decision) makes Prisma infer a
+  // 1:1 inverse from each foreign key that names result_id. The judgement the
+  // Member saw is shared by both, so it keeps the many side too.
+  [
+    "autonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions",
+  ],
+  [
+    "autonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions",
+  ],
+  [
+    "autonomous_sourcing_judgements",
+    "autonomous_sourcing_review_decisions",
+    "autonomous_sourcing_review_decisions",
+  ],
+  // A decision is superseded at most once, but the key that says so is on
+  // supersedes_decision_id alone while the foreign key also names result_id, which
+  // Prisma cannot validate as one-to-one. Keep the many side, as parent_run_id does.
+  [
+    "autonomous_sourcing_review_decisions",
+    "other_autonomous_sourcing_review_decisions",
+    "autonomous_sourcing_review_decisions",
+  ],
+  // The key that says a Role has one client exclusion is on role_id alone, which
+  // is part of both the Role's foreign key and the target company's composite one,
+  // so Prisma infers a 1:1 inverse it cannot validate. A Role has many exclusions
+  // and a listed company can be the source of several, so both keep the many side.
+  ["roles", "autonomous_sourcing_exclusions", "autonomous_sourcing_exclusions"],
+  [
+    "autonomous_sourcing_target_companies",
+    "autonomous_sourcing_exclusions",
+    "autonomous_sourcing_exclusions",
+  ],
+  // The Role id is the learnings pointer's key and carries the one-open-cycle
+  // key on cycles, and it is part of the composite foreign key to a learnings
+  // version in both, so Prisma infers a 1:1 inverse it cannot validate. A version
+  // is the current one of at most one Role's pointer and can be read by many
+  // cycles, so both keep the many side.
+  [
+    "autonomous_sourcing_learning_versions",
+    "autonomous_sourcing_learnings",
+    "autonomous_sourcing_learnings",
+  ],
+  [
+    "autonomous_sourcing_learning_versions",
+    "autonomous_sourcing_cycles",
+    "autonomous_sourcing_cycles",
+  ],
 ] as const);
 
 interface TopLevelBlock {

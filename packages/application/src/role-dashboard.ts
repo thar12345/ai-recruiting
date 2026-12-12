@@ -205,7 +205,7 @@ export async function updateRoleSchedulingUrl(
 }
 
 export async function archiveRole(
-  port: RoleDashboardPort,
+  port: Pick<RoleDashboardPort, "archiveRole">,
   command: ArchiveRoleCommand,
 ): Promise<ArchiveRoleResult> {
   return port.archiveRole(command);

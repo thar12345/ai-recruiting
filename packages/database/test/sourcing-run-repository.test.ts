@@ -342,7 +342,7 @@ describe("requestSourcingRun", () => {
     },
   );
 
-  it("sends the thread as the last operand", async () => {
+  it("sends the thread, provider caps and an absent compensation policy", async () => {
     const { execute, port } = repository([
       {
         blockingStrategyId: null,
@@ -358,17 +358,16 @@ describe("requestSourcingRun", () => {
     ]);
     await port.requestSourcingRun(requestCommand);
     const [, ...values] = execute.mock.calls[0]!;
-    // The thread, then the source and the two Exa caps: a Crust request names
-    // `crust_search` and no cap.
-    expect(values.slice(-4)).toEqual([
+    expect(values.slice(-5)).toEqual([
       ids.strategy,
       "crust_search",
+      null,
       null,
       null,
     ]);
     expect(
       String((execute.mock.calls[0]![0] as readonly string[]).join("?")),
-    ).toContain("::pg_catalog.int4\n          )");
+    ).toContain("::pg_catalog.jsonb\n          )");
   });
 
   it("sends an Exa request's source and caps, and a parent run to continue", async () => {
@@ -396,7 +395,7 @@ describe("requestSourcingRun", () => {
     });
     expect(result).toEqual({ outcome: "plan_exhausted" });
     const [, ...values] = execute.mock.calls[0]!;
-    expect(values.slice(-3)).toEqual(["exa_search", 5_000_000, 12]);
+    expect(values.slice(-4)).toEqual(["exa_search", 5_000_000, 12, null]);
     expect(values).toContain(ids.run);
   });
 
@@ -2118,6 +2117,72 @@ describe("drawSourcingLabelSamples", () => {
     );
     await expect(
       port.drawSourcingLabelSamples({ batchSize: 25, now, perKind: 5 }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("redactExpiredAutonomousRejectProfiles", () => {
+  const now = new Date("2026-11-21T10:23:00.000Z");
+
+  it("calls the worker-only redaction door and maps its count", async () => {
+    const { execute, port } = repository([{ redactedCount: 7 }]);
+    expect(
+      await port.redactExpiredAutonomousRejectProfiles({ batchSize: 250, now }),
+    ).toBe(7);
+    const [strings, ...values] = execute.mock.calls[0]!;
+    const sql = String(strings.join("?"));
+    expect(sql).toContain(
+      "private.redact_expired_autonomous_reject_profiles_v3",
+    );
+    expect(sql).toContain("?::pg_catalog.int4");
+    expect(sql).toContain("?::pg_catalog.timestamptz");
+    expect(values).toEqual([250, now]);
+  });
+
+  it.each([0, 251, 1.5, -1])(
+    "refuses a batch size of %s without a query",
+    async (batchSize) => {
+      const { execute, port } = repository([{ redactedCount: 0 }]);
+      await expect(
+        port.redactExpiredAutonomousRejectProfiles({ batchSize, now }),
+      ).rejects.toThrow(safeDatabaseError);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an invalid clock without a query", async () => {
+    const { execute, port } = repository([{ redactedCount: 0 }]);
+    await expect(
+      port.redactExpiredAutonomousRejectProfiles({
+        batchSize: 250,
+        now: new Date("not a date"),
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { rows: [] },
+    { rows: [{ redactedCount: -1 }] },
+    { rows: [{ redactedCount: 1.5 }] },
+    { rows: [{ redactedCount: 251 }] },
+    { rows: [{ extra: true, redactedCount: 1 }] },
+    { rows: [{ redactedCount: 1 }, { redactedCount: 1 }] },
+  ])("maps a malformed result %j to the safe error", async ({ rows }) => {
+    const { port } = repository(rows);
+    await expect(
+      port.redactExpiredAutonomousRejectProfiles({ batchSize: 250, now }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("maps a failing query to the safe error", async () => {
+    const execute = vi.fn().mockRejectedValue(new Error("connection reset"));
+    const port = createSourcingRunRepository(
+      execute as unknown as SourcingRunQueryExecutor,
+      () => new Error(safeDatabaseError),
+    );
+    await expect(
+      port.redactExpiredAutonomousRejectProfiles({ batchSize: 250, now }),
     ).rejects.toThrow(safeDatabaseError);
   });
 });

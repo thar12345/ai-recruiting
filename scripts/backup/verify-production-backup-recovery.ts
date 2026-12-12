@@ -53,7 +53,19 @@ import {
   verifyEnrichmentRecoveryFixture,
   type EnrichmentRecoveryExpectation,
 } from "./enrichment-recovery-fixture.js";
-import { withDeferredRecoveryForeignKeys } from "./recovery-foreign-keys.js";
+import { withRecoverySnapshotData } from "./recovery-snapshot-triggers.js";
+import {
+  verifyLinkedInRecoveryFixture,
+  type LinkedInRecoveryExpectation,
+} from "./linkedin-recovery-fixture.js";
+import {
+  verifyAutonomousSourcingPolicyRecoveryFixture,
+  type AutonomousSourcingPolicyRecoveryExpectation,
+} from "./autonomous-sourcing-policy-recovery-fixture.js";
+import {
+  verifyTalentIntelligencePolicyRecoveryFixture,
+  type TalentIntelligencePolicyRecoveryExpectation,
+} from "./talent-intelligence-policy-recovery-fixture.js";
 
 const failureMessage = "Production backup recovery verification failed.";
 const databaseNamePattern = /^provena_recovery_[0-9a-f]{32}$/u;
@@ -65,6 +77,9 @@ export interface ProductionBackupRecoverySummary {
 
 export interface ProductionBackupRecoveryFixtureExpectation {
   readonly enrichment?: EnrichmentRecoveryExpectation;
+  readonly linkedin?: LinkedInRecoveryExpectation;
+  readonly policy?: AutonomousSourcingPolicyRecoveryExpectation;
+  readonly talentIntelligence?: TalentIntelligencePolicyRecoveryExpectation;
 }
 
 interface CompletionVersion {
@@ -714,7 +729,7 @@ export async function restoreProductionBackupLocally(
       checked(runner, "docker", ["pull", postgresDumpImage]);
       const environmentPath = writeRestoreEnvironment(bundleRoot);
       try {
-        await withDeferredRecoveryForeignKeys(target, async () => {
+        await withRecoverySnapshotData(target, async () => {
           checked(
             runner,
             "docker",
@@ -741,6 +756,21 @@ export async function restoreProductionBackupLocally(
         await verifyEnrichmentRecoveryFixture(
           verification,
           fixtureExpectation.enrichment,
+        );
+      if (fixtureExpectation?.linkedin !== undefined)
+        await verifyLinkedInRecoveryFixture(
+          verification,
+          fixtureExpectation.linkedin,
+        );
+      if (fixtureExpectation?.policy !== undefined)
+        await verifyAutonomousSourcingPolicyRecoveryFixture(
+          verification,
+          fixtureExpectation.policy,
+        );
+      if (fixtureExpectation?.talentIntelligence !== undefined)
+        await verifyTalentIntelligencePolicyRecoveryFixture(
+          verification,
+          fixtureExpectation.talentIntelligence,
         );
       await clearRecoveryAuthUserPlaceholders(verification, boundAuthUserIds);
       await verifyProductionBackupSchema(verification, manifest);

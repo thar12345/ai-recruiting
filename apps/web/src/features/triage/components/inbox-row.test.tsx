@@ -1,4 +1,5 @@
-import type { TriageInboxRow } from "@provena/application";
+import englishMessages from "../../../../messages/en.json";
+import type { TriageInboxRow, TriageEmailInboxRow } from "@provena/application";
 import type { TriageThreadFacts } from "@provena/domain";
 import { screen } from "@testing-library/react";
 import type { Route } from "next";
@@ -32,9 +33,9 @@ function facts(overrides: Partial<TriageThreadFacts> = {}): TriageThreadFacts {
 }
 
 function row(
-  overrides: Partial<TriageInboxRow> = {},
+  overrides: Partial<TriageEmailInboxRow> = {},
   factOverrides: Partial<TriageThreadFacts> = {},
-): TriageInboxRow {
+): TriageEmailInboxRow {
   return {
     candidateName: "Dana Fox",
     companyId: "c0000000-0000-4000-8000-000000000002",
@@ -43,6 +44,7 @@ function row(
     facts: facts(factOverrides),
     lastActivityAt: "2026-09-16T08:00:00.000Z",
     latestMessageDirection: "inbound",
+    channel: "email",
     receivingMailboxAddress: "sarah@warpcareers.example",
     roleId: "c0000000-0000-4000-8000-000000000006",
     roleTitle: "Sr SDR",
@@ -71,6 +73,22 @@ function renderRow(
 }
 
 describe("InboxRow", () => {
+  it("draws a LinkedIn badge on a LinkedIn row and nothing extra on an email row", () => {
+    const { unmount } = renderRow({
+      ...row(),
+      channel: "linkedin",
+      receivingMailboxAddress: null,
+      senderAddress: null,
+      subject: null,
+    });
+    expect(screen.getByRole("link")).toHaveAccessibleName(
+      "Unread Dana Fox 2h, Sep 16, 08:00 LinkedIn Thanks Sarah, this sounds interesting",
+    );
+    unmount();
+    renderRow(row());
+    expect(screen.queryByText("LinkedIn")).toBeNull();
+  });
+
   it("TS5: an unread row names itself unread, with the snippet and no pill", () => {
     renderRow(row());
     const link = screen.getByRole("link");
@@ -253,4 +271,32 @@ describe("isTriageNameFragment (decision 7)", () => {
   ])("%s → %s", (name, expected) => {
     expect(isTriageNameFragment(name)).toBe(expected);
   });
+});
+
+it("names pending historical review without reopening a handled row", () => {
+  const source = row(
+    { pendingHistoricalReplyReview: true, unread: false },
+    {
+      status: "unmatched",
+      triageState: "handled",
+      handledAt: generatedAt,
+      closeOutcome: "dismissed",
+    },
+  );
+  renderRow(source, { showClosed: true });
+  expect(screen.getByRole("link")).toHaveAccessibleName(
+    expect.stringContaining(
+      englishMessages.Product.Triage.list.row.pendingHistoricalReview,
+    ),
+  );
+  expect(
+    screen.getByText(
+      englishMessages.Product.Triage.list.row.pendingHistoricalReview,
+    ),
+  ).toBeVisible();
+  expect(source.facts.triageState).toBe("handled");
+  expect(source.facts.closeOutcome).toBe("dismissed");
+  expect(
+    screen.queryByText(englishMessages.Product.Triage.list.row.unread),
+  ).not.toBeInTheDocument();
 });

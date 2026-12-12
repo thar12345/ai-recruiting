@@ -32,6 +32,7 @@ import {
 } from "@/features/roles/role-archive-action-state";
 
 const errorKeys = {
+  linkedin_control_incomplete: "linkedinControlIncomplete",
   intro_send_in_flight: "introSendInFlight",
   invalid: "invalid",
   not_found: "notFound",

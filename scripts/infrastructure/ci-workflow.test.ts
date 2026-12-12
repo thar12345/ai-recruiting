@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -37,6 +37,9 @@ function git(cwd: string, ...args: string[]): string {
 test("change classification selects prose only conservatively and recovery on backup changes", () => {
   const repo = mkdtempSync(join(tmpdir(), "provena-ci-classifier-"));
   try {
+    const gitExecutable = command("bash", ["-c", "type -P git"], repo);
+    assert.equal(gitExecutable.status, 0, gitExecutable.stderr);
+    const gitDirectory = dirname(resolve(repo, gitExecutable.stdout.trim()));
     git(repo, "init", "-q");
     git(repo, "config", "user.name", "Synthetic CI");
     git(repo, "config", "user.email", "synthetic@example.invalid");
@@ -56,60 +59,53 @@ test("change classification selects prose only conservatively and recovery on ba
     git(repo, "add", ".");
     git(repo, "commit", "-qm", "backup");
     const backupHead = git(repo, "rev-parse", "HEAD");
-    const classify = (before: string, head: string) => {
+    const classify = (
+      event: "push" | "pull_request" | "workflow_dispatch",
+      comparison: {
+        CI_BASE_SHA?: string;
+        CI_BEFORE_SHA?: string;
+        CI_HEAD_SHA?: string;
+      } = {},
+    ) => {
       const result = command(
         "bash",
         [join(root, "scripts/ci-classify-changes.sh")],
         repo,
         {
+          // Use the same Git as the fixture setup while isolating the CI inputs.
+          PATH: [gitDirectory, "/usr/bin", "/bin"].join(delimiter),
           GIT_CONFIG_GLOBAL: "/dev/null",
           GIT_CONFIG_NOSYSTEM: "1",
-          GITHUB_EVENT_NAME: "push",
-          CI_BEFORE_SHA: before,
-          CI_HEAD_SHA: head,
+          GITHUB_EVENT_NAME: event,
+          ...comparison,
         },
       );
       assert.equal(result.status, 0, result.stderr);
       return result.stdout;
     };
     assert.match(
-      classify(base, docsHead),
+      classify("push", { CI_BEFORE_SHA: base, CI_HEAD_SHA: docsHead }),
       /run_code=false\nrun_recovery=false/u,
     );
-    const pullRequest = command(
-      "bash",
-      [join(root, "scripts/ci-classify-changes.sh")],
-      repo,
-      {
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GITHUB_EVENT_NAME: "pull_request",
-        CI_BASE_SHA: base,
+    assert.match(
+      classify("pull_request", { CI_BASE_SHA: base, CI_HEAD_SHA: docsHead }),
+      /run_code=false\nrun_recovery=false/u,
+    );
+    assert.match(
+      classify("push", { CI_BEFORE_SHA: docsHead, CI_HEAD_SHA: backupHead }),
+      /run_code=true\nrun_recovery=true/u,
+    );
+    assert.match(
+      classify("push", {
+        CI_BEFORE_SHA: "0".repeat(40),
         CI_HEAD_SHA: docsHead,
-      },
-    );
-    assert.equal(pullRequest.status, 0, pullRequest.stderr);
-    assert.match(pullRequest.stdout, /run_code=false\nrun_recovery=false/u);
-    assert.match(
-      classify(docsHead, backupHead),
+      }),
       /run_code=true\nrun_recovery=true/u,
     );
     assert.match(
-      classify("0".repeat(40), docsHead),
+      classify("workflow_dispatch"),
       /run_code=true\nrun_recovery=true/u,
     );
-    const manual = command(
-      "bash",
-      [join(root, "scripts/ci-classify-changes.sh")],
-      repo,
-      {
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GITHUB_EVENT_NAME: "workflow_dispatch",
-      },
-    );
-    assert.equal(manual.status, 0, manual.stderr);
-    assert.match(manual.stdout, /run_code=true\nrun_recovery=true/u);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -300,4 +296,18 @@ test("an empty browser smoke selection fails before executing tests", () => {
   } finally {
     rmSync(bin, { recursive: true, force: true });
   }
+});
+
+test("production smoke selects both narrow-screen client mailbox journeys", () => {
+  const smoke = readFileSync(join(root, "scripts/ci-browser-smoke.sh"), "utf8");
+  const mailboxSelections = smoke
+    .split("\n")
+    .filter((line) => line.includes("e2e/client-mailbox.spec.ts"));
+  assert.deepEqual(mailboxSelections, [
+    "    run_selected playwright.config.ts e2e/client-mailbox.spec.ts 'connects a company inbox without starting outreach at 320px$|reuses, transfers and disconnects a company inbox at 320px$' 'Client mailbox connection and reuse'",
+  ]);
+  assert.ok(
+    smoke.indexOf(mailboxSelections[0]!) < smoke.indexOf("  gates)"),
+    "the public connection journey belongs to production smoke",
+  );
 });

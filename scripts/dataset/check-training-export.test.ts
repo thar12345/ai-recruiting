@@ -45,7 +45,7 @@ const seed = {
     {
       approvedResultId: uuid(5),
       company: "allowed",
-      decisionIds: [uuid(0x21), uuid(0x22)],
+      decisionIds: [uuid(0x21), uuid(0x22), uuid(0x23)],
       provider: "exa",
       roleId: uuid(6),
       runId: uuid(7),
@@ -69,7 +69,7 @@ type Row = Record<string, unknown>;
 type Bundle = Record<string, Row[]>;
 
 const rowCounts = {
-  files: { "tables/decisions.jsonl": 4, "tables/profiles.jsonl": 2 },
+  files: { "tables/decisions.jsonl": 5, "tables/profiles.jsonl": 2 },
   projectionVersionMismatch: 0,
   rootIncompleteDecisions: 0,
 };
@@ -82,11 +82,25 @@ function validBundle(): Bundle {
     turnId: "b".repeat(32),
     view: "chat",
   };
+  const v5 = {
+    promptVersionId: "a".repeat(32),
+    schemaVersion: 5,
+    turnId: "b".repeat(32),
+    view: "pack_panel",
+  };
+  const v5Batch = { ...v5, view: "agent_batch" };
   const decision = (id: string, context: Row) => ({
     decision_context_json: context,
     id: pseudonymize("review_action", id),
   });
   const employment = [{ employerKey: "c".repeat(32) }];
+  const exportedPick = {
+    catalogVersion: 1,
+    code: "too_senior",
+    itemId: null,
+    kind: "standard",
+    versionId: null,
+  };
   return {
     "audit/protected_attributes.jsonl": [
       { kind: "rule", rule: { alias: "protected-1" } },
@@ -104,11 +118,18 @@ function validBundle(): Bundle {
       decision(uuid(0x11), v2),
       decision(uuid(0x12), v2),
       decision(uuid(0x21), v3),
-      decision(uuid(0x22), v3),
+      decision(uuid(0x22), v5),
+      decision(uuid(0x23), v5Batch),
     ],
     "tables/evaluations.jsonl": [
       { checklist_evidence_json: { schemaVersion: 6 } },
       { checklist_evidence_json: { schemaVersion: 7 } },
+    ],
+    "tables/feedback.jsonl": [
+      {
+        structured_feedback_json: { schemaVersion: 1, sourceKind: "standard" },
+      },
+      { structured_feedback_json: { reasons: [exportedPick, exportedPick] } },
     ],
     "tables/profiles.jsonl": [
       {
@@ -244,7 +265,7 @@ test("accepts a bundle that shows both eras and nothing from the denied Company"
       pseudonymize,
     );
     assert.deepEqual(counts.files, {
-      "tables/decisions.jsonl": 4,
+      "tables/decisions.jsonl": 5,
       "tables/profiles.jsonl": 2,
     });
   });
@@ -252,7 +273,7 @@ test("accepts a bundle that shows both eras and nothing from the denied Company"
 
 test("accepts a version 4 context that kept only the version 3 keys", () => {
   const bundle = validBundle();
-  const row = bundle["tables/decisions.jsonl"]?.[3];
+  const row = bundle["tables/decisions.jsonl"]?.[0];
   if (row !== undefined) {
     row.decision_context_json = {
       promptVersionId: "a".repeat(32),
@@ -315,7 +336,107 @@ test("fails on every way the export can lose an era, a context or the consent ru
         }
       },
       undefined,
-      /versions 2 and 3/u,
+      /versions 2, 3 and 5/u,
+    ],
+    [
+      "no version 5 context",
+      (bundle) => {
+        for (const index of [3, 4]) {
+          const row = bundle["tables/decisions.jsonl"]?.[index];
+          if (row !== undefined) {
+            row.decision_context_json = {
+              promptVersionId: "a".repeat(32),
+              schemaVersion: 3,
+              turnId: "b".repeat(32),
+              view: "chat",
+            };
+          }
+        }
+      },
+      undefined,
+      /versions 2, 3 and 5/u,
+    ],
+    [
+      "no agent batch context",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[4];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            promptVersionId: "a".repeat(32),
+            schemaVersion: 5,
+            turnId: "b".repeat(32),
+            view: "pack_panel",
+          };
+        }
+      },
+      undefined,
+      /no agent batch decision context/u,
+    ],
+    [
+      "an unpseudonymised version 5 turn",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[3];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            promptVersionId: "a".repeat(32),
+            schemaVersion: 5,
+            turnId: uuid(1),
+            view: "pack_panel",
+          };
+        }
+      },
+      undefined,
+      /unpseudonymised id/u,
+    ],
+    [
+      "a version 5 context that kept its conversation",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[3];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            conversationId: "c".repeat(32),
+            promptVersionId: "a".repeat(32),
+            schemaVersion: 5,
+            turnId: "b".repeat(32),
+            view: "pack_panel",
+          };
+        }
+      },
+      undefined,
+      /version 5 context lost its view or carries/u,
+    ],
+    [
+      "a version 5 context that kept its tool call, source or proposal",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[3];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            promptVersionId: "a".repeat(32),
+            schemaVersion: 5,
+            source: "member",
+            turnId: "b".repeat(32),
+            view: "pack_panel",
+          };
+        }
+      },
+      undefined,
+      /version 5 context lost its view or carries/u,
+    ],
+    [
+      "a version 5 context that lost its view",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[3];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            promptVersionId: "a".repeat(32),
+            schemaVersion: 5,
+            turnId: "b".repeat(32),
+            view: "chat",
+          };
+        }
+      },
+      undefined,
+      /version 5 context lost its view or carries/u,
     ],
     [
       "an unpseudonymised turn",
@@ -335,7 +456,7 @@ test("fails on every way the export can lose an era, a context or the consent ru
     [
       "an unpseudonymised version 4 turn",
       (bundle) => {
-        const row = bundle["tables/decisions.jsonl"]?.[3];
+        const row = bundle["tables/decisions.jsonl"]?.[0];
         if (row !== undefined) {
           row.decision_context_json = {
             promptVersionId: "a".repeat(32),
@@ -351,7 +472,7 @@ test("fails on every way the export can lose an era, a context or the consent ru
     [
       "a version 4 context that kept its source",
       (bundle) => {
-        const row = bundle["tables/decisions.jsonl"]?.[3];
+        const row = bundle["tables/decisions.jsonl"]?.[0];
         if (row !== undefined) {
           row.decision_context_json = {
             promptVersionId: "a".repeat(32),
@@ -368,7 +489,7 @@ test("fails on every way the export can lose an era, a context or the consent ru
     [
       "a version 4 context that kept its proposal",
       (bundle) => {
-        const row = bundle["tables/decisions.jsonl"]?.[3];
+        const row = bundle["tables/decisions.jsonl"]?.[0];
         if (row !== undefined) {
           row.decision_context_json = {
             promptVersionId: "a".repeat(32),
@@ -484,6 +605,33 @@ test("fails on every way the export can lose an era, a context or the consent ru
       },
       undefined,
       /employer key/u,
+    ],
+    [
+      "no rejection that cites several reasons",
+      (bundle) => {
+        bundle["tables/feedback.jsonl"] = [
+          { structured_feedback_json: { reasons: [] } },
+        ];
+      },
+      undefined,
+      /several reasons/u,
+    ],
+    [
+      "an exported reason that carries its text",
+      (bundle) => {
+        bundle["tables/feedback.jsonl"] = [
+          {
+            structured_feedback_json: {
+              reasons: [
+                { code: "too_senior", kind: "standard", text: "Too senior" },
+                { code: "too_junior", kind: "standard", text: "Too junior" },
+              ],
+            },
+          },
+        ];
+      },
+      undefined,
+      /more than its kind/u,
     ],
     [
       "no calibration sample",

@@ -91,6 +91,8 @@ export type ProviderCampaignLaunchProgress = Readonly<{
   observedGeneration: number | null;
   observedState: KnownOrUnknown<(typeof observedStates)[number]> | null;
   lastReconciledAt: string | null;
+  /** When recovery last recorded a mapped Instantly status; failed reads never move it. */
+  lastStatusReadAt: string | null;
   mailboxHealthHalt: Readonly<{
     haltedAt: string;
     reason: "bounce_rate" | "complaint_rate";
@@ -100,6 +102,8 @@ export type ProviderCampaignLaunchProgress = Readonly<{
     generation: boolean;
     serializedVersion: boolean;
     authorizationWindow: boolean;
+    /** Instantly was read back at the current desired generation within the last hour. */
+    statusReadback: boolean;
   }>;
   authorization: Readonly<{
     state: KnownOrUnknown<(typeof authorizationStates)[number]>;
@@ -254,6 +258,7 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       "observedGeneration",
       "observedState",
       "lastReconciledAt",
+      "lastStatusReadAt",
       "mailboxHealthHalt",
       "currentEvidence",
       "authorization",
@@ -266,7 +271,8 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
     item.mailboxEmail.length > 320 ||
     !positive(item.desiredGeneration) ||
     (item.observedGeneration !== null && !positive(item.observedGeneration)) ||
-    (item.lastReconciledAt !== null && !timestamp(item.lastReconciledAt))
+    (item.lastReconciledAt !== null && !timestamp(item.lastReconciledAt)) ||
+    (item.lastStatusReadAt !== null && !timestamp(item.lastStatusReadAt))
   )
     return null;
   const launchState = storedEnum(item.launchState, launchStates);
@@ -307,6 +313,7 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       "generation",
       "serializedVersion",
       "authorizationWindow",
+      "statusReadback",
     ]) ||
     !Object.values(currentEvidence).every(
       (value) => typeof value === "boolean",
@@ -357,7 +364,8 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       (item.observedGeneration as number) > item.desiredGeneration) ||
     (currentEvidence.generation &&
       item.observedGeneration !== item.desiredGeneration) ||
-    (currentEvidence.authorizationWindow && !confirmed)
+    (currentEvidence.authorizationWindow && !confirmed) ||
+    (currentEvidence.statusReadback && item.lastStatusReadAt === null)
   )
     return null;
   return Object.freeze({
@@ -377,6 +385,7 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
     observedGeneration: item.observedGeneration as number | null,
     observedState,
     lastReconciledAt: item.lastReconciledAt as string | null,
+    lastStatusReadAt: item.lastStatusReadAt as string | null,
     mailboxHealthHalt:
       halt === null
         ? null
@@ -389,6 +398,7 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       generation: currentEvidence.generation as boolean,
       serializedVersion: currentEvidence.serializedVersion as boolean,
       authorizationWindow: currentEvidence.authorizationWindow as boolean,
+      statusReadback: currentEvidence.statusReadback as boolean,
     }),
     authorization: Object.freeze({
       state: authState,

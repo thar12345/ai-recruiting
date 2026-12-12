@@ -1,7 +1,8 @@
 import { criterionVerdictCorrectionVerdicts } from "@provena/application";
 import {
   validateCandidateReviewApprovalReason,
-  validateCandidateReviewRejectionReason,
+  validateCandidateReviewRejectionReasons,
+  type CandidateReviewRejectionReasons,
 } from "@provena/domain";
 import type {
   CandidateReviewPort,
@@ -34,23 +35,26 @@ function valid(command: CandidateReviewDecisionCommand) {
   );
 }
 /** The database validates the whole shape; this only keeps a value that is not
- * a version 1, 2 or 3 object from reaching the call, because the database
- * package cannot import the contracts that define it. Version 3 is a decision
- * made from a card in the sourcing chat. */
+ * a version 1 to 5 object from reaching the call, because the database package
+ * cannot import the contracts that define it. Version 3 is a decision made
+ * from a card in the sourcing chat, 4 adds its source, and 5 is a decision made
+ * in the pack side panel. */
 const contextValid = (value: unknown) =>
   rec(value) &&
   (value.schemaVersion === 1 ||
     value.schemaVersion === 2 ||
-    value.schemaVersion === 3);
+    value.schemaVersion === 3 ||
+    value.schemaVersion === 4 ||
+    value.schemaVersion === 5);
 const correctionVerdicts: ReadonlySet<unknown> = new Set(
   criterionVerdictCorrectionVerdicts,
 );
-const correctionsMaximum = 12;
+export const correctionsMaximum = 12;
 const correctionNoteMaximum = 2000;
 /** The database re-checks every correction against the evaluation it fences
  * the decision to; this keeps a malformed array, which it would call
  * invalid_request anyway, from reaching the call. */
-function correctionsValid(value: unknown): boolean {
+export function correctionsValid(value: unknown): boolean {
   if (!Array.isArray(value) || value.length > correctionsMaximum) return false;
   const seen = new Set<string>();
   for (const correction of value) {
@@ -71,13 +75,39 @@ function correctionsValid(value: unknown): boolean {
   return true;
 }
 /** Only the three keys the database accepts, in a fixed order. */
-const correctionsJson = (command: CandidateReviewDecisionCommand) =>
+export const correctionsJson = (
+  command: Pick<CandidateReviewDecisionCommand, "criterionCorrections">,
+) =>
   JSON.stringify(
     command.criterionCorrections.map((correction) => ({
       criterionEvaluationId: correction.criterionEvaluationId,
       humanVerdict: correction.humanVerdict,
       note: correction.note,
     })),
+  );
+/** The picks in the five-key shape the database accepts, in pick order. A
+ * custom reason is the empty list; its text travels as the note. */
+export const rejectionReasonsJson = (reason: CandidateReviewRejectionReasons) =>
+  JSON.stringify(
+    reason.kind === "custom"
+      ? []
+      : reason.reasons.map((pick) =>
+          pick.kind === "standard"
+            ? {
+                kind: "standard",
+                code: pick.code,
+                catalogVersion: pick.catalogVersion,
+                itemId: null,
+                versionId: null,
+              }
+            : {
+                kind: "brain",
+                code: null,
+                catalogVersion: null,
+                itemId: pick.itemId,
+                versionId: pick.versionId,
+              },
+        ),
   );
 function row(value: unknown) {
   if (!Array.isArray(value) || value.length !== 1 || !rec(value[0]))
@@ -92,9 +122,18 @@ const decimal = (value: unknown) => {
     return null;
   }
 };
-function decisionReceipt(
+export function decisionReceipt(
   value: unknown,
-  command: CandidateReviewDecisionCommand,
+  command: Pick<
+    CandidateReviewDecisionCommand,
+    | "roleId"
+    | "runId"
+    | "resultId"
+    | "candidacyId"
+    | "profileSnapshotId"
+    | "strategyVersionId"
+    | "actorMemberId"
+  >,
 ): CandidateApprovalReceipt | null {
   if (!rec(value)) return null;
   const fields = [
@@ -237,9 +276,14 @@ export function createCandidateReviewRepository(
     },
     async rejectReviewedCandidate(command: RejectReviewedCandidateCommand) {
       try {
-        const validatedReason = validateCandidateReviewRejectionReason(
-          command.reason,
-        );
+        const validatedReason = validateCandidateReviewRejectionReasons({
+          reasons:
+            command.reason.kind === "picked" ? command.reason.reasons : [],
+          text:
+            command.reason.kind === "picked"
+              ? command.reason.note
+              : command.reason.text,
+        });
         if (
           !valid(command) ||
           [
@@ -254,12 +298,13 @@ export function createCandidateReviewRepository(
             command.expectedReviewDisposition !== "skipped") ||
           !contextValid(command.context) ||
           !correctionsValid(command.criterionCorrections) ||
-          !validatedReason.ok
+          !validatedReason.ok ||
+          validatedReason.value.kind !== command.reason.kind
         )
           return Object.freeze({ outcome: "invalid_request" as const });
         const reason = validatedReason.value;
         const rows =
-          await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${reason.kind}::text,${reason.kind === "standard" ? reason.code : null}::text,${reason.kind === "standard" ? reason.catalogVersion : null}::integer,${reason.kind === "brain" ? reason.itemId : null}::uuid,${reason.kind === "brain" ? reason.versionId : null}::uuid,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb,${correctionsJson(command)}::jsonb)`;
+          await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${rejectionReasonsJson(reason)}::jsonb,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb,${correctionsJson(command)}::jsonb)`;
         const r = row(rows);
         if (r.outcome === "rejected" || r.outcome === "replayed") {
           const receipt: CandidateRejectionReceipt | null = decisionReceipt(

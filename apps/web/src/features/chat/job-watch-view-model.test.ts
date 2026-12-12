@@ -4,7 +4,7 @@ import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
 
 import {
   executedRunId,
-  sourcingTabHref,
+  candidatesTabHref,
   toJobStatusModel,
 } from "./job-watch-view-model";
 
@@ -151,9 +151,11 @@ describe("a job that ended", () => {
 });
 
 describe("the links and figures around it", () => {
-  it("links to the Role's Sourcing tab only", () => {
-    expect(toJobStatusModel(watch()).roleHref).toBe(`/roles/${id(8)}/sourcing`);
-    expect(sourcingTabHref("a b")).toBe("/roles/a%20b/sourcing");
+  it("links to the Role's Candidates tab only", () => {
+    expect(toJobStatusModel(watch()).roleHref).toBe(
+      `/roles/${id(8)}/candidates`,
+    );
+    expect(candidatesTabHref("a b")).toBe("/roles/a%20b/candidates");
   });
 
   it("has no link before the watch is read or when its run is gone", () => {
@@ -212,5 +214,36 @@ describe("executedRunId", () => {
     ],
   ])("names none for %s", (_name, proposal) => {
     expect(executedRunId(proposal)).toBeNull();
+  });
+});
+
+describe("the pack opener of a finished search", () => {
+  const done = watch({
+    matchCount: 7,
+    settledAt: "2026-11-13T10:05:00.000Z",
+    state: "done",
+  });
+
+  it("names the run, its Role and the tool call that started it", () => {
+    expect(toJobStatusModel(done).opener).toEqual({
+      packId: done.runId,
+      roleId: done.roleId,
+      toolCallId: done.toolCallId,
+    });
+  });
+
+  it("is absent until the search is done, and when the Role is unknown", () => {
+    expect(toJobStatusModel(null).opener).toBeNull();
+    for (const state of ["queued", "searching", "judging"] as const) {
+      expect(toJobStatusModel(watch({ state })).opener).toBeNull();
+    }
+    for (const state of ["failed", "stopped"] as const) {
+      expect(
+        toJobStatusModel(
+          watch({ settledAt: "2026-11-13T10:05:00.000Z", state }),
+        ).opener,
+      ).toBeNull();
+    }
+    expect(toJobStatusModel({ ...done, roleId: null }).opener).toBeNull();
   });
 });

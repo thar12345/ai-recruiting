@@ -17,7 +17,9 @@ cleared together and `succeeded` to coincide with `published_at`. The trigger
 Producers are `private.*` doors that insert the row in the same transaction as
 the state change. Examples are `private.request_sourcing_run`,
 `private.request_campaign_copy_draft`, `private.setup_role_sending`,
-`private.record_reply` and `private.accept_webhook_event`.
+`private.record_reply`, `private.accept_webhook_event`,
+`private.accept_context_item_part`, `private.store_member_context_item`,
+`private.remove_member_context_item` and `private.request_autonomous_sourcing_cycle`.
 
 ### Envelope and registry
 
@@ -32,6 +34,9 @@ the state change. Examples are `private.request_sourcing_run`,
   `provena/<noun>.<verb>.requested.v1` to a lane, a schema and a schema version.
   `OutboxEventName` derives from its keys, so an event must be registered before
   it exists.
+- `provena/person-profile-refresh.requested.v1` is written by `private.queue_person_profile_refresh` in the same transaction as the request row. It carries the envelope only, with `recordId` the refresh row. See [person-profile-refresh.md](person-profile-refresh.md).
+- `provena/role-talent-study.requested.v1` is written by `private.queue_role_talent_study` in the same transaction as a Member's request row. It carries the envelope only, with `recordId` the study row. The sweep's requests write none. See [role-talent-studies.md](role-talent-studies.md).
+- `provena/booking.sync.requested.v1` is written by `private.request_booking_sync` when an authenticated Google Calendar ping arrives and no sync is already pending for the connection, and by `private.request_due_google_calendar_syncs` from `sweep-google-calendar-syncs-v1` for a connection due a sync. It carries the envelope and the Company, with `recordId` the provider connection. See [booking-sync-google-calendar.md](booking-sync-google-calendar.md#pings).
 - `validateOutboxEvent` returns `unknown_event_type`,
   `unsupported_schema_version`, `event_payload_contains_personal_data` or
   `invalid_event_payload`. Errors carry dotted paths, never values. The personal
@@ -140,6 +145,9 @@ The full inventory by subsystem is in
 unique `(job_type, idempotency_key, attempt_number)`, `heartbeat_at`, `error_code`
 and `correlation_id`. Claim token and lease columns are paired by a check.
 Terminal status coincides with `completed_at`.
+`refresh_bucket` is the period a refresh job is for: the first day of a month for a Company Brain refresh and
+the UTC day for a market company lookup, which has a unique job per company and bucket, and for a market news
+research task.
 
 Lifecycle, as implemented for Company Brain in
 `packages/application/src/company-brain-generation.ts`:
@@ -203,6 +211,10 @@ and external event id.
 - Both call `private.accept_webhook_event`, which upserts the dedupe key, inserts
   the inbox row and appends a `webhook.process.requested.v1` outbox row in one
   transaction.
+- Booking intake from cal.com and Calendly is under
+  `apps/workflows/src/app/api/webhooks/`. It calls
+  `private.accept_booking_webhook` instead, and `process-calcom-inbox-v1` claims
+  those rows. See [booking-sync.md](booking-sync.md).
 - `process-webhook-inbox-v1` and `process-slack-inbox-v1` claim rows through the
   provider-filtered `private.claim_webhook_deliveries`. A wake for the other
   provider claims nothing.
@@ -227,5 +239,9 @@ dispatch and provider reconcile. See
 - `provena/outbox.scan.requested.v1` is registered in lane `recovery` and
   listed in `genericOutboxEventNames`. No SQL door writes it as an outbox row.
   It is only sent directly as a wake.
+- `provena/context-request.queued.v1` is registered in lane `interactive` and
+  listed in `genericOutboxEventNames`. `private.queue_context_request` writes it
+  for every queued request. No Inngest function consumes it, so the dispatcher
+  publishes it and nothing listens. See [client-context.md](client-context.md).
 - Code comments cite "ADR 0005" for the retry schedule. No ADR file exists in
   the repository.

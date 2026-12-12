@@ -142,9 +142,26 @@ local:ai:agent-chat:record   node --conditions=react-server --import tsx scripts
 - Preview is the default: `pnpm local:ai:agent-chat:record` prints the cases, the caps and the worst case of a turn. It makes no network or database call and never loads the provider adapter.
 - Record: `-- --confirm-record-agent-chat <sha>`. The guards run in order: the commit equals `git rev-parse HEAD`; tracked files match it; the template in the seeding migration hashes to the reviewed pin; the model has a cap and a dated price; every `--cases` id is a `live` case. Only then is the key read, through `readLocalAiCanaryCredential`, never the shell.
 - `--model` accepts only the models in `agentChatEvalUsdCaps` in `scripts/local/agent-chat-eval-core.ts`. `--effort`, `--cases` and `--out` follow the sourcing rules, and `--out` must resolve under `.provena-local-agent-eval/`. A run with any of them never writes the fixture.
-- A live case runs the real AI SDK adapter, the reviewed prompt, the real runner and the real tool catalogue over the testkit fakes. It reaches no Exa and no database: `sourcing_run_search` only writes a fake proposal.
+- A live case runs the real AI SDK adapter, the reviewed prompt, the real runner and the real tool catalogue over the testkit fakes. It reaches no Exa and no database: `sourcing_propose_search`, `sourcing_find_more`, `sourcing_propose_decisions` and `companies_create` only write a fake proposal, and `company_lookup` answers from a fake search.
+- A case with `world.history` first replays its earlier turns through the scripted model, so they cost nothing and are never re-recorded. Preview marks them ("after N scripted earlier turns, not paid"). Only the evaluated turn calls the provider and counts against the cap, but its context holds the history, so a long history must stay under the 32,000-token step bound or the run stops with `worst_case_exceeded`.
 - The run stops before a turn whose worst case, eight steps at the planning bound priced from `packages/domain/src/ai-model-prices.ts`, would pass the model's cap. A step past the bound ends it with `worst_case_exceeded`. A turn that reported no usage is charged its worst case.
 - There is no retry. A turn that does not succeed ends the run and writes no fixture. Provider state is never stored.
 - The fixture is rewritten only when every live case completed on the prompt's own model and effort. Read the misses the run prints: a written fixture whose cases miss their checks fails the replay until the cases or the prompt are reviewed.
 - Scratch results go to `.provena-local-agent-eval/record-<time>.json`, saved after each case. After a recording, review the fixture diff for personal data and run `pnpm test:scripts`.
 - A compare or rescore command for agent runs does not exist yet; read the scratch summary.
+
+## Judge eval recorders
+
+Scripts: `scripts/local/fit-judge-eval-record.ts` and `scripts/local/move-read-eval-record.ts` (recorders), `scripts/local/judge-eval-record-core.ts` (argument grammar, per-call budget gate), `scripts/local/judge-eval-core.ts` (fixture schemas, scoring, caps), `scripts/local/judge-eval-prompts.ts` (templates and pins). CI never runs them.
+
+```text
+local:ai:fit-judge:record   node --conditions=react-server --import tsx scripts/local/fit-judge-eval-record.ts
+local:ai:move-read:record   node --conditions=react-server --import tsx scripts/local/move-read-eval-record.ts
+```
+
+- Preview is the default and makes no network or database call. It prints every case with its expectation, the cap and the worst case of a call.
+- Record: `-- --confirm-record-fit-judge <sha>` or `-- --confirm-record-move-read <sha>`. The guards run in order: the commit equals `git rev-parse HEAD`; tracked files match it; the template in the seeding migration hashes to the reviewed pin; the model has a dated price; every `--cases` id is a `live` case. Only then is the key read, through `readLocalAiCanaryCredential`. No prompt row is read from or written to a database and nothing is activated.
+- Caps: `fitJudgeEvalUsdCap` ($8) and `moveReadEvalUsdCap` ($2) in `scripts/local/judge-eval-core.ts`, with `moveReadEvalRepeats` (5) runs of each live willingness case. Every model call is refused before it starts when its worst case, priced from `packages/domain/src/ai-model-prices.ts` at the adapter's output ceiling, could pass the cap. A profile takes at most four calls.
+- A provider-side failure is retried once and no further. A case that ends in a provider failure ends the run and writes no fixture.
+- `--model`, `--effort`, `--cases` and `--out` follow the sourcing rules; `--out` must resolve under `.provena-local-judge-eval/`, and a run with any of them never writes the fixture. The fixture is rewritten only when every live case completed on the prompt's own model and effort.
+- The fit recorder prints the pass rate, repair and inferred rates, invalid count, p50 and p95 latency, average and p90 cost a profile and the injection pass mark as pass, fail or too few. After a recording, review the fixture diff and run `pnpm test:scripts`.

@@ -17,6 +17,8 @@ import {
   JD_MAX_COMPRESSED_BYTES,
   JD_MAX_DECOMPRESSED_BYTES,
   JD_MAX_REDIRECTS,
+  JD_NOTION_MAX_CHUNKS,
+  JD_NOTION_REQUEST_HEADERS,
   JD_REQUEST_HEADERS,
   JD_TOTAL_DEADLINE_MS,
 } from "./constants.ts";
@@ -38,6 +40,15 @@ import {
   type ResolvedAddress,
 } from "./internal-types.ts";
 import {
+  buildLoadPageChunkBody,
+  mergeNotionBlocks,
+  parseLoadPageChunkResponse,
+  readablePageBlock,
+  recordMapToText,
+  type NotionBlocks,
+  type NotionCursorStack,
+} from "./notion.ts";
+import {
   nodeHttpsTransport,
   systemJdDnsResolver,
 } from "./node-https-transport.ts";
@@ -45,7 +56,11 @@ import {
   readResponseBody,
   type BodyMeasurements,
 } from "./read-response-body.ts";
-import { prepareInitialJdSource, prepareRedirectUrl } from "./url-policy.ts";
+import {
+  prepareInitialJdSource,
+  prepareRedirectUrl,
+  type PreparedNotionJdSource,
+} from "./url-policy.ts";
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -167,6 +182,8 @@ async function requestPinned(
   dependencies: ResolverDependencies,
   url: URL,
   signal: AbortSignal,
+  headers: Readonly<Record<string, string>>,
+  body?: Readonly<{ bytes: Uint8Array }>,
 ): Promise<JdHttpResponse> {
   const address = await resolvePinnedAddress(
     dependencies.dnsResolver,
@@ -181,9 +198,10 @@ async function requestPinned(
         Object.freeze({
           address,
           connectDeadlineMs: JD_CONNECT_DEADLINE_MS,
-          headers: JD_REQUEST_HEADERS,
+          headers,
           signal,
           url,
+          ...(body === undefined ? {} : { body }),
         }),
       ),
       signal,
@@ -254,7 +272,12 @@ async function resolveResponse(
   const visited = new Set([requestUrl.href]);
 
   for (let redirects = 0; ; redirects += 1) {
-    const response = await requestPinned(dependencies, requestUrl, signal);
+    const response = await requestPinned(
+      dependencies,
+      requestUrl,
+      signal,
+      JD_REQUEST_HEADERS,
+    );
 
     if (REDIRECT_STATUSES.has(response.statusCode)) {
       const location = response.headers.location;
@@ -313,6 +336,80 @@ async function resolveResponse(
   }
 }
 
+async function resolveNotionPage(
+  dependencies: ResolverDependencies,
+  source: PreparedNotionJdSource,
+  signal: AbortSignal,
+  measurements: BodyMeasurements,
+): Promise<
+  Readonly<{
+    sourceKind: ResolvedPublicJobDescription["sourceKind"];
+    text: string;
+  }>
+> {
+  const blocks: NotionBlocks = new Map();
+  let cursorStack: NotionCursorStack = [];
+
+  for (
+    let chunkNumber = 0;
+    chunkNumber < JD_NOTION_MAX_CHUNKS;
+    chunkNumber += 1
+  ) {
+    const response = await requestPinned(
+      dependencies,
+      source.apiUrl,
+      signal,
+      JD_NOTION_REQUEST_HEADERS,
+      {
+        bytes: buildLoadPageChunkBody(source.pageId, cursorStack, chunkNumber),
+      },
+    );
+
+    if (response.statusCode === 401 || response.statusCode === 403) {
+      response.close();
+      throw new SafeJdExtractionFailure("login_required");
+    }
+    if (response.statusCode !== 200) {
+      response.close();
+      throw new SafeJdExtractionFailure("http_status");
+    }
+
+    let mimeType: string;
+    try {
+      mimeType = normalizedMimeType(response);
+    } catch (error) {
+      response.close();
+      throw error;
+    }
+    if (mimeType !== "application/json") {
+      response.close();
+      throw new SafeJdExtractionFailure("unsupported_mime");
+    }
+
+    const body = await awaitAbortable(
+      readResponseBody(response, signal, measurements),
+      signal,
+    );
+    let json: unknown;
+    try {
+      json = JSON.parse(body);
+    } catch {
+      throw new SafeJdExtractionFailure("extraction_failed");
+    }
+
+    const chunk = parseLoadPageChunkResponse(json);
+    mergeNotionBlocks(blocks, chunk.blocks);
+    if (chunkNumber === 0) readablePageBlock(source.pageId, blocks);
+
+    if (chunk.cursorStack.length === 0) {
+      return extractPlainText(recordMapToText(source.pageId, blocks));
+    }
+    cursorStack = chunk.cursorStack;
+  }
+
+  throw new SafeJdExtractionFailure("too_large");
+}
+
 export function createJdExtractionResolver(
   dependencies: ResolverDependencies,
 ): PublicJobDescriptionResolverPort {
@@ -338,13 +435,21 @@ export function createJdExtractionResolver(
       try {
         const source = prepareInitialJdSource(input.sourceUrl);
         sourceFamily = source.sourceFamily;
-        const extracted = await resolveResponse(
-          dependencies,
-          source.requestUrl,
-          source.sourceFamily,
-          controller.signal,
-          measurements,
-        );
+        const extracted =
+          source.sourceFamily === "notion"
+            ? await resolveNotionPage(
+                dependencies,
+                source,
+                controller.signal,
+                measurements,
+              )
+            : await resolveResponse(
+                dependencies,
+                source.requestUrl,
+                source.sourceFamily,
+                controller.signal,
+                measurements,
+              );
         const contentChecksum = createHash("sha256")
           .update(extracted.text, "utf8")
           .digest("hex");

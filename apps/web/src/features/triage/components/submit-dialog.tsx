@@ -26,7 +26,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 
 import {
   submitNoteMaxLength,
@@ -156,6 +155,8 @@ function submitRefusalText(
       return t("actions.reason.submission_in_flight");
     case "intro_already_sent":
       return t("actions.reason.intro_already_sent");
+    case "channel_unsupported":
+      return t("actions.reason.submit_channel_unsupported");
     case "role_brain_unapproved":
       return t("submit.roleBrainUnapproved");
     case "draft_not_usable":
@@ -627,7 +628,6 @@ function SubmitForm({
           aria-busy={waiting ? true : undefined}
           aria-describedby={tooLong ? tooLongId : undefined}
           aria-invalid={tooLong ? true : undefined}
-          className={cn(waiting && "animate-pulse motion-reduce:animate-none")}
           disabled={pending}
           id={noteId}
           onChange={(event) => {

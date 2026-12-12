@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 import { Client } from "pg";
@@ -16,7 +16,7 @@ import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
   hostedRuntimeProvisioningSql,
-  isReviewedOutreachContractBridge,
+  isReviewedClientMailboxContractBridge,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
   verifyHostedMigrationState,
@@ -2678,10 +2678,1078 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261114185836",
   }),
   Object.freeze({
-    filename: "20261115171840_store_only_client_channel_slack_messages.sql",
-    name: "store_only_client_channel_slack_messages",
+    filename: "20261116100000_agent_sourcing_briefs.sql",
+    name: "agent_sourcing_briefs",
     statements: Object.freeze(["select 398"]),
-    version: "20261115171840",
+    version: "20261116100000",
+  }),
+  Object.freeze({
+    filename: "20261116100100_agent_company_lookup.sql",
+    name: "agent_company_lookup",
+    statements: Object.freeze(["select 399"]),
+    version: "20261116100100",
+  }),
+  Object.freeze({
+    filename: "20261116100200_agent_chat_turn_prompt_v2.sql",
+    name: "agent_chat_turn_prompt_v2",
+    statements: Object.freeze(["select 400"]),
+    version: "20261116100200",
+  }),
+  Object.freeze({
+    filename: "20261116100300_sourcing_hidden_judgement_verdicts.sql",
+    name: "sourcing_hidden_judgement_verdicts",
+    statements: Object.freeze(["select 401"]),
+    version: "20261116100300",
+  }),
+  Object.freeze({
+    filename: "20261116100400_agent_sourcing_search.sql",
+    name: "agent_sourcing_search",
+    statements: Object.freeze(["select 402"]),
+    version: "20261116100400",
+  }),
+  Object.freeze({
+    filename: "20261116100500_agent_chat_turn_prompt_v3.sql",
+    name: "agent_chat_turn_prompt_v3",
+    statements: Object.freeze(["select 403"]),
+    version: "20261116100500",
+  }),
+  Object.freeze({
+    filename: "20261116100600_agent_pack_review.sql",
+    name: "agent_pack_review",
+    statements: Object.freeze(["select 404"]),
+    version: "20261116100600",
+  }),
+  Object.freeze({
+    filename: "20261116100700_agent_sourcing_find_more.sql",
+    name: "agent_sourcing_find_more",
+    statements: Object.freeze(["select 405"]),
+    version: "20261116100700",
+  }),
+  Object.freeze({
+    filename: "20261116100800_agent_chat_turn_prompt_v4.sql",
+    name: "agent_chat_turn_prompt_v4",
+    statements: Object.freeze(["select 406"]),
+    version: "20261116100800",
+  }),
+  Object.freeze({
+    filename: "20261116100900_agent_batch_decision_context.sql",
+    name: "agent_batch_decision_context",
+    statements: Object.freeze(["select 407"]),
+    version: "20261116100900",
+  }),
+  Object.freeze({
+    filename: "20261116101000_agent_chat_turn_prompt_v5.sql",
+    name: "agent_chat_turn_prompt_v5",
+    statements: Object.freeze(["select 408"]),
+    version: "20261116101000",
+  }),
+  Object.freeze({
+    filename: "20261116101100_chat_rollout.sql",
+    name: "chat_rollout",
+    statements: Object.freeze(["select 409"]),
+    version: "20261116101100",
+  }),
+  Object.freeze({
+    filename:
+      "20261116101200_archive_system_instantly_connection_provenance.sql",
+    name: "archive_system_instantly_connection_provenance",
+    statements: Object.freeze(["select 410"]),
+    version: "20261116101200",
+  }),
+  Object.freeze({
+    filename: "20261116101300_agent_chat_turn_prompt_v6.sql",
+    name: "agent_chat_turn_prompt_v6",
+    statements: Object.freeze(["select 411"]),
+    version: "20261116101300",
+  }),
+  Object.freeze({
+    filename: "20261116101400_role_activation.sql",
+    name: "role_activation",
+    statements: Object.freeze(["select 412"]),
+    version: "20261116101400",
+  }),
+  Object.freeze({
+    filename: "20261116101500_agent_chat_turn_prompt_v7.sql",
+    name: "agent_chat_turn_prompt_v7",
+    statements: Object.freeze(["select 413"]),
+    version: "20261116101500",
+  }),
+  Object.freeze({
+    filename: "20261116101600_agent_chat_turn_prompt_v8.sql",
+    name: "agent_chat_turn_prompt_v8",
+    statements: Object.freeze(["select 414"]),
+    version: "20261116101600",
+  }),
+  Object.freeze({
+    filename: "20261116161317_agent_chat_turn_prompt_v9.sql",
+    name: "agent_chat_turn_prompt_v9",
+    statements: Object.freeze(["select 415"]),
+    version: "20261116161317",
+  }),
+  Object.freeze({
+    filename: "20261116181739_agent_chat_turn_prompt_v10.sql",
+    name: "agent_chat_turn_prompt_v10",
+    statements: Object.freeze(["select 416"]),
+    version: "20261116181739",
+  }),
+  Object.freeze({
+    filename: "20261116211246_agent_sourcing_brief_v2.sql",
+    name: "agent_sourcing_brief_v2",
+    statements: Object.freeze(["select 417"]),
+    version: "20261116211246",
+  }),
+  Object.freeze({
+    filename: "20261117023118_agent_chat_turn_prompt_v11.sql",
+    name: "agent_chat_turn_prompt_v11",
+    statements: Object.freeze(["select 418"]),
+    version: "20261117023118",
+  }),
+  Object.freeze({
+    filename: "20261117024927_guard_historical_reply_ownership.sql",
+    name: "guard_historical_reply_ownership",
+    statements: Object.freeze(["select 419"]),
+    version: "20261117024927",
+  }),
+  Object.freeze({
+    filename: "20261117024934_add_client_mailbox_origin_and_capacity.sql",
+    name: "add_client_mailbox_origin_and_capacity",
+    statements: Object.freeze(["select 420"]),
+    version: "20261117024934",
+  }),
+  Object.freeze({
+    filename: "20261117024942_add_reply_ownership_followup_holds.sql",
+    name: "add_reply_ownership_followup_holds",
+    statements: Object.freeze(["select 421"]),
+    version: "20261117024942",
+  }),
+  Object.freeze({
+    filename: "20261117024949_add_historical_reply_review.sql",
+    name: "add_historical_reply_review",
+    statements: Object.freeze(["select 422"]),
+    version: "20261117024949",
+  }),
+  Object.freeze({
+    filename: "20261117024959_share_mailbox_capacity_with_triage_replies.sql",
+    name: "share_mailbox_capacity_with_triage_replies",
+    statements: Object.freeze(["select 423"]),
+    version: "20261117024959",
+  }),
+  Object.freeze({
+    filename: "20261117030944_add_client_mailbox_connection_lifecycle.sql",
+    name: "add_client_mailbox_connection_lifecycle",
+    statements: Object.freeze(["select 424"]),
+    version: "20261117030944",
+  }),
+  Object.freeze({
+    filename: "20261117030957_activate_client_mailbox_sending.sql",
+    name: "activate_client_mailbox_sending",
+    statements: Object.freeze(["select 425"]),
+    version: "20261117030957",
+  }),
+  Object.freeze({
+    filename: "20261117030958_guard_client_mailbox_inbound_privacy.sql",
+    name: "guard_client_mailbox_inbound_privacy",
+    statements: Object.freeze(["select 426"]),
+    version: "20261117030958",
+  }),
+  Object.freeze({
+    filename: "20261117094324_bound_historical_reply_review_candidates.sql",
+    name: "bound_historical_reply_review_candidates",
+    statements: Object.freeze(["select 427"]),
+    version: "20261117094324",
+  }),
+  Object.freeze({
+    filename: "20261117234325_fill_sourcing_packs_with_reviewable_matches.sql",
+    name: "fill_sourcing_packs_with_reviewable_matches",
+    statements: Object.freeze(["select 428"]),
+    version: "20261117234325",
+  }),
+  Object.freeze({
+    filename: "20261117235407_show_candidate_pack_history.sql",
+    name: "show_candidate_pack_history",
+    statements: Object.freeze(["select 429"]),
+    version: "20261117235407",
+  }),
+  Object.freeze({
+    filename: "20261118002151_qualify_pack_repeats_in_current_search.sql",
+    name: "qualify_pack_repeats_in_current_search",
+    statements: Object.freeze(["select 430"]),
+    version: "20261118002151",
+  }),
+  Object.freeze({
+    filename: "20261118015625_agent_chat_turn_prompt_v12.sql",
+    name: "agent_chat_turn_prompt_v12",
+    statements: Object.freeze(["select 431"]),
+    version: "20261118015625",
+  }),
+  Object.freeze({
+    filename: "20261118022803_activate_agent_chat_turn_prompt_v12.sql",
+    name: "activate_agent_chat_turn_prompt_v12",
+    statements: Object.freeze(["select 432"]),
+    version: "20261118022803",
+  }),
+  Object.freeze({
+    filename: "20261118161009_switch_candidate_review_decisions.sql",
+    name: "switch_candidate_review_decisions",
+    statements: Object.freeze(["select 433"]),
+    version: "20261118161009",
+  }),
+  Object.freeze({
+    filename: "20261118161124_candidate_rejection_reasons.sql",
+    name: "candidate_rejection_reasons",
+    statements: Object.freeze(["select 434"]),
+    version: "20261118161124",
+  }),
+  Object.freeze({
+    filename: "20261118221512_attribute_late_send_webhooks_by_email_id.sql",
+    name: "attribute_late_send_webhooks_by_email_id",
+    statements: Object.freeze(["select 435"]),
+    version: "20261118221512",
+  }),
+  Object.freeze({
+    filename: "20261119165636_autonomous_sourcing_foundation.sql",
+    name: "autonomous_sourcing_foundation",
+    statements: Object.freeze(["select 436"]),
+    version: "20261119165636",
+  }),
+  Object.freeze({
+    filename: "20261119192931_autonomous_sourcing_cycle_targets.sql",
+    name: "autonomous_sourcing_cycle_targets",
+    statements: Object.freeze(["select 437"]),
+    version: "20261119192931",
+  }),
+  Object.freeze({
+    filename: "20261119224220_autonomous_sourcing_personas.sql",
+    name: "autonomous_sourcing_personas",
+    statements: Object.freeze(["select 438"]),
+    version: "20261119224220",
+  }),
+  Object.freeze({
+    filename: "20261120005345_autonomous_sourcing_searches.sql",
+    name: "autonomous_sourcing_searches",
+    statements: Object.freeze(["select 439"]),
+    version: "20261120005345",
+  }),
+  Object.freeze({
+    filename: "20261120034822_autonomous_sourcing_judgement.sql",
+    name: "autonomous_sourcing_judgement",
+    statements: Object.freeze(["select 440"]),
+    version: "20261120034822",
+  }),
+  Object.freeze({
+    filename: "20261120060438_autonomous_sourcing_review.sql",
+    name: "autonomous_sourcing_review",
+    statements: Object.freeze(["select 441"]),
+    version: "20261120060438",
+  }),
+  Object.freeze({
+    filename: "20261120100743_candidacy_origin_reads.sql",
+    name: "candidacy_origin_reads",
+    statements: Object.freeze(["select 442"]),
+    version: "20261120100743",
+  }),
+  Object.freeze({
+    filename: "20261120105203_activate_autonomous_sourcing_persona_prompt.sql",
+    name: "activate_autonomous_sourcing_persona_prompt",
+    statements: Object.freeze(["select 443"]),
+    version: "20261120105203",
+  }),
+  Object.freeze({
+    filename:
+      "20261120105207_activate_autonomous_sourcing_judgement_prompt.sql",
+    name: "activate_autonomous_sourcing_judgement_prompt",
+    statements: Object.freeze(["select 444"]),
+    version: "20261120105207",
+  }),
+  Object.freeze({
+    filename: "20261120142206_autonomous_sourcing_target_list.sql",
+    name: "autonomous_sourcing_target_list",
+    statements: Object.freeze(["select 445"]),
+    version: "20261120142206",
+  }),
+  Object.freeze({
+    filename: "20261120180147_autonomous_sourcing_target_list_edits.sql",
+    name: "autonomous_sourcing_target_list_edits",
+    statements: Object.freeze(["select 446"]),
+    version: "20261120180147",
+  }),
+  Object.freeze({
+    filename: "20261120212413_autonomous_sourcing_exclusions.sql",
+    name: "autonomous_sourcing_exclusions",
+    statements: Object.freeze(["select 447"]),
+    version: "20261120212413",
+  }),
+  Object.freeze({
+    filename: "20261121004532_autonomous_sourcing_member_companies.sql",
+    name: "autonomous_sourcing_member_companies",
+    statements: Object.freeze(["select 448"]),
+    version: "20261121004532",
+  }),
+  Object.freeze({
+    filename: "20261121065835_autonomous_sourcing_target_company_prompt.sql",
+    name: "autonomous_sourcing_target_company_prompt",
+    statements: Object.freeze(["select 449"]),
+    version: "20261121065835",
+  }),
+  Object.freeze({
+    filename: "20261121073846_autonomous_sourcing_target_list_builds.sql",
+    name: "autonomous_sourcing_target_list_builds",
+    statements: Object.freeze(["select 450"]),
+    version: "20261121073846",
+  }),
+  Object.freeze({
+    filename:
+      "20261121141532_activate_autonomous_sourcing_target_company_prompt.sql",
+    name: "activate_autonomous_sourcing_target_company_prompt",
+    statements: Object.freeze(["select 451"]),
+    version: "20261121141532",
+  }),
+  Object.freeze({
+    filename:
+      "20261121160531_autonomous_sourcing_target_list_answer_detail.sql",
+    name: "autonomous_sourcing_target_list_answer_detail",
+    statements: Object.freeze(["select 452"]),
+    version: "20261121160531",
+  }),
+  Object.freeze({
+    filename: "20261121174920_autonomous_sourcing_reject_sample.sql",
+    name: "autonomous_sourcing_reject_sample",
+    statements: Object.freeze(["select 453"]),
+    version: "20261121174920",
+  }),
+  Object.freeze({
+    filename: "20261121181806_redact_unreviewed_autonomous_rejects.sql",
+    name: "redact_unreviewed_autonomous_rejects",
+    statements: Object.freeze(["select 454"]),
+    version: "20261121181806",
+  }),
+  Object.freeze({
+    filename: "20261121201241_autonomous_sourcing_learnings.sql",
+    name: "autonomous_sourcing_learnings",
+    statements: Object.freeze(["select 455"]),
+    version: "20261121201241",
+  }),
+  Object.freeze({
+    filename: "20261121232126_autonomous_sourcing_learning_prompt.sql",
+    name: "autonomous_sourcing_learning_prompt",
+    statements: Object.freeze(["select 456"]),
+    version: "20261121232126",
+  }),
+  Object.freeze({
+    filename: "20261121232130_autonomous_sourcing_learning_runs.sql",
+    name: "autonomous_sourcing_learning_runs",
+    statements: Object.freeze(["select 457"]),
+    version: "20261121232130",
+  }),
+  Object.freeze({
+    filename: "20261122023718_autonomous_sourcing_approval_learning.sql",
+    name: "autonomous_sourcing_approval_learning",
+    statements: Object.freeze(["select 458"]),
+    version: "20261122023718",
+  }),
+  Object.freeze({
+    filename: "20261122031757_autonomous_sourcing_feedback_prompts.sql",
+    name: "autonomous_sourcing_feedback_prompts",
+    statements: Object.freeze(["select 459"]),
+    version: "20261122031757",
+  }),
+  Object.freeze({
+    filename: "20261122060829_autonomous_sourcing_advance.sql",
+    name: "autonomous_sourcing_advance",
+    statements: Object.freeze(["select 460"]),
+    version: "20261122060829",
+  }),
+  Object.freeze({
+    filename: "20261122093950_autonomous_sourcing_role_brain_suggestions.sql",
+    name: "autonomous_sourcing_role_brain_suggestions",
+    statements: Object.freeze(["select 461"]),
+    version: "20261122093950",
+  }),
+  Object.freeze({
+    filename: "20261122125555_autonomous_sourcing_activity.sql",
+    name: "autonomous_sourcing_activity",
+    statements: Object.freeze(["select 462"]),
+    version: "20261122125555",
+  }),
+  Object.freeze({
+    filename: "20261122154202_market_company_tracking.sql",
+    name: "market_company_tracking",
+    statements: Object.freeze(["select 463"]),
+    version: "20261122154202",
+  }),
+  Object.freeze({
+    filename: "20261122204847_market_headcount_backfill.sql",
+    name: "market_headcount_backfill",
+    statements: Object.freeze(["select 464"]),
+    version: "20261122204847",
+  }),
+  Object.freeze({
+    filename: "20261123020601_market_company_snapshots.sql",
+    name: "market_company_snapshots",
+    statements: Object.freeze(["select 465"]),
+    version: "20261123020601",
+  }),
+  Object.freeze({
+    filename: "20261123043434_market_signals.sql",
+    name: "market_signals",
+    statements: Object.freeze(["select 466"]),
+    version: "20261123043434",
+  }),
+  Object.freeze({
+    filename: "20261123072852_market_news_research_prompt.sql",
+    name: "market_news_research_prompt",
+    statements: Object.freeze(["select 467"]),
+    version: "20261123072852",
+  }),
+  Object.freeze({
+    filename: "20261123082723_market_news_research.sql",
+    name: "market_news_research",
+    statements: Object.freeze(["select 468"]),
+    version: "20261123082723",
+  }),
+  Object.freeze({
+    filename: "20261123113000_activate_market_news_research_prompt.sql",
+    name: "activate_market_news_research_prompt",
+    statements: Object.freeze(["select 469"]),
+    version: "20261123113000",
+  }),
+  Object.freeze({
+    filename:
+      "20261123132103_activate_autonomous_sourcing_feedback_prompts.sql",
+    name: "activate_autonomous_sourcing_feedback_prompts",
+    statements: Object.freeze(["select 470"]),
+    version: "20261123132103",
+  }),
+  Object.freeze({
+    filename: "20261123161238_activate_autonomous_sourcing_learning_prompt.sql",
+    name: "activate_autonomous_sourcing_learning_prompt",
+    statements: Object.freeze(["select 471"]),
+    version: "20261123161238",
+  }),
+  Object.freeze({
+    filename: "20261123191615_autonomous_sourcing_market_group.sql",
+    name: "autonomous_sourcing_market_group",
+    statements: Object.freeze(["select 472"]),
+    version: "20261123191615",
+  }),
+  Object.freeze({
+    filename: "20261123224907_market_signal_reads.sql",
+    name: "market_signal_reads",
+    statements: Object.freeze(["select 473"]),
+    version: "20261123224907",
+  }),
+  Object.freeze({
+    filename: "20261124031110_autonomous_sourcing_policy_changes.sql",
+    name: "autonomous_sourcing_policy_changes",
+    statements: Object.freeze(["select 474"]),
+    version: "20261124031110",
+  }),
+  Object.freeze({
+    filename: "20261124072003_autonomous_sourcing_policy_remaining_limits.sql",
+    name: "autonomous_sourcing_policy_remaining_limits",
+    statements: Object.freeze(["select 475"]),
+    version: "20261124072003",
+  }),
+  Object.freeze({
+    filename: "20261124163534_autonomous_sourcing_review_metrics.sql",
+    name: "autonomous_sourcing_review_metrics",
+    statements: Object.freeze(["select 476"]),
+    version: "20261124163534",
+  }),
+  Object.freeze({
+    filename: "20261125001916_autonomous_sourcing_outcome_metrics.sql",
+    name: "autonomous_sourcing_outcome_metrics",
+    statements: Object.freeze(["select 477"]),
+    version: "20261125001916",
+  }),
+  Object.freeze({
+    filename: "20261125070945_autonomous_sourcing_judge_replay.sql",
+    name: "autonomous_sourcing_judge_replay",
+    statements: Object.freeze(["select 478"]),
+    version: "20261125070945",
+  }),
+  Object.freeze({
+    filename: "20261125120319_autonomous_sourcing_learning_replay.sql",
+    name: "autonomous_sourcing_learning_replay",
+    statements: Object.freeze(["select 479"]),
+    version: "20261125120319",
+  }),
+  Object.freeze({
+    filename: "20261126213800_calcom_connections.sql",
+    name: "calcom_connections",
+    statements: Object.freeze(["select 480"]),
+    version: "20261126213800",
+  }),
+  Object.freeze({
+    filename: "20261126213900_calcom_bookings.sql",
+    name: "calcom_bookings",
+    statements: Object.freeze(["select 481"]),
+    version: "20261126213900",
+  }),
+  Object.freeze({
+    filename: "20261126214000_calcom_personal_booking_links.sql",
+    name: "calcom_personal_booking_links",
+    statements: Object.freeze(["select 482"]),
+    version: "20261126214000",
+  }),
+  Object.freeze({
+    filename: "20261126214100_calcom_booking_alerts_and_tasks.sql",
+    name: "calcom_booking_alerts_and_tasks",
+    statements: Object.freeze(["select 483"]),
+    version: "20261126214100",
+  }),
+  Object.freeze({
+    filename: "20261126214200_calcom_unbooked_candidate_tasks.sql",
+    name: "calcom_unbooked_candidate_tasks",
+    statements: Object.freeze(["select 484"]),
+    version: "20261126214200",
+  }),
+  Object.freeze({
+    filename: "20261127011544_autonomous_sourcing_company_stage.sql",
+    name: "autonomous_sourcing_company_stage",
+    statements: Object.freeze(["select 485"]),
+    version: "20261127011544",
+  }),
+  Object.freeze({
+    filename: "20261127024117_pro_671_role_brain_seniority_band.sql",
+    name: "pro_671_role_brain_seniority_band",
+    statements: Object.freeze(["select 486"]),
+    version: "20261127024117",
+  }),
+  Object.freeze({
+    filename: "20261127041922_pro_671_band_gates_cycles.sql",
+    name: "pro_671_band_gates_cycles",
+    statements: Object.freeze(["select 487"]),
+    version: "20261127041922",
+  }),
+  Object.freeze({
+    filename: "20261127053514_pro_671_persona_band.sql",
+    name: "pro_671_persona_band",
+    statements: Object.freeze(["select 488"]),
+    version: "20261127053514",
+  }),
+  Object.freeze({
+    filename: "20261127071815_pro_671_judge_band.sql",
+    name: "pro_671_judge_band",
+    statements: Object.freeze(["select 489"]),
+    version: "20261127071815",
+  }),
+  Object.freeze({
+    filename: "20261127080100_linkedin_sequence_authoring.sql",
+    name: "linkedin_sequence_authoring",
+    statements: Object.freeze(["select 490"]),
+    version: "20261127080100",
+  }),
+  Object.freeze({
+    filename: "20261127080200_client_linkedin_connection_lifecycle.sql",
+    name: "client_linkedin_connection_lifecycle",
+    statements: Object.freeze(["select 491"]),
+    version: "20261127080200",
+  }),
+  Object.freeze({
+    filename: "20261127080300_install_verified_linkedin_sequence_contexts.sql",
+    name: "install_verified_linkedin_sequence_contexts",
+    statements: Object.freeze(["select 492"]),
+    version: "20261127080300",
+  }),
+  Object.freeze({
+    filename: "20261127080400_linkedin_candidate_admission.sql",
+    name: "linkedin_candidate_admission",
+    statements: Object.freeze(["select 493"]),
+    version: "20261127080400",
+  }),
+  Object.freeze({
+    filename: "20261127080500_linkedin_inactive_stage_preparation.sql",
+    name: "linkedin_inactive_stage_preparation",
+    statements: Object.freeze(["select 494"]),
+    version: "20261127080500",
+  }),
+  Object.freeze({
+    filename: "20261127080600_retire_heyreach_csv_runtime.sql",
+    name: "retire_heyreach_csv_runtime",
+    statements: Object.freeze(["select 495"]),
+    version: "20261127080600",
+  }),
+  Object.freeze({
+    filename: "20261127080700_linkedin_members_facts.sql",
+    name: "linkedin_members_facts",
+    statements: Object.freeze(["select 496"]),
+    version: "20261127080700",
+  }),
+  Object.freeze({
+    filename: "20261127080800_linkedin_inbox_polling_transport.sql",
+    name: "linkedin_inbox_polling_transport",
+    statements: Object.freeze(["select 497"]),
+    version: "20261127080800",
+  }),
+  Object.freeze({
+    filename: "20261127080900_linkedin_delivery_participation_ledger.sql",
+    name: "linkedin_delivery_participation_ledger",
+    statements: Object.freeze(["select 498"]),
+    version: "20261127080900",
+  }),
+  Object.freeze({
+    filename: "20261127081000_linkedin_local_control_authority.sql",
+    name: "linkedin_local_control_authority",
+    statements: Object.freeze(["select 499"]),
+    version: "20261127081000",
+  }),
+  Object.freeze({
+    filename: "20261127081100_linkedin_remote_control_execution.sql",
+    name: "linkedin_remote_control_execution",
+    statements: Object.freeze(["select 500"]),
+    version: "20261127081100",
+  }),
+  Object.freeze({
+    filename: "20261127081200_linkedin_sender_incident_tasks.sql",
+    name: "linkedin_sender_incident_tasks",
+    statements: Object.freeze(["select 501"]),
+    version: "20261127081200",
+  }),
+  Object.freeze({
+    filename: "20261127081300_linkedin_reply_capture.sql",
+    name: "linkedin_reply_capture",
+    statements: Object.freeze(["select 502"]),
+    version: "20261127081300",
+  }),
+  Object.freeze({
+    filename: "20261127081400_linkedin_triage_reply.sql",
+    name: "linkedin_triage_reply",
+    statements: Object.freeze(["select 503"]),
+    version: "20261127081400",
+  }),
+  Object.freeze({
+    filename: "20261127081500_linkedin_delivery_authority_and_capacity.sql",
+    name: "linkedin_delivery_authority_and_capacity",
+    statements: Object.freeze(["select 504"]),
+    version: "20261127081500",
+  }),
+  Object.freeze({
+    filename: "20261127081600_linkedin_delivery_dispatch.sql",
+    name: "linkedin_delivery_dispatch",
+    statements: Object.freeze(["select 505"]),
+    version: "20261127081600",
+  }),
+  Object.freeze({
+    filename: "20261127081700_linkedin_company_workspace_link.sql",
+    name: "linkedin_company_workspace_link",
+    statements: Object.freeze(["select 506"]),
+    version: "20261127081700",
+  }),
+  Object.freeze({
+    filename: "20261129093717_landing_search_requests.sql",
+    name: "landing_search_requests",
+    statements: Object.freeze(["select 507"]),
+    version: "20261129093717",
+  }),
+  Object.freeze({
+    filename: "20261129105209_autonomous_sourcing_persona_mode.sql",
+    name: "autonomous_sourcing_persona_mode",
+    statements: Object.freeze(["select 508"]),
+    version: "20261129105209",
+  }),
+  Object.freeze({
+    filename: "20261129121209_autonomous_sourcing_brief_snapshot.sql",
+    name: "autonomous_sourcing_brief_snapshot",
+    statements: Object.freeze(["select 509"]),
+    version: "20261129121209",
+  }),
+  Object.freeze({
+    filename: "20261129130512_autonomous_sourcing_role_personas.sql",
+    name: "autonomous_sourcing_role_personas",
+    statements: Object.freeze(["select 510"]),
+    version: "20261129130512",
+  }),
+  Object.freeze({
+    filename: "20261129133957_autonomous_sourcing_persona_writer.sql",
+    name: "autonomous_sourcing_persona_writer",
+    statements: Object.freeze(["select 511"]),
+    version: "20261129133957",
+  }),
+  Object.freeze({
+    filename: "20261129145229_autonomous_sourcing_role_persona_edits.sql",
+    name: "autonomous_sourcing_role_persona_edits",
+    statements: Object.freeze(["select 512"]),
+    version: "20261129145229",
+  }),
+  Object.freeze({
+    filename: "20261129162814_autonomous_sourcing_persona_search_plan.sql",
+    name: "autonomous_sourcing_persona_search_plan",
+    statements: Object.freeze(["select 513"]),
+    version: "20261129162814",
+  }),
+  Object.freeze({
+    filename: "20261129175350_autonomous_sourcing_persona_search_run.sql",
+    name: "autonomous_sourcing_persona_search_run",
+    statements: Object.freeze(["select 514"]),
+    version: "20261129175350",
+  }),
+  Object.freeze({
+    filename: "20261129200342_autonomous_sourcing_role_persona_upkeep.sql",
+    name: "autonomous_sourcing_role_persona_upkeep",
+    statements: Object.freeze(["select 515"]),
+    version: "20261129200342",
+  }),
+  Object.freeze({
+    filename: "20261129214437_autonomous_sourcing_persona_cycle.sql",
+    name: "autonomous_sourcing_persona_cycle",
+    statements: Object.freeze(["select 516"]),
+    version: "20261129214437",
+  }),
+  Object.freeze({
+    filename: "20261129235314_autonomous_sourcing_auto_start.sql",
+    name: "autonomous_sourcing_auto_start",
+    statements: Object.freeze(["select 517"]),
+    version: "20261129235314",
+  }),
+  Object.freeze({
+    filename: "20261130022912_autonomous_sourcing_fit_judge.sql",
+    name: "autonomous_sourcing_fit_judge",
+    statements: Object.freeze(["select 518"]),
+    version: "20261130022912",
+  }),
+  Object.freeze({
+    filename: "20261130041901_autonomous_sourcing_next_round.sql",
+    name: "autonomous_sourcing_next_round",
+    statements: Object.freeze(["select 519"]),
+    version: "20261130041901",
+  }),
+  Object.freeze({
+    filename: "20261130055611_autonomous_sourcing_move_read.sql",
+    name: "autonomous_sourcing_move_read",
+    statements: Object.freeze(["select 520"]),
+    version: "20261130055611",
+  }),
+  Object.freeze({
+    filename: "20261130074140_autonomous_sourcing_one_click_review.sql",
+    name: "autonomous_sourcing_one_click_review",
+    statements: Object.freeze(["select 521"]),
+    version: "20261130074140",
+  }),
+  Object.freeze({
+    filename: "20261130105750_autonomous_sourcing_fit_judge_replay.sql",
+    name: "autonomous_sourcing_fit_judge_replay",
+    statements: Object.freeze(["select 522"]),
+    version: "20261130105750",
+  }),
+  Object.freeze({
+    filename: "20261130123050_autonomous_sourcing_role_review_queue.sql",
+    name: "autonomous_sourcing_role_review_queue",
+    statements: Object.freeze(["select 523"]),
+    version: "20261130123050",
+  }),
+  Object.freeze({
+    filename: "20261130133836_autonomous_sourcing_persona_lessons.sql",
+    name: "autonomous_sourcing_persona_lessons",
+    statements: Object.freeze(["select 524"]),
+    version: "20261130133836",
+  }),
+  Object.freeze({
+    filename: "20261130133837_client_connect_invitations.sql",
+    name: "client_connect_invitations",
+    statements: Object.freeze(["select 525"]),
+    version: "20261130133837",
+  }),
+  Object.freeze({
+    filename: "20261130133838_mcp_oauth.sql",
+    name: "mcp_oauth",
+    statements: Object.freeze(["select 526"]),
+    version: "20261130133838",
+  }),
+  Object.freeze({
+    filename: "20261130133839_client_connect_consent.sql",
+    name: "client_connect_consent",
+    statements: Object.freeze(["select 527"]),
+    version: "20261130133839",
+  }),
+  Object.freeze({
+    filename: "20261130133840_client_connection_calls.sql",
+    name: "client_connection_calls",
+    statements: Object.freeze(["select 528"]),
+    version: "20261130133840",
+  }),
+  Object.freeze({
+    filename: "20261130133841_client_connection_controls.sql",
+    name: "client_connection_controls",
+    statements: Object.freeze(["select 529"]),
+    version: "20261130133841",
+  }),
+  Object.freeze({
+    filename: "20261130133842_context_items.sql",
+    name: "context_items",
+    statements: Object.freeze(["select 530"]),
+    version: "20261130133842",
+  }),
+  Object.freeze({
+    filename: "20261130133843_context_requests.sql",
+    name: "context_requests",
+    statements: Object.freeze(["select 531"]),
+    version: "20261130133843",
+  }),
+  Object.freeze({
+    filename: "20261130133844_context_sync_tools.sql",
+    name: "context_sync_tools",
+    statements: Object.freeze(["select 532"]),
+    version: "20261130133844",
+  }),
+  Object.freeze({
+    filename: "20261130133845_context_manual_items.sql",
+    name: "context_manual_items",
+    statements: Object.freeze(["select 533"]),
+    version: "20261130133845",
+  }),
+  Object.freeze({
+    filename: "20261130133846_context_brains.sql",
+    name: "context_brains",
+    statements: Object.freeze(["select 534"]),
+    version: "20261130133846",
+  }),
+  Object.freeze({
+    filename: "20261130133847_context_item_extraction.sql",
+    name: "context_item_extraction",
+    statements: Object.freeze(["select 535"]),
+    version: "20261130133847",
+  }),
+  Object.freeze({
+    filename: "20261130133848_context_brain_builds.sql",
+    name: "context_brain_builds",
+    statements: Object.freeze(["select 536"]),
+    version: "20261130133848",
+  }),
+  Object.freeze({
+    filename: "20261130133849_role_context_brain_builds.sql",
+    name: "role_context_brain_builds",
+    statements: Object.freeze(["select 537"]),
+    version: "20261130133849",
+  }),
+  Object.freeze({
+    filename: "20261130133850_context_retention.sql",
+    name: "context_retention",
+    statements: Object.freeze(["select 538"]),
+    version: "20261130133850",
+  }),
+  Object.freeze({
+    filename: "20261130133851_context_follow_ups.sql",
+    name: "context_follow_ups",
+    statements: Object.freeze(["select 539"]),
+    version: "20261130133851",
+  }),
+  Object.freeze({
+    filename: "20261130133852_talent_intelligence_foundation.sql",
+    name: "talent_intelligence_foundation",
+    statements: Object.freeze(["select 540"]),
+    version: "20261130133852",
+  }),
+  Object.freeze({
+    filename: "20261130133853_talent_intelligence_role_brief.sql",
+    name: "talent_intelligence_role_brief",
+    statements: Object.freeze(["select 541"]),
+    version: "20261130133853",
+  }),
+  Object.freeze({
+    filename: "20261130133854_talent_intelligence_company_tracking.sql",
+    name: "talent_intelligence_company_tracking",
+    statements: Object.freeze(["select 542"]),
+    version: "20261130133854",
+  }),
+  Object.freeze({
+    filename: "20261130133855_talent_intelligence_market_refresh_runs.sql",
+    name: "talent_intelligence_market_refresh_runs",
+    statements: Object.freeze(["select 543"]),
+    version: "20261130133855",
+  }),
+  Object.freeze({
+    filename: "20261130133856_talent_intelligence_news_signal_kinds.sql",
+    name: "talent_intelligence_news_signal_kinds",
+    statements: Object.freeze(["select 544"]),
+    version: "20261130133856",
+  }),
+  Object.freeze({
+    filename: "20261130133857_talent_intelligence_company_enrichment.sql",
+    name: "talent_intelligence_company_enrichment",
+    statements: Object.freeze(["select 545"]),
+    version: "20261130133857",
+  }),
+  Object.freeze({
+    filename: "20261130133858_talent_intelligence_career_facts.sql",
+    name: "talent_intelligence_career_facts",
+    statements: Object.freeze(["select 546"]),
+    version: "20261130133858",
+  }),
+  Object.freeze({
+    filename: "20261130133859_talent_intelligence_data_signal_kinds.sql",
+    name: "talent_intelligence_data_signal_kinds",
+    statements: Object.freeze(["select 547"]),
+    version: "20261130133859",
+  }),
+  Object.freeze({
+    filename: "20261130133900_talent_intelligence_company_as_of.sql",
+    name: "talent_intelligence_company_as_of",
+    statements: Object.freeze(["select 548"]),
+    version: "20261130133900",
+  }),
+  Object.freeze({
+    filename: "20261130133901_talent_intelligence_tenure_baselines.sql",
+    name: "talent_intelligence_tenure_baselines",
+    statements: Object.freeze(["select 549"]),
+    version: "20261130133901",
+  }),
+  Object.freeze({
+    filename: "20261130133902_talent_intelligence_profile_refresh.sql",
+    name: "talent_intelligence_profile_refresh",
+    statements: Object.freeze(["select 550"]),
+    version: "20261130133902",
+  }),
+  Object.freeze({
+    filename: "20261130133903_talent_intelligence_outcome_events.sql",
+    name: "talent_intelligence_outcome_events",
+    statements: Object.freeze(["select 551"]),
+    version: "20261130133903",
+  }),
+  Object.freeze({
+    filename: "20261130133904_talent_intelligence_role_openness.sql",
+    name: "talent_intelligence_role_openness",
+    statements: Object.freeze(["select 552"]),
+    version: "20261130133904",
+  }),
+  Object.freeze({
+    filename: "20261130133905_talent_intelligence_role_talent_studies.sql",
+    name: "talent_intelligence_role_talent_studies",
+    statements: Object.freeze(["select 553"]),
+    version: "20261130133905",
+  }),
+  Object.freeze({
+    filename: "20261130133906_talent_intelligence_outcome_stats.sql",
+    name: "talent_intelligence_outcome_stats",
+    statements: Object.freeze(["select 554"]),
+    version: "20261130133906",
+  }),
+  Object.freeze({
+    filename: "20261130133907_talent_intelligence_talent_pool.sql",
+    name: "talent_intelligence_talent_pool",
+    statements: Object.freeze(["select 555"]),
+    version: "20261130133907",
+  }),
+  Object.freeze({
+    filename:
+      "20261130143747_talent_intelligence_role_target_recommendations.sql",
+    name: "talent_intelligence_role_target_recommendations",
+    statements: Object.freeze(["select 556"]),
+    version: "20261130143747",
+  }),
+  Object.freeze({
+    filename: "20261203043659_landing_waitlist_intake.sql",
+    name: "landing_waitlist_intake",
+    statements: Object.freeze(["select 557"]),
+    version: "20261203043659",
+  }),
+  Object.freeze({
+    filename: "20261205093105_candidate_compensation_estimates.sql",
+    name: "candidate_compensation_estimates",
+    statements: Object.freeze(["select 558"]),
+    version: "20261205093105",
+  }),
+  Object.freeze({
+    filename: "20261205093624_candidate_compensation_prompt_v1.sql",
+    name: "candidate_compensation_prompt_v1",
+    statements: Object.freeze(["select 559"]),
+    version: "20261205093624",
+  }),
+  Object.freeze({
+    filename: "20261205094041_sourcing_compensation_budgets.sql",
+    name: "sourcing_compensation_budgets",
+    statements: Object.freeze(["select 560"]),
+    version: "20261205094041",
+  }),
+  Object.freeze({
+    filename: "20261205094234_autonomous_compensation_review.sql",
+    name: "autonomous_compensation_review",
+    statements: Object.freeze(["select 561"]),
+    version: "20261205094234",
+  }),
+  Object.freeze({
+    filename: "20261205095732_role_compensation_clarifications.sql",
+    name: "role_compensation_clarifications",
+    statements: Object.freeze(["select 562"]),
+    version: "20261205095732",
+  }),
+  Object.freeze({
+    filename: "20261206002915_outreach_conflict_set_admission.sql",
+    name: "outreach_conflict_set_admission",
+    statements: Object.freeze(["select 563"]),
+    version: "20261206002915",
+  }),
+  Object.freeze({
+    filename: "20261209223436_company_register_released_mailboxes.sql",
+    name: "company_register_released_mailboxes",
+    statements: Object.freeze(["select 564"]),
+    version: "20261209223436",
+  }),
+  Object.freeze({
+    filename: "20261210010227_provider_campaign_status_readback.sql",
+    name: "provider_campaign_status_readback",
+    statements: Object.freeze(["select 565"]),
+    version: "20261210010227",
+  }),
+  Object.freeze({
+    filename: "20261210044021_booking_sync_provider_neutral_core.sql",
+    name: "booking_sync_provider_neutral_core",
+    statements: Object.freeze(["select 566"]),
+    version: "20261210044021",
+  }),
+  Object.freeze({
+    filename: "20261210235213_allow_google_calendar_scheduling_links.sql",
+    name: "allow_google_calendar_scheduling_links",
+    statements: Object.freeze(["select 567"]),
+    version: "20261210235213",
+  }),
+  Object.freeze({
+    filename: "20261211000544_booking_task_provider_reason.sql",
+    name: "booking_task_provider_reason",
+    statements: Object.freeze(["select 568"]),
+    version: "20261211000544",
+  }),
+  Object.freeze({
+    filename: "20261211011906_calendly_booking_sync.sql",
+    name: "calendly_booking_sync",
+    statements: Object.freeze(["select 569"]),
+    version: "20261211011906",
+  }),
+  Object.freeze({
+    filename: "20261211021505_calendly_catch_up_repair.sql",
+    name: "calendly_catch_up_repair",
+    statements: Object.freeze(["select 570"]),
+    version: "20261211021505",
+  }),
+  Object.freeze({
+    filename: "20261211021508_calendly_link_ownership.sql",
+    name: "calendly_link_ownership",
+    statements: Object.freeze(["select 571"]),
+    version: "20261211021508",
+  }),
+  Object.freeze({
+    filename: "20261211022300_google_calendar_booking_sync.sql",
+    name: "google_calendar_booking_sync",
+    statements: Object.freeze(["select 572"]),
+    version: "20261211022300",
+  }),
+  Object.freeze({
+    filename: "20261211022400_google_calendar_channel_renewal.sql",
+    name: "google_calendar_channel_renewal",
+    statements: Object.freeze(["select 573"]),
+    version: "20261211022400",
+  }),
+  Object.freeze({
+    filename: "20261212034105_booking_cancellation_follow_up.sql",
+    name: "booking_cancellation_follow_up",
+    statements: Object.freeze(["select 574"]),
+    version: "20261212034105",
+  }),
+  Object.freeze({
+    filename: "20261212183019_store_only_client_channel_slack_messages.sql",
+    name: "store_only_client_channel_slack_messages",
+    statements: Object.freeze(["select 575"]),
+    version: "20261212183019",
   }),
 ]);
 
@@ -3765,7 +4833,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge|--verify-linkedin-staging-bridge|--apply-linkedin-staging-bridge|--verify-linkedin-production-bridge|--apply-linkedin-production-bridge|--verify-runtime-contract-bridge|--apply-runtime-contract-bridge]",
     ),
   ]);
 });
@@ -4220,7 +5288,17 @@ test("production Sourcing preview reads project and compatibility without changi
       _inventory: readonly MigrationFile[],
       ...flags: (boolean | undefined)[]
     ) => {
-      assert.deepEqual(flags, [false, false, false, false, true, false, false]);
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+      ]);
     },
     waitForSsl: async () => {
       assert.fail("preview must not change SSL");
@@ -4246,6 +5324,8 @@ test("production Sourcing preview reads project and compatibility without changi
             false,
             false,
             true,
+            false,
+            false,
             false,
           ]);
         },
@@ -4386,85 +5466,84 @@ test("retired production submission bridge stays closed once the head moves past
   }
 });
 
-test("chat sourcing on Exa maintenance accepts exact source and resumable boundaries only", () => {
-  const target = "20261102070056";
-  const floor = "20261101021046";
-  // The floor the sources held before the judge evidence release raised it.
-  const sourceFloor = "20261031000300";
-  const accepted = [
-    ["20261030235629", "20261030202059"],
-    ["20261031000100", "20261030202059"],
-    ["20261031000200", "20261030202059"],
-    ["20261031000300", sourceFloor],
-    ["20261031000400", sourceFloor],
-    ["20261031000500", sourceFloor],
-    ["20261031085646", sourceFloor],
-    ["20261031090000", sourceFloor],
-    ["20261101021039", sourceFloor],
-    ["20261101021043", sourceFloor],
-    ["20261101021046", floor],
-    [target, floor],
-  ] as const;
-  for (const [head, minimum] of accepted) {
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, floor),
-      true,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, "20261101021047", floor),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, "20261030202059"),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, sourceFloor),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, sourceFloor, floor),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        minimum,
-        "20261030230042",
-        "20261030202059",
-      ),
-      false,
-    );
+test("client-mailbox maintenance admits all reviewed intermediate boundaries", () => {
+  const target = "20261127071815";
+  const floor = "20261117030958";
+  const sourceFloor = "20261101021046";
+  const stagingSource = "20261116181739";
+  const floors = new Map([
+    ["20261117024934", "20261117024934"],
+    ["20261117024942", "20261117024942"],
+    ["20261117024949", "20261117024949"],
+    ["20261117024959", "20261117024959"],
+    ["20261117030944", "20261117024959"],
+    ["20261117030957", "20261117030957"],
+  ]);
+  for (const { version } of inventory.filter(
+    ({ version }) => version >= "20261116101100",
+  )) {
+    const minimum =
+      floors.get(version) ?? (version < "20261117024934" ? sourceFloor : floor);
+    for (const environment of ["staging", "production"] as const) {
+      const reviewed =
+        version <= target &&
+        (environment === "production" || version >= stagingSource);
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          minimum,
+          target,
+          floor,
+        ),
+        reviewed,
+        version,
+      );
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          "20261030202059",
+          target,
+          floor,
+        ),
+        false,
+      );
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          minimum,
+          unreviewedFutureRevision,
+          floor,
+        ),
+        false,
+      );
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          minimum,
+          target,
+          sourceFloor,
+        ),
+        false,
+      );
+    }
   }
-  for (const [head, minimum] of [
-    [null, null],
-    ["20261028000544", "20261028000544"],
-    ["20261030175501", "20261030175501"],
-    ["20261030183436", "20261030175501"],
-    ["20261030202059", "20261030202059"],
-    ["20261030230042", "20261030202059"],
-    ["20261030230359", "20261030202059"],
-    ["20261030235629", sourceFloor],
-    ["20261031000100", sourceFloor],
-    ["20261031000200", sourceFloor],
-    ["20261031000300", "20261030202059"],
-    ["20261031000400", "20261030202059"],
-    ["20261031000500", "20261030202059"],
-    ["20261031085646", "20261030202059"],
-    ["20261031090000", "20261030202059"],
-    ["20261101021039", "20261030202059"],
-    ["20261101021043", "20261101021046"],
-    [target, "20261030202059"],
-    [target, sourceFloor],
-    ["20261101021047", floor],
-  ] as const)
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, floor),
-      false,
-    );
+  assert.equal(
+    isReviewedClientMailboxContractBridge(
+      "production",
+      "20261030235629",
+      "20261030202059",
+      target,
+      floor,
+    ),
+    false,
+  );
 });
 
-test("historical Exa bridge refuses the later additive Company Brain regeneration head", async () => {
+test("retires both LinkedIn bridges past their reviewed target and keeps older bridges closed", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -4528,9 +5607,40 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       false,
       true,
     );
+  const verifyLinkedInStaging = (
+    target: HostedDatabaseProvisioningConfig = staging,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  const verifyLinkedInProduction = (
+    target: HostedDatabaseProvisioningConfig = production,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261115171840");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
+    assert.equal(MAX_SCHEMA_REVISION, "20261212183019");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
@@ -4546,16 +5656,81 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       ["20261031090000", "20261031000300"],
       ["20261101021039", "20261031000300"],
       ["20261101021043", "20261031000300"],
-      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
     ] as const) {
       revision = head;
       floor = minimum;
       await assert.rejects(verifyProduction());
       await assert.rejects(verifyStaging());
     }
-    revision = "20261102070056";
+    revision = "20261116101100";
+    floor = "20261101021046";
+    await assert.rejects(verifyProduction());
+    await assert.rejects(verifyProduction(staging));
+    revision = "20261116181739";
+    await assert.rejects(verifyProduction(staging));
+    revision = MAX_SCHEMA_REVISION;
     floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    await assert.rejects(verifyProduction(staging));
+    await assert.rejects(verifyProduction());
     await verifyHostedReleaseCompatibility(production, inventory);
+    await assert.rejects(verifyLinkedInStaging(production));
+    await assert.rejects(verifyLinkedInStaging({ ...staging, projectRef }));
+    for (const [head, minimum] of [
+      ["20261127080900", "20261117030958"],
+      ["20261127081000", "20261117030958"],
+      ["20261127081100", "20261117030958"],
+      ["20261127081200", "20261117030958"],
+      ["20261127081300", "20261127081300"],
+      ["20261127081400", "20261127081300"],
+      ["20261127081500", "20261127081500"],
+      ["20261127081600", "20261127081500"],
+      ["20261127081700", "20261127081500"],
+      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
+    ] as const) {
+      revision = head;
+      floor = minimum;
+      // Both bridges were reviewed only for schema head 20261129093717.
+      await assert.rejects(verifyLinkedInStaging());
+      await assert.rejects(verifyLinkedInProduction());
+      floor = "20261117094324";
+      await assert.rejects(verifyLinkedInStaging());
+      await assert.rejects(verifyLinkedInProduction());
+    }
+    // The production bridge is pinned to the production project and refuses
+    // staging, another project, and any bridge flag combined with it.
+    revision = "20261127080900";
+    floor = "20261117030958";
+    await assert.rejects(verifyLinkedInProduction(staging));
+    await assert.rejects(
+      verifyLinkedInProduction({ ...production, projectRef }),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true,
+      ),
+    );
+    revision = "20261127071815";
+    await assert.rejects(verifyLinkedInProduction());
+    floor = "20261117030958";
+    await assert.rejects(verifyLinkedInStaging());
+    revision = "20261127080900";
+    await assert.rejects(verifyHostedReleaseCompatibility(staging, inventory));
+    ledger = false;
+    await assert.rejects(verifyLinkedInStaging());
+    ledger = true;
+    stateFunction = false;
+    await assert.rejects(verifyLinkedInStaging());
+    stateFunction = true;
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
     );
@@ -4665,7 +5840,17 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
       ...flags: (boolean | undefined)[]
     ) => {
       calls.push("compatibility");
-      assert.deepEqual(flags, [false, false, false, false, false, false, true]);
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+      ]);
     },
     waitForSsl: async () => {
       assert.fail("SSL is already enforced");
@@ -4725,7 +5910,7 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
   ]) {
     assert.equal(
       await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
-      2,
+      1,
     );
   }
   assert.deepEqual(calls, []);
@@ -4742,4 +5927,369 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
     1,
   );
   assert.deepEqual(calls, ["projects list"]);
+});
+
+test("the LinkedIn staging CLI verifies and applies only in staging", async () => {
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects") return { status: 0, stdout: projectOutput() };
+      if (args[0] === "ssl-enforcement")
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            currentConfig: { database: true },
+            appliedSuccessfully: true,
+          }),
+        };
+      return { status: 0 };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      calls.push("compatibility");
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+      ]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  for (const mode of [
+    "--verify-linkedin-staging-bridge",
+    "--apply-linkedin-staging-bridge",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(
+        ["production", mode],
+        dependencies,
+      ),
+      2,
+    );
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--verify-linkedin-staging-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list", "compatibility"]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--apply-linkedin-staging-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "db push",
+    "provision",
+  ]);
+});
+
+test("the LinkedIn production CLI verifies and applies only in production", async () => {
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => production,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      calls.push("provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(
+        args.slice(0, 2).join(" ") +
+          (args.includes("--dry-run") ? " --dry-run" : ""),
+      );
+      if (args[0] === "projects")
+        return {
+          status: 0,
+          stdout: projectOutput({ id: production.projectRef }),
+        };
+      if (args[0] === "ssl-enforcement")
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            currentConfig: { database: true },
+            appliedSuccessfully: true,
+          }),
+        };
+      return { status: 0 };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      calls.push("compatibility");
+      assert.deepEqual(flags, [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      ]);
+    },
+    waitForSsl: async () => {
+      assert.fail("SSL is already enforced");
+    },
+  };
+  for (const mode of [
+    "--verify-linkedin-production-bridge",
+    "--apply-linkedin-production-bridge",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
+      2,
+    );
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--verify-linkedin-production-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list", "compatibility"]);
+  calls.length = 0;
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--apply-linkedin-production-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, [
+    "projects list",
+    "compatibility",
+    "ssl-enforcement get",
+    "db push --dry-run",
+    "db push",
+    "provision",
+  ]);
+});
+
+test("the runtime bridge refuses every reviewed restart boundary after its pinned release", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261129093717";
+  let floor = "20261127081500";
+  let connects = 0;
+  Object.defineProperties(Client.prototype, {
+    connect: {
+      configurable: true,
+      value: async () => {
+        connects += 1;
+      },
+    },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: true,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        assert.ok(
+          [
+            "begin transaction read only",
+            "set local role provena_migrator",
+            "commit",
+            "rollback",
+          ].includes(sql),
+          "the compatibility preview must not write",
+        );
+        return { rows: [] };
+      },
+    },
+  });
+  const targets: HostedDatabaseProvisioningConfig[] = [
+    { ...config, projectRef: "awlmdhtbmdygijyshhyp" },
+    {
+      ...config,
+      environment: "production",
+      projectRef: "rnhlaavrhzcjalzhsomi",
+    },
+  ];
+  const verify = (
+    target: HostedDatabaseProvisioningConfig,
+    oldBridge = false,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      oldBridge,
+      false,
+      true,
+    );
+  try {
+    const pairs: [string, string][] = [[revision, floor]];
+    for (const migration of inventory.filter(
+      (item) =>
+        item.version > "20261129093717" && item.version <= "20261130143747",
+    )) {
+      const sql = readFileSync(
+        new URL(
+          "../../supabase/migrations/" + migration.filename,
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const match =
+        /insert into app[.]schema_revisions[\s\S]+?values\s*\(\s*'(\d{14})'\s*,\s*'(\d{14})'/iu.exec(
+          sql,
+        );
+      assert.ok(match);
+      pairs.push([match[1]!, match[2]!]);
+    }
+    assert.equal(pairs.length, 50);
+    for (const target of targets) {
+      for (const [head, minimum] of pairs) {
+        revision = head;
+        floor = minimum;
+        await assert.rejects(verify(target));
+        floor = "20261117030958";
+        await assert.rejects(verify(target));
+      }
+      revision = "20261127080900";
+      floor = "20261117030958";
+      await assert.rejects(verify(target));
+      revision = MAX_SCHEMA_REVISION;
+      floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+      await assert.rejects(verify(target));
+      await assert.rejects(verify({ ...target, projectRef }));
+      await assert.rejects(verify(target, true));
+      assert.equal(
+        connects,
+        0,
+        "the newer release cannot open a connection through the old bridge",
+      );
+    }
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("runtime bridge CLI preview selects one bridge and never provisions", async () => {
+  for (const environment of ["staging", "production"] as const) {
+    const target = {
+      ...config,
+      environment,
+      projectRef:
+        environment === "staging"
+          ? "awlmdhtbmdygijyshhyp"
+          : "rnhlaavrhzcjalzhsomi",
+    };
+    let verified = false;
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(
+        [environment, "--verify-runtime-contract-bridge"],
+        {
+          loadConfig: () => target,
+          nowMilliseconds: () => 0,
+          provisionAndVerify: async () => {
+            assert.fail("preview must not provision");
+          },
+          readInventory: async () => inventory,
+          runSupabase: (args) => {
+            assert.deepEqual(args, ["projects", "list", "--output", "json"]);
+            return {
+              status: 0,
+              stdout: projectOutput({ id: target.projectRef }),
+            };
+          },
+          stderr: (message) => {
+            assert.fail(message);
+          },
+          stdout: () => undefined,
+          verifyReleaseCompatibility: async (
+            received,
+            receivedInventory,
+            ...flags
+          ) => {
+            assert.equal(received, target);
+            assert.equal(receivedInventory, inventory);
+            assert.deepEqual(flags, [
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              true,
+            ]);
+            verified = true;
+          },
+          waitForSsl: async () => {
+            assert.fail("preview must not alter SSL");
+          },
+        },
+      ),
+      0,
+    );
+    assert.equal(verified, true);
+  }
 });

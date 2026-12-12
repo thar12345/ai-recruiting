@@ -6,6 +6,7 @@ import type {
   LoadSourcingRunResultsPagePortResult,
   SourcingChecklistEvidence,
   SourcingRunResultRow,
+  SourcingRunResultsPageCommand,
 } from "@provena/application";
 import type { PartialCalendarDate } from "@provena/domain";
 
@@ -32,6 +33,8 @@ export type AgentToolFakeCandidate = Readonly<{
   band: "match" | "near_miss";
   currentCompanyName: string | null;
   currentTitle: string | null;
+  /** A decision already made on the row, which leaves the undecided read. */
+  decided?: "approved" | "rejected";
   /** False for a row still awaiting judgement, which carries no evidence. */
   evidenceReady?: boolean;
   fullName: string;
@@ -45,6 +48,8 @@ export type AgentToolFakeCandidate = Readonly<{
   resultId: string;
   /** One status per run requirement, in the run's requirement order. */
   statuses: readonly AgentToolFakeRequirementStatus[];
+  /** Suppressed in the Role's Company: the facets door will not offer them. */
+  suppressed?: boolean;
 }>;
 
 export type AgentToolFakeRun = Readonly<{
@@ -59,6 +64,12 @@ export type AgentToolFakeRun = Readonly<{
   threadId: string;
   threadNumber: number;
   versionId: string;
+  /** What the review facets door says of the run itself; all well by default. */
+  review?: Readonly<{
+    roleActive?: boolean;
+    roleBrainApproved?: boolean;
+    runSuperseded?: boolean;
+  }>;
 }>;
 
 type BriefItem = Readonly<{ section: string; text: string }>;
@@ -173,6 +184,25 @@ export const defaultAgentToolFakeRuns: readonly AgentToolFakeRun[] =
       versionId: agentSourcingFakeIds.versionA,
     }),
   ]);
+
+/**
+ * A finished Exa search of the Role in the fake workspace's thread: the newest
+ * pack Find more would continue. It is not among the default runs, so a test
+ * that wants it adds it beside them and names it in the workspace's latest run.
+ */
+export const agentToolFakeFindMoreRun: AgentToolFakeRun = Object.freeze({
+  candidates: defaultCandidates,
+  createdAt: new Date("2026-11-13T09:00:00.000Z"),
+  requirements,
+  roleId: testUuid(9201),
+  runId: testUuid(9504),
+  runNumber: 4,
+  source: "exa_search" as const,
+  status: "completed" as const,
+  threadId: testUuid(9501),
+  threadNumber: 2,
+  versionId: testUuid(9502),
+});
 
 export const defaultAgentToolFakeBriefs: readonly AgentToolFakeBrief[] =
   Object.freeze([
@@ -316,17 +346,21 @@ function pageRow(
 
 export function fakeResultsPage(
   run: AgentToolFakeRun,
-  query: Readonly<{
-    band?: "all" | "match" | "near_miss" | undefined;
-    page: number;
-    pageSize: 25 | 50 | 100;
-  }>,
+  query: Pick<
+    SourcingRunResultsPageCommand,
+    "band" | "page" | "pageSize" | "review"
+  >,
 ): LoadSourcingRunResultsPagePortResult {
   const banded = run.candidates.filter(
     (row) =>
-      query.band === undefined ||
-      query.band === "all" ||
-      row.band === query.band,
+      (query.band === undefined ||
+        query.band === "all" ||
+        row.band === query.band) &&
+      (query.review === undefined ||
+        query.review === "all" ||
+        (query.review === "undecided" && row.decided === undefined) ||
+        (query.review === "decided" && row.decided !== undefined) ||
+        row.decided === query.review),
   );
   const start = (query.page - 1) * query.pageSize;
   const rows = banded

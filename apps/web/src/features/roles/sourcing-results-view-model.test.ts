@@ -222,6 +222,25 @@ describe("toSourcingResultsView", () => {
     ).toBeNull();
   });
 
+  it("shortens, for display only, a saved reason or note longer than the cards contract allows (PRO-518)", () => {
+    const view = (sourceText: string, note: string | null) =>
+      toSourcingResultsReviewRowView({
+        ...facet,
+        decision: {
+          ...facet.decision!,
+          feedback: { sourceKind: "standard", sourceText, note },
+        },
+      }).decision!;
+    const long = view("Too senior; ".repeat(300), "x".repeat(2_000));
+    expect(long.reasonText).toHaveLength(2_000);
+    expect(long.reasonText?.endsWith("…")).toBe(true);
+    expect(long.note).toBe("x".repeat(2_000));
+    const emoji = view("😀".repeat(1_500), null);
+    expect(emoji.reasonText!.length).toBeLessThanOrEqual(2_000);
+    expect(emoji.reasonText?.endsWith("😀…")).toBe(true);
+    expect(view("a".repeat(2_000), null).reasonText).toBe("a".repeat(2_000));
+  });
+
   it("reads each judged criterion with the judge's verdict and the stored correction (PRO-347)", () => {
     const requirement = {
       correction: {

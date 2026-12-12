@@ -282,3 +282,152 @@ describe("candidate decision context version 4 (chat, with its source)", () => {
     ).toBe(false);
   });
 });
+
+describe("candidate decision context version 5 (pack panel)", () => {
+  const member = {
+    schemaVersion: 5,
+    view: "pack_panel",
+    conversationId: "00000000-0000-4000-8000-000000000587",
+    turnId: "00000000-0000-4000-8000-000000000481",
+    toolCallId: "00000000-0000-4000-8000-000000000588",
+    cardOrdinal: 2,
+    cardsShown: 5,
+    band: "near_miss",
+    promptVersionId: "00000000-0000-4000-8000-000000000482",
+    dwellMs: 1200,
+    dialogOpenMs: 4210,
+    firstReasonCode: "too_senior",
+    source: "member",
+    proposedActionId: null,
+  } as const;
+  const proposal = {
+    ...member,
+    view: "agent_batch",
+    source: "agent_proposal",
+    proposedActionId: "00000000-0000-4000-8000-000000000483",
+  } as const;
+
+  it("accepts a Member's own panel decision and a confirmed agent batch", () => {
+    expect(candidateDecisionContextSchema.parse(member)).toEqual(member);
+    expect(candidateDecisionContextSchema.parse(proposal)).toEqual(proposal);
+  });
+
+  it("pairs the agent batch view with a proposal source both ways", () => {
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...proposal,
+        view: "pack_panel",
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...proposal,
+        source: "member",
+        proposedActionId: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...member,
+        view: "agent_batch",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("holds exactly the fourteen keys the database validator checks", () => {
+    expect(Object.keys(candidateDecisionContextSchema.parse(member))).toEqual([
+      "schemaVersion",
+      "view",
+      "conversationId",
+      "turnId",
+      "toolCallId",
+      "cardOrdinal",
+      "cardsShown",
+      "band",
+      "promptVersionId",
+      "dwellMs",
+      "dialogOpenMs",
+      "firstReasonCode",
+      "source",
+      "proposedActionId",
+    ]);
+  });
+
+  it.each([
+    ["an unknown dwell", { dwellMs: null }],
+    ["no dialog time", { dialogOpenMs: null }],
+    ["no first reason", { firstReasonCode: null }],
+    ["the longest dwell", { dwellMs: candidateDecisionDwellMaximumMs }],
+    ["the last card of the list", { cardOrdinal: 5 }],
+    ["the match band", { band: "match" }],
+  ])("accepts %s", (_label, overrides) => {
+    expect(
+      candidateDecisionContextSchema.safeParse({ ...member, ...overrides })
+        .success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ["the chat view", { view: "chat" }],
+    ["the table view", { view: "table" }],
+    ["the cards view", { view: "cards" }],
+    ["a conversation id that is not a uuid", { conversationId: "chat" }],
+    ["a tool call id that is not a uuid", { toolCallId: "call" }],
+    ["a turn id that is not a uuid", { turnId: "turn" }],
+    ["a card past the cards shown", { cardOrdinal: 6 }],
+    ["a card ordinal of zero", { cardOrdinal: 0 }],
+    ["a fractional card ordinal", { cardOrdinal: 1.5 }],
+    ["the all band", { band: "all" }],
+    ["a dwell beyond a day", { dwellMs: candidateDecisionDwellMaximumMs + 1 }],
+    [
+      "a dialog beyond a day",
+      { dialogOpenMs: candidateDecisionDialogOpenMaximumMs + 1 },
+    ],
+    ["a reason code outside the shape", { firstReasonCode: "Not Valid" }],
+    [
+      "a proposal named on a Member decision",
+      { proposedActionId: proposal.proposedActionId },
+    ],
+    ["a proposal decision without its proposal", { source: "agent_proposal" }],
+    [
+      "a panel decision that names a proposal",
+      {
+        source: "agent_proposal",
+        proposedActionId: proposal.proposedActionId,
+      },
+    ],
+    ["an unknown source", { source: "agent" }],
+    ["an unknown view", { view: "agent_bulk" }],
+    ["a version 1 key", { page: 1 }],
+  ])("refuses %s", (_label, overrides) => {
+    expect(
+      candidateDecisionContextSchema.safeParse({ ...member, ...overrides })
+        .success,
+    ).toBe(false);
+  });
+
+  it("refuses a missing conversation, tool call, source or proposal key", () => {
+    for (const key of [
+      "conversationId",
+      "toolCallId",
+      "source",
+      "proposedActionId",
+    ] as const) {
+      const incomplete: Record<string, unknown> = { ...member };
+      delete incomplete[key];
+      expect(candidateDecisionContextSchema.safeParse(incomplete).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it("keeps version 4 free of the conversation and the tool call", () => {
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...member,
+        schemaVersion: 4,
+        view: "chat",
+      }).success,
+    ).toBe(false);
+  });
+});

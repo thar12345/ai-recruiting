@@ -199,14 +199,14 @@ export type WarmupAnalytics = Readonly<{
 
 /**
  * A partial update. An omitted field is left as the provider has it. The
- * account signature remains unset because Provena composes the closing.
+ * account signature is never changed; Provena composes the message closing.
  */
 export type MailboxConfiguration = Readonly<{
   email: string;
   firstName?: string;
   lastName?: string;
   slowRamp?: boolean;
-  dailyLimit?: 150;
+  dailyLimit?: 75 | 150;
 }>;
 
 export type WarmupEnablement = Readonly<{ jobId: string }>;

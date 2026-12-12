@@ -1,6 +1,11 @@
 import "server-only";
 
 export {
+  createCandidateDecisionSwitchRepository,
+  type CandidateDecisionSwitchQueryExecutor,
+} from "./candidate-decision-switch-repository.ts";
+
+export {
   createCandidateReviewRepository,
   type CandidateReviewQueryExecutor,
 } from "./candidate-review-repository.ts";
@@ -33,8 +38,11 @@ export {
 } from "./sourcing-version-requirement-labels-repository.ts";
 export {
   createAgentRoleBriefRepository,
+  createAgentPackSuppressionRepository,
+  createAgentSourcingFeedbackRepository,
   createAgentSourcingPacksRepository,
   createAgentSourcingResultsRepository,
+  createAgentSourcingThreadRepository,
   type AgentSourcingReadQueryExecutor,
 } from "./agent-sourcing-read-repository.ts";
 export {
@@ -268,6 +276,7 @@ export {
   type DatabaseSchemaState,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
+export * from "./talent-intelligence/index.ts";
 export {
   createEnrollmentControlRepository,
   EnrollmentControlRepositoryError,
@@ -318,6 +327,22 @@ export {
   type AgentJobWatchQueryExecutor,
 } from "./agent-job-watch-repository.ts";
 export {
+  createAgentCompanyLookupRepository,
+  type AgentCompanyLookupQueryExecutor,
+} from "./agent-company-lookup-repository.ts";
+export {
+  createSourcingHiddenVerdictsRepository,
+  type SourcingHiddenVerdictsQueryExecutor,
+} from "./sourcing-hidden-verdicts-repository.ts";
+export {
+  createAgentSourcingBriefRepository,
+  type AgentSourcingBriefQueryExecutor,
+} from "./agent-sourcing-brief-repository.ts";
+export {
+  createAgentSourcingSearchRepository,
+  type AgentSourcingSearchQueryExecutor,
+} from "./agent-sourcing-search-repository.ts";
+export {
   createAgentProposedActionRepository,
   type AgentProposedActionQueryExecutor,
 } from "./agent-proposed-action-repository.ts";
@@ -360,7 +385,6 @@ export {
   type EnrichmentQueryExecutor,
 } from "./enrichment-repository-values.ts";
 
-export { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
 export {
   createEnrichmentConnectionRepository,
   createEnrichmentDiscoveryProbeRepository,
@@ -407,6 +431,7 @@ export { createSlackClientDecisionRepository } from "./slack-client-decision-rep
 export { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
 
 export { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
+export { createLinkedInSenderTasksRepository } from "./linkedin-sender-tasks-repository.ts";
 
 export { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 
@@ -421,3 +446,77 @@ export {
   createCompanyCreationRepository,
   type CompanyCreationQueryExecutor,
 } from "./company-creation-repository.ts";
+
+export { createHistoricalReplyReviewRepository } from "./historical-reply-review-repository.ts";
+
+export {
+  createClientMailboxRepository,
+  createClientMailboxWorkerRepository,
+} from "./client-mailbox-repository.ts";
+export { createClientConnectConsentRepository } from "./client-connect-consent-repository.ts";
+export { createClientConnectionCallRepository } from "./client-connection-call-repository.ts";
+export { createClientConnectionRepository } from "./client-connection-repository.ts";
+export { createClientContextItemRepository } from "./client-context-item-repository.ts";
+export { createClientContextManualRepository } from "./client-context-manual-repository.ts";
+export { createClientContextRetentionRepository } from "./client-context-retention-repository.ts";
+export { createClientContextFollowUpRepository } from "./client-context-follow-up-repository.ts";
+export { createClientContextRequestRepository } from "./client-context-request-repository.ts";
+export { createContextBrainRepository } from "./context-brain-repository.ts";
+export { createContextBrainBuildRepository } from "./context-brain-build-repository.ts";
+export { createContextItemExtractionRepository } from "./context-item-extraction-repository.ts";
+export { createClientConnectInvitationRepository } from "./client-connect-invitation-repository.ts";
+export { createMcpOAuthRepository } from "./mcp-oauth-repository.ts";
+export {
+  createBookingConnectionRepository,
+  createBookingConnectionWorkerRepository,
+} from "./booking-connection-repository.ts";
+export {
+  createBookingSyncRepository,
+  type BookingWebhookIntakeStore,
+  type BookingWebhookTarget,
+} from "./booking-sync-repository.ts";
+export {
+  createBookingReviewRepository,
+  createMeetingBookingAlertRepository,
+} from "./booking-review-repository.ts";
+export {
+  createGoogleCalendarWorkerRepository,
+  type GoogleCalendarWorkerRepository,
+} from "./google-calendar-repository.ts";
+
+export {
+  createLinkedInAccountHealthRepository,
+  createClientLinkedInRepository,
+} from "./client-linkedin-repository.ts";
+
+export { createLinkedInSequenceRepository } from "./linkedin-sequence-repository.ts";
+
+export { createLinkedInAdmissionRepository } from "./linkedin-admission-repository.ts";
+export { createLinkedInStageRepository } from "./linkedin-stage-repository.ts";
+
+export { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
+
+export { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
+export { createLinkedInInboundRepository } from "./linkedin-inbound-repository.ts";
+export {
+  createLinkedInTriageReplyStoreRepository,
+  createLinkedInTriageReplyWebRepository,
+} from "./linkedin-triage-reply-repository.ts";
+
+export { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
+
+export { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
+export {
+  createLinkedInRemoteControlsRepository,
+  type LinkedInRemoteControlsRepository,
+} from "./linkedin-remote-controls-repository.ts";
+export {
+  createLinkedInDeliveryRepository,
+  type LinkedInDeliveryDispatchClaimRow,
+  type LinkedInDeliveryRepository,
+} from "./linkedin-delivery-repository.ts";
+
+export { createCompensationRepository } from "./compensation-repository.ts";
+
+export { createSourcingCompensationPolicyRepository } from "./sourcing-compensation-policy-repository.ts";
+export * from "./autonomous-sourcing/index.ts";

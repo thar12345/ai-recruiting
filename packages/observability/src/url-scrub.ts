@@ -24,7 +24,36 @@ function withoutQueryAndFragment(value: string): string {
 }
 
 function templatePath(path: string): string {
-  return collapseUuids(path)
+  // Capability routes must not depend on token entropy heuristics: every valid
+  // base64url token, including one containing only letters and hyphens, is secret.
+  const withoutConnectionCapabilities = path
+    .replace(
+      /(^|\/)connect\/(email(?:\/admin)?|linkedin)\/[^/]+/gu,
+      "$1connect/$2/[id]",
+    )
+    .replace(
+      /(^|\/)connect\/calcom\/(?!callback(?:$|[/?#]))[^/]+/gu,
+      "$1connect/calcom/[id]",
+    )
+    // Calendly has only its callback; any other leaf is treated as a token.
+    .replace(
+      /(^|\/)connect\/calendly\/(?!callback(?:$|[/?#]))[^/]+/gu,
+      "$1connect/calendly/[id]",
+    )
+    .replace(/(^|\/)connect\/calendar\/[^/]+/gu, "$1connect/calendar/[id]")
+    .replace(
+      /(^|\/)connect\/mcp\/authorize\/[^/]+/gu,
+      "$1connect/mcp/authorize/[id]",
+    )
+    .replace(
+      /(^|\/)connect\/mcp\/(?!authorize(?:$|[/?#]))[^/]+/gu,
+      "$1connect/mcp/[id]",
+    )
+    .replace(
+      /(^|\/)api\/v2\/oauth\/session\/status\/[^/]+/gu,
+      "$1api/v2/oauth/session/status/[id]",
+    );
+  return collapseUuids(withoutConnectionCapabilities)
     .split("/")
     .map((segment) => (opaquePathSegment.test(segment) ? "[id]" : segment))
     .join("/");

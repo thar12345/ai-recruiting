@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
   createDeliveryFixture,
   readDeliveryFixtureStatus,
@@ -16,7 +17,13 @@ async function openThread(page: Page, fixture: DeliveryFixture) {
   await page.goto(
     `/triage?thread=${fixture.threads.interested.conversationId}`,
   );
-  const banner = page.locator("[data-submission-delivery]");
+  const region = await waitForLandmark(
+    workspaceMain(page).getByRole("region", {
+      name: fixture.threads.interested.candidateName,
+      exact: true,
+    }),
+  );
+  const banner = region.locator("[data-submission-delivery]");
   await expect(banner).toBeVisible();
   return banner;
 }

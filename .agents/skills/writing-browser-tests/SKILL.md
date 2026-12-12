@@ -28,7 +28,7 @@ Browser tests live in `apps/web/e2e/` and run on the Playwright suites in `apps/
    - New fixture: a fresh Company and Role per call, assigned to `syntheticSession.ids.memberId`. Use the migrator login only for facts with no producer, and the worker or web login for their own functions.
    - If the fixture needs a worker's effect, reuse a bridge such as `apps/web/e2e/sourcing-worker-bridge.ts`. Do not import `apps/workflows` from a new file. The only exception is `apps/web/e2e/outreach-enrichment-worker-fixture.ts` (`dependency-cruiser.config.mjs`).
 
-3. **Write the spec.** Start from `references/spec-template.md`. Its shape comes from the Sourcing tab's candidate-card spec, which was deleted with that surface. Read `apps/web/e2e/role-candidates.spec.ts` for the same checks (phone width, dark mode, no sideways scroll) on a surface that still exists, and `apps/web/e2e/sourcing-threads.spec.ts` for a drawer and focus. A further model is `apps/web/e2e/triage-inbox.spec.ts` (landmark-scoped helpers, ICU message helper).
+3. **Write the spec.** Start from `references/spec-template.md`. Its shape comes from the Sourcing tab's candidate-card spec, which was deleted with that surface. Read `apps/web/e2e/role-candidates.spec.ts` for the same checks (phone width, dark mode, no sideways scroll) on a surface that still exists. A further model is `apps/web/e2e/triage-inbox.spec.ts` (landmark-scoped helpers, ICU message helper).
    - Prove persistence against stored rows or a reload, not only the screen.
    - Check phone width (320 is the common choice; 375, 390, 768, 1280 and 1440 also appear), no horizontal overflow, and `expectNoAccessibilityViolations` from `apps/web/e2e/accessibility.ts`.
    - Check dark mode with `test.use({ colorScheme: "dark" })` when colour is involved.
@@ -42,14 +42,14 @@ Browser tests live in `apps/web/e2e/` and run on the Playwright suites in `apps/
    - In a cloud session with no Docker, use GitHub CI's browser results and say so. Never start `dockerd` by hand (`AGENTS.md`).
    - The three Slack journey specs skip locally unless `CI=true` and `GITHUB_ACTIONS=true`. A local skip is not a pass.
 
-5. **Decide whether it joins CI smoke.** Smoke runs on every pull request through `scripts/ci-browser-smoke.sh`, in the `browser` and `browser_gates` jobs of `.github/workflows/ci.yml`. The nightly job runs `pnpm test:e2e:ci`, which is the full matrix (`.github/workflows/regression.yml`).
+5. **Decide whether it joins CI smoke.** Smoke runs on every pull request through `scripts/ci-browser-smoke.sh`, in the `browser` and `browser_gates` jobs of `.github/workflows/ci.yml`. Nightly Regression runs `pnpm test:e2e:ci:production` and `pnpm test:e2e:ci:gates` on separate runners and databases (`.github/workflows/regression.yml`). Together they cover the full matrix; `pnpm test:e2e:ci` remains the sequential local entry.
    - Add a critical journey to the smoke list by exact title: one `run_selected <config> <file> '<title regex>' '<label>'` line in the `production` or `gates` case.
    - Keep the list short. One test per feature area, the one that proves the end-to-end journey.
    - An empty selection exits 1 (`Empty smoke selection`), pinned by `scripts/infrastructure/ci-workflow.test.ts`. If you rename a smoke test, change the script in the same commit.
    - Most specs stay nightly-only. Say which you chose and why in the PR.
 
 6. **New config only if no suite fits.** Read `references/new-config-checklist.md`. It lists the four registration places and the extra edits that go with them:
-   - `test:e2e` and `test:e2e:ci` in `apps/web/package.json`;
+   - `test:e2e` and the appropriate `test:e2e:ci:production` or `test:e2e:ci:gates` group in `apps/web/package.json` (`test:e2e:ci` invokes both groups);
    - a browser-contract test, `apps/web/src/features/<feature>/<name>-browser-contract.test.ts`;
    - the allowed origin ports in `apps/web/e2e/authenticated-test.ts`;
    - `scripts/test/require-provider-free-ports.ts`.

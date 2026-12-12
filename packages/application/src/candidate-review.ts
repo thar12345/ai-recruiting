@@ -7,7 +7,7 @@ import {
 import type { PartialCalendarDate } from "@provena/domain";
 import type {
   CandidateReviewApprovalReason,
-  CandidateReviewRejectionReason,
+  CandidateReviewRejectionReasons,
 } from "@provena/domain";
 import {
   type CandidateDecisionContext,
@@ -149,7 +149,9 @@ export type CandidateReviewDecisionRefusal =
   | "ineligible"
   | "suppressed"
   /** PRO-346: the reason was missing, outside the catalogue, repeated, over
-   * three tags or too long. */
+   * three tags (approval) or too long. PRO-518: a rejection has no count limit,
+   * and refuses a repeated reason or a list longer than the options there are
+   * as `reason_invalid`. */
   | "reason_required"
   | "reason_invalid"
   | "reason_too_long";
@@ -160,7 +162,13 @@ export type ApproveReviewedCandidateOutcome =
     }>
   | Readonly<{ outcome: CandidateReviewDecisionRefusal }>;
 export type RejectReviewedCandidateCommand = CandidateReviewDecisionCommand &
-  Readonly<{ reason: CandidateReviewRejectionReason }>;
+  Readonly<{
+    /** PRO-518. Why the Member rejected: any number of distinct reasons, from
+     * the review standards and the current Role Brain's anti-patterns, in pick
+     * order with an optional note, or a custom reason when nothing was picked.
+     * The first pick is the decision's `reason_code`. */
+    reason: CandidateReviewRejectionReasons;
+  }>;
 export type CandidateRejectionReceipt = CandidateApprovalReceipt;
 export type RejectReviewedCandidateOutcome =
   | Readonly<{

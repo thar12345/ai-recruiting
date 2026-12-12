@@ -1,10 +1,13 @@
-import { screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => import("@/test/next-link-stub"));
+vi.mock("next/navigation", () => import("@/test/next-navigation-search-stub"));
 
 import { toJobStatusModel } from "@/features/chat/job-watch-view-model";
 import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
+import { PackPanelHostProvider } from "@/features/chat/pack-panel-host";
+import { followHistory } from "@/test/next-navigation-search-stub";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { JobStatusCardView } from "./job-status-card-view";
@@ -56,7 +59,7 @@ describe("JobStatusCardView", () => {
       "Judging the profilesWaiting",
     ]);
     expect(
-      within(card).queryByRole("link", { name: /Sourcing/u }),
+      within(card).queryByRole("link", { name: /Candidates/u }),
     ).not.toBeInTheDocument();
   });
 
@@ -152,12 +155,12 @@ describe("JobStatusCardView", () => {
     },
   );
 
-  it("links to the Role's Sourcing tab and nowhere else", () => {
+  it("links to the Role's Candidates tab and nowhere else", () => {
     const card = draw(watch());
     const links = within(card).getAllByRole("link");
     expect(links).toHaveLength(1);
-    expect(links[0]).toHaveAccessibleName("Open the Sourcing tab");
-    expect(links[0]).toHaveAttribute("href", `/roles/${id(8)}/sourcing`);
+    expect(links[0]).toHaveAccessibleName("Open the Candidates tab");
+    expect(links[0]).toHaveAttribute("href", `/roles/${id(8)}/candidates`);
   });
 
   it("keeps the link on a settled search, and draws no link without a Role", () => {
@@ -276,5 +279,63 @@ describe("JobStatusCardView live region", () => {
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getAllByText("Stopped")).toHaveLength(2);
+  });
+});
+
+describe("JobStatusCardView pack opener", () => {
+  let restore: () => void = () => undefined;
+  beforeEach(() => {
+    restore = followHistory();
+  });
+  afterEach(() => {
+    restore();
+  });
+
+  const finished = watch({
+    matchCount: 7,
+    nearMissCount: 3,
+    settledAt: ended.settledAt,
+    state: "done",
+  });
+
+  it("offers Open Candidate Pack on a finished search where the chat has a panel, and opens it", () => {
+    renderWithIntl(
+      <PackPanelHostProvider turnOf={new Map()}>
+        <JobStatusCardView halted={false} model={toJobStatusModel(finished)} />
+      </PackPanelHostProvider>,
+    );
+    const open = screen.getByRole("button", { name: "Open Candidate Pack" });
+    fireEvent.click(open);
+    const params = new URLSearchParams(location.search);
+    expect(params.get("pack")).toBe(id(9));
+    expect(params.get("role")).toBe(id(8));
+    expect(params.get("call")).toBe(id(5));
+  });
+
+  it("offers it on no search that is not done, and where there is no panel", () => {
+    for (const unfinished of [
+      watch({ state: "searching" }),
+      watch({ settledAt: ended.settledAt, state: "failed" }),
+      watch({ settledAt: ended.settledAt, state: "stopped" }),
+    ]) {
+      const { unmount } = renderWithIntl(
+        <PackPanelHostProvider turnOf={new Map()}>
+          <JobStatusCardView
+            halted={false}
+            model={toJobStatusModel(unfinished)}
+          />
+        </PackPanelHostProvider>,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Open Candidate Pack" }),
+      ).toBeNull();
+      unmount();
+    }
+    renderWithIntl(
+      <JobStatusCardView halted={false} model={toJobStatusModel(finished)} />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Open Candidate Pack" }),
+    ).toBeNull();
   });
 });

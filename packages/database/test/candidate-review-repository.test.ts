@@ -174,7 +174,7 @@ describe("candidate approval database boundary", () => {
     { expectedLockVersion: "9223372036854775808" },
     { context: null },
     { context: [] },
-    { context: { ...decisionContext, schemaVersion: 4 } },
+    { context: { ...decisionContext, schemaVersion: 6 } },
     { context: undefined },
     { reason: { ...approvalReason, codes: [] } },
     { reason: { ...approvalReason, codes: ["invented"] } },
@@ -381,12 +381,25 @@ describe("candidate approval database boundary", () => {
 const rejectionCommand = {
   ...approvalCommand,
   reason: {
-    kind: "standard" as const,
-    code: "too_senior" as const,
-    catalogVersion: 1 as const,
+    kind: "picked" as const,
+    reasons: [
+      {
+        kind: "standard" as const,
+        code: "too_senior" as const,
+        catalogVersion: 1 as const,
+      },
+    ] as const,
     note: "Leadership scope mismatch",
   },
 };
+
+const standardPick = (code: string) => ({
+  kind: "standard",
+  code,
+  catalogVersion: 1,
+  itemId: null,
+  versionId: null,
+});
 
 describe("candidate rejection database boundary", () => {
   it.each(["rejected", "replayed"])(
@@ -411,12 +424,8 @@ describe("candidate rejection database boundary", () => {
       expect(execute.mock.calls[0]?.[0].join("?")).toContain(
         "private.reject_reviewed_candidate(",
       );
-      expect(execute.mock.calls[0]?.slice(-8)).toEqual([
-        "standard",
-        "too_senior",
-        1,
-        null,
-        null,
+      expect(execute.mock.calls[0]?.slice(-4)).toEqual([
+        JSON.stringify([standardPick("too_senior")]),
         "Leadership scope mismatch",
         JSON.stringify(decisionContext),
         JSON.stringify([correction]),
@@ -424,22 +433,49 @@ describe("candidate rejection database boundary", () => {
     },
   );
 
+  const brainPick = {
+    kind: "brain",
+    itemId: "13131313-1313-4131-8131-131313131313",
+    versionId: "14141414-1414-4141-8141-141414141414",
+  };
   it.each([
     { reason: { kind: "custom", text: "\u00a0\u2003" } },
+    { reason: { kind: "picked", reasons: [], note: "Only a note" } },
     {
       reason: {
-        kind: "standard",
-        code: "invented",
-        catalogVersion: 1,
+        kind: "picked",
+        reasons: [{ kind: "standard", code: "invented", catalogVersion: 1 }],
         note: null,
       },
     },
     {
       reason: {
-        kind: "brain",
-        itemId: "invalid",
-        versionId: ids.strategyVersionId,
+        kind: "picked",
+        reasons: [
+          {
+            kind: "brain",
+            itemId: "invalid",
+            versionId: ids.strategyVersionId,
+          },
+        ],
         note: null,
+      },
+    },
+    {
+      reason: {
+        kind: "picked",
+        reasons: [
+          { kind: "standard", code: "too_senior", catalogVersion: 1 },
+          { kind: "standard", code: "too_senior", catalogVersion: 1 },
+        ],
+        note: null,
+      },
+    },
+    {
+      reason: {
+        kind: "picked",
+        reasons: [{ kind: "standard", code: "too_senior", catalogVersion: 1 }],
+        note: "x".repeat(2001),
       },
     },
   ])("refuses malformed rejection reason %# before SQL", async (overrides) => {
@@ -467,8 +503,8 @@ describe("candidate rejection database boundary", () => {
     },
   );
 
-  it.each([{ context: null }, { context: { schemaVersion: 4 } }])(
-    "refuses a rejection without a version 1, 2 or 3 decision context %# before SQL",
+  it.each([{ context: null }, { context: { schemaVersion: 6 } }])(
+    "refuses a rejection without a version 1 to 5 decision context %# before SQL",
     async (overrides) => {
       const { port, execute } = repository([]);
       await expect(
@@ -533,55 +569,65 @@ describe("candidate rejection database boundary", () => {
     expect(execute.mock.calls[0]?.slice(1)[9]).toBe("skipped");
   });
 
-  it("passes Brain identity and custom text through distinct SQL slots", async () => {
-    const brainItemId = "13131313-1313-4131-8131-131313131313";
-    const brainVersionId = "14141414-1414-4141-8141-141414141414";
-    const brain = repository([
-      {
-        outcome: "rejected",
-        receiptJson: receipt({ feedbackEventId }),
-      },
+  it("passes several picks in pick order across standards and Role Brain items", async () => {
+    const { port, execute } = repository([
+      { outcome: "rejected", receiptJson: receipt({ feedbackEventId }) },
     ]);
-    await brain.port.rejectReviewedCandidate({
+    await port.rejectReviewedCandidate({
       ...rejectionCommand,
       reason: {
-        kind: "brain",
-        itemId: brainItemId,
-        versionId: brainVersionId,
-        note: null,
+        kind: "picked",
+        reasons: [
+          { ...brainPick, kind: "brain" },
+          { kind: "standard", code: "wrong_industry", catalogVersion: 1 },
+          { kind: "standard", code: "too_junior", catalogVersion: 1 },
+        ],
+        note: "Short stints",
       },
     });
-    expect(brain.execute.mock.calls[0]?.slice(-8)).toEqual([
-      "brain",
-      null,
-      null,
-      brainItemId,
-      brainVersionId,
-      null,
+    expect(execute.mock.calls[0]?.slice(-4)).toEqual([
+      JSON.stringify([
+        {
+          kind: "brain",
+          code: null,
+          catalogVersion: null,
+          itemId: brainPick.itemId,
+          versionId: brainPick.versionId,
+        },
+        standardPick("wrong_industry"),
+        standardPick("too_junior"),
+      ]),
+      "Short stints",
       JSON.stringify(decisionContext),
       JSON.stringify([correction]),
     ]);
+  });
 
+  it("passes a custom reason as the empty list and its text", async () => {
     const custom = repository([
-      {
-        outcome: "rejected",
-        receiptJson: receipt({ feedbackEventId }),
-      },
+      { outcome: "rejected", receiptJson: receipt({ feedbackEventId }) },
     ]);
     await custom.port.rejectReviewedCandidate({
       ...rejectionCommand,
       reason: { kind: "custom", text: "Wrong problem space" },
     });
-    expect(custom.execute.mock.calls[0]?.slice(-8)).toEqual([
-      "custom",
-      null,
-      null,
-      null,
-      null,
+    expect(custom.execute.mock.calls[0]?.slice(-4)).toEqual([
+      "[]",
       "Wrong problem space",
       JSON.stringify(decisionContext),
       JSON.stringify([correction]),
     ]);
+  });
+
+  it("passes picks with no note as a null note", async () => {
+    const { port, execute } = repository([
+      { outcome: "rejected", receiptJson: receipt({ feedbackEventId }) },
+    ]);
+    await port.rejectReviewedCandidate({
+      ...rejectionCommand,
+      reason: { ...rejectionCommand.reason, note: null },
+    });
+    expect(execute.mock.calls[0]?.slice(-3, -2)).toEqual([null]);
   });
 });
 
@@ -776,5 +822,60 @@ describe("decisions with a version 3 context", () => {
     await port.rejectReviewedCandidate({ ...rejectionCommand, context: v3 });
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]?.slice(1)).toContain(JSON.stringify(v3));
+  });
+});
+
+describe("decisions with a version 4 or 5 context", () => {
+  const v4 = {
+    schemaVersion: 4 as const,
+    view: "chat" as const,
+    turnId: "00000000-0000-4000-8000-000000000501",
+    cardOrdinal: 3,
+    cardsShown: 6,
+    band: "match" as const,
+    promptVersionId: "00000000-0000-4000-8000-000000000502",
+    dwellMs: 4_000,
+    dialogOpenMs: 1_500,
+    firstReasonCode: "strong_trajectory",
+    source: "member" as const,
+    proposedActionId: null,
+  };
+  const v5 = {
+    ...v4,
+    schemaVersion: 5 as const,
+    view: "pack_panel" as const,
+    conversationId: "00000000-0000-4000-8000-000000000503",
+    toolCallId: "00000000-0000-4000-8000-000000000504",
+  };
+
+  it.each([
+    ["version 4", v4],
+    ["version 5", v5],
+  ])(
+    "passes a %s context through to the approve door",
+    async (_label, context) => {
+      const { port, execute } = repository([
+        { outcome: "approved", receiptJson: receipt() },
+      ]);
+      await port.approveReviewedCandidate({
+        ...approvalCommand,
+        context: context as unknown as typeof approvalCommand.context,
+      });
+      expect(execute.mock.calls[0]?.slice(13, 14)).toEqual([
+        JSON.stringify(context),
+      ]);
+    },
+  );
+
+  it("passes a version 5 context through to the reject door", async () => {
+    const { port, execute } = repository([
+      { outcome: "rejected", receiptJson: receipt() },
+    ]);
+    await port.rejectReviewedCandidate({
+      ...rejectionCommand,
+      context: v5 as unknown as typeof rejectionCommand.context,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.slice(1)).toContain(JSON.stringify(v5));
   });
 });

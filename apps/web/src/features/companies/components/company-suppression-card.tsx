@@ -1,4 +1,5 @@
 "use client";
+import type { SuppressionMutationState } from "../suppression-action-state";
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -37,6 +38,8 @@ import {
 import type { ManualSuppressionError } from "@provena/domain";
 
 export type CompanySuppressionCardProps = Readonly<{
+  mutationState?: SuppressionMutationState;
+  pending?: boolean;
   companyId: string;
   companyName: string;
   entries: readonly SuppressionEntry[];
@@ -53,7 +56,7 @@ export type CompanySuppressionCardProps = Readonly<{
     email: string;
     linkedInUrl: string;
     reasonNote: string;
-  }) => void;
+  }) => Promise<SuppressionMutationState>;
 }>;
 
 type Feedback = Readonly<{
@@ -87,6 +90,8 @@ export function CompanySuppressionCard({
   entries: initialEntries,
   openDialogByDefault = false,
   persist,
+  mutationState,
+  pending = false,
 }: CompanySuppressionCardProps) {
   const t = useTranslations("Product.Company.suppression");
   const searchId = useId();
@@ -103,7 +108,14 @@ export function CompanySuppressionCard({
     error === null ? null : suppressionErrorField(error);
 
   function errorMessage(): string | null {
-    if (error === null) return null;
+    if (error === null)
+      return mutationState?.status === "error"
+        ? t(
+            mutationState.code === "linkedin-control-incomplete"
+              ? "errors.linkedinControlIncomplete"
+              : "errors.saveUnavailable",
+          )
+        : null;
     switch (error.code) {
       case "invalid_suppression_email":
         return t("errors.email");
@@ -142,6 +154,7 @@ export function CompanySuppressionCard({
             companyName={companyName}
             defaultOpen={openDialogByDefault}
             errorField={errorField}
+            pending={pending}
             errorMessage={errorMessage()}
             onDismissError={() => setError(null)}
             onSubmit={(form) => {
@@ -152,15 +165,19 @@ export function CompanySuppressionCard({
                 () => crypto.randomUUID(),
               );
               if (result.ok) {
-                if (persist === undefined) {
-                  setLocalEntries(result.entries);
-                } else {
-                  // The local reconciliation decided this is a valid, new
-                  // addition; the command re-decides it against the stored list,
-                  // which is the one that counts.
-                  persist(form);
-                }
                 setError(null);
+                setFeedback(null);
+                if (persist !== undefined) {
+                  return persist(form).then((stored) => {
+                    if (stored.status !== "success") return null;
+                    setFeedback({
+                      code: stored.outcome,
+                      name: form.displayName.trim(),
+                    });
+                    return result;
+                  });
+                }
+                setLocalEntries(result.entries);
                 setFeedback({
                   code: result.outcome,
                   name: form.displayName.trim(),

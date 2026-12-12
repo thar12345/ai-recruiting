@@ -4,6 +4,13 @@ import type {
   ChatFocusRole,
 } from "@/features/chat/chat-focus-options-data";
 
+/** The longest Company search the picker sends; the server refuses more. */
+export const chatFocusCompanyQueryMaximumLength = 200;
+
+export const chatDetailsQueryKey = "manage";
+
+export type ChatDetailsSection = "rename" | "archive";
+
 /** What the sidebar draws for one chat. */
 export type SidebarChat = Readonly<{
   href: `/chat/${string}`;

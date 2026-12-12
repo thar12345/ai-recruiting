@@ -20,6 +20,7 @@ import {
   verifiedSupabaseCliDatabaseUrl,
   withSupabaseRootCertificateFile,
 } from "../../packages/database/src/transport-security.js";
+import { stagingMaintenanceSources } from "../backup/staging-maintenance-source-profile.js";
 import { readCheckedMigrationInventory } from "./checked-migration-inventory.js";
 import { verifyLocalDatabaseState } from "./local-database-state.js";
 import type {
@@ -67,6 +68,9 @@ interface HostedDatabaseProvisioningDependencies {
     sourcingContractBridge?: boolean,
     reviewContractBridge?: boolean,
     outreachContractBridge?: boolean,
+    linkedInStagingBridge?: boolean,
+    linkedInProductionBridge?: boolean,
+    runtimeContractBridge?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -366,40 +370,8 @@ function isReviewedScopedSendingContractBridge(
   );
 }
 
-// Retain the staging selector while pinning its admission to the current bridge.
+// Preserve the historical Slack boundary for its pinned staging selector.
 function isReviewedSlackContractBridge(
-  fromCurrent: string | null,
-  fromMinimum: string | null,
-  toCurrent: string,
-  toMinimum: string,
-): boolean {
-  return isReviewedOutreachContractBridge(
-    fromCurrent,
-    fromMinimum,
-    toCurrent,
-    toMinimum,
-  );
-}
-
-export function isReviewedCandidateReviewContractBridge(
-  currentRevision: string | null,
-  minimumRuntimeRevision: string | null,
-  targetRevision: string,
-  targetMinimumRuntimeRevision: string,
-): boolean {
-  return (
-    currentRevision !== null &&
-    currentRevision >= "20261012231252" &&
-    isReviewedSlackContractBridge(
-      currentRevision,
-      minimumRuntimeRevision,
-      targetRevision,
-      targetMinimumRuntimeRevision,
-    )
-  );
-}
-
-export function isReviewedOutreachContractBridge(
   currentRevision: string | null,
   minimumRuntimeRevision: string | null,
   targetRevision: string,
@@ -429,6 +401,211 @@ export function isReviewedOutreachContractBridge(
   );
 }
 
+export function isReviewedCandidateReviewContractBridge(
+  currentRevision: string | null,
+  minimumRuntimeRevision: string | null,
+  targetRevision: string,
+  targetMinimumRuntimeRevision: string,
+): boolean {
+  return (
+    currentRevision !== null &&
+    currentRevision >= "20261012231252" &&
+    isReviewedSlackContractBridge(
+      currentRevision,
+      minimumRuntimeRevision,
+      targetRevision,
+      targetMinimumRuntimeRevision,
+    )
+  );
+}
+
+const clientMailboxBridgeHead = "20261127071815";
+const clientMailboxBridgeFloor = "20261117030958";
+const chatSourceFloor = "20261101021046";
+
+export function isReviewedClientMailboxContractBridge(
+  environment: HostedDatabaseProvisioningConfig["environment"],
+  currentRevision: string | null,
+  minimumRuntimeRevision: string | null,
+  targetRevision: string,
+  targetFloor: string,
+): boolean {
+  if (
+    targetRevision !== clientMailboxBridgeHead ||
+    targetFloor !== clientMailboxBridgeFloor
+  )
+    return false;
+  const productionOnly = [
+    "20261116101100",
+    "20261116101200",
+    "20261116101300",
+    "20261116101400",
+    "20261116101500",
+    "20261116101600",
+    "20261116161317",
+  ];
+  if (currentRevision !== null && productionOnly.includes(currentRevision))
+    return (
+      environment === "production" && minimumRuntimeRevision === chatSourceFloor
+    );
+  return [
+    ["20261116181739", chatSourceFloor],
+    ["20261116211246", chatSourceFloor],
+    ["20261117023118", chatSourceFloor],
+    ["20261117024927", chatSourceFloor],
+    ["20261117024934", "20261117024934"],
+    ["20261117024942", "20261117024942"],
+    ["20261117024949", "20261117024949"],
+    ["20261117024959", "20261117024959"],
+    ["20261117030944", "20261117024959"],
+    ["20261117030957", "20261117030957"],
+    [clientMailboxBridgeFloor, clientMailboxBridgeFloor],
+    ["20261117094324", clientMailboxBridgeFloor],
+    ["20261117234325", clientMailboxBridgeFloor],
+    ["20261117235407", clientMailboxBridgeFloor],
+    ["20261118002151", clientMailboxBridgeFloor],
+    ["20261118015625", clientMailboxBridgeFloor],
+    ["20261118022803", clientMailboxBridgeFloor],
+    ["20261118161009", clientMailboxBridgeFloor],
+    ["20261118161124", clientMailboxBridgeFloor],
+    ["20261118221512", clientMailboxBridgeFloor],
+    ["20261119165636", clientMailboxBridgeFloor],
+    ["20261119192931", clientMailboxBridgeFloor],
+    ["20261119224220", clientMailboxBridgeFloor],
+    ["20261120005345", clientMailboxBridgeFloor],
+    ["20261120034822", clientMailboxBridgeFloor],
+    ["20261120060438", clientMailboxBridgeFloor],
+    ["20261120100743", clientMailboxBridgeFloor],
+    ["20261120105203", clientMailboxBridgeFloor],
+    ["20261120105207", clientMailboxBridgeFloor],
+    ["20261120142206", clientMailboxBridgeFloor],
+    ["20261120180147", clientMailboxBridgeFloor],
+    ["20261120212413", clientMailboxBridgeFloor],
+    ["20261121004532", clientMailboxBridgeFloor],
+    ["20261121065835", clientMailboxBridgeFloor],
+    ["20261121073846", clientMailboxBridgeFloor],
+    ["20261121141532", clientMailboxBridgeFloor],
+    ["20261121160531", clientMailboxBridgeFloor],
+    ["20261121174920", clientMailboxBridgeFloor],
+    ["20261121181806", clientMailboxBridgeFloor],
+    ["20261121201241", clientMailboxBridgeFloor],
+    ["20261121232126", clientMailboxBridgeFloor],
+    ["20261121232130", clientMailboxBridgeFloor],
+    ["20261122023718", clientMailboxBridgeFloor],
+    ["20261122031757", clientMailboxBridgeFloor],
+    ["20261122060829", clientMailboxBridgeFloor],
+    ["20261122093950", clientMailboxBridgeFloor],
+    ["20261122125555", clientMailboxBridgeFloor],
+    ["20261122154202", clientMailboxBridgeFloor],
+    ["20261122204847", clientMailboxBridgeFloor],
+    ["20261123020601", clientMailboxBridgeFloor],
+    ["20261123043434", clientMailboxBridgeFloor],
+    ["20261123072852", clientMailboxBridgeFloor],
+    ["20261123082723", clientMailboxBridgeFloor],
+    ["20261123113000", clientMailboxBridgeFloor],
+    ["20261123132103", clientMailboxBridgeFloor],
+    ["20261123161238", clientMailboxBridgeFloor],
+    ["20261123191615", clientMailboxBridgeFloor],
+    ["20261123224907", clientMailboxBridgeFloor],
+    ["20261124031110", clientMailboxBridgeFloor],
+    ["20261124072003", clientMailboxBridgeFloor],
+    ["20261124163534", clientMailboxBridgeFloor],
+    ["20261125001916", clientMailboxBridgeFloor],
+    ["20261125070945", clientMailboxBridgeFloor],
+    ["20261125120319", clientMailboxBridgeFloor],
+    ["20261126213800", clientMailboxBridgeFloor],
+    ["20261126213900", clientMailboxBridgeFloor],
+    ["20261126214000", clientMailboxBridgeFloor],
+    ["20261126214100", clientMailboxBridgeFloor],
+    ["20261126214200", clientMailboxBridgeFloor],
+    ["20261127011544", clientMailboxBridgeFloor],
+    ["20261127024117", clientMailboxBridgeFloor],
+    ["20261127041922", clientMailboxBridgeFloor],
+    ["20261127053514", clientMailboxBridgeFloor],
+    [clientMailboxBridgeHead, clientMailboxBridgeFloor],
+  ].some(
+    ([revision, floor]) =>
+      currentRevision === revision && minimumRuntimeRevision === floor,
+  );
+}
+
+const linkedInStagingTargetHead = "20261129093717";
+const linkedInStagingTargetFloor = "20261127081500";
+const linkedInSource = stagingMaintenanceSources.linkedin;
+
+// Staging and production start from the same reviewed source window, so both
+// bridges admit the same committed intermediate boundaries.
+function isLinkedInBoundary(
+  revision: string | null,
+  floor: string | null,
+): boolean {
+  return [
+    [linkedInSource.head, linkedInSource.floor],
+    ["20261127081000", linkedInSource.floor],
+    ["20261127081100", linkedInSource.floor],
+    ["20261127081200", linkedInSource.floor],
+    ["20261127081300", "20261127081300"],
+    ["20261127081400", "20261127081300"],
+    ["20261127081500", linkedInStagingTargetFloor],
+    ["20261127081600", linkedInStagingTargetFloor],
+    ["20261127081700", linkedInStagingTargetFloor],
+    [linkedInStagingTargetHead, linkedInStagingTargetFloor],
+  ].some(([head, minimum]) => revision === head && floor === minimum);
+}
+
+const runtimeBridgeBoundaries: readonly (readonly [string, string])[] = [
+  ["20261129093717", "20261127081500"],
+  ["20261129105209", "20261127081500"],
+  ["20261129121209", "20261127081500"],
+  ["20261129130512", "20261127081500"],
+  ["20261129133957", "20261127081500"],
+  ["20261129145229", "20261127081500"],
+  ["20261129162814", "20261127081500"],
+  ["20261129175350", "20261127081500"],
+  ["20261129200342", "20261127081500"],
+  ["20261129214437", "20261127081500"],
+  ["20261129235314", "20261127081500"],
+  ["20261130022912", "20261127081500"],
+  ["20261130041901", "20261127081500"],
+  ["20261130055611", "20261127081500"],
+  ["20261130074140", "20261130074140"],
+  ["20261130105750", "20261130074140"],
+  ["20261130123050", "20261130074140"],
+  ["20261130133836", "20261130074140"],
+  ["20261130133837", "20261130074140"],
+  ["20261130133838", "20261130074140"],
+  ["20261130133839", "20261130074140"],
+  ["20261130133840", "20261130074140"],
+  ["20261130133841", "20261130074140"],
+  ["20261130133842", "20261130074140"],
+  ["20261130133843", "20261130074140"],
+  ["20261130133844", "20261130074140"],
+  ["20261130133845", "20261130074140"],
+  ["20261130133846", "20261130074140"],
+  ["20261130133847", "20261130074140"],
+  ["20261130133848", "20261130074140"],
+  ["20261130133849", "20261130074140"],
+  ["20261130133850", "20261130074140"],
+  ["20261130133851", "20261130074140"],
+  ["20261130133852", "20261130074140"],
+  ["20261130133853", "20261130074140"],
+  ["20261130133854", "20261130074140"],
+  ["20261130133855", "20261130074140"],
+  ["20261130133856", "20261130133856"],
+  ["20261130133857", "20261130133856"],
+  ["20261130133858", "20261130133856"],
+  ["20261130133859", "20261130133859"],
+  ["20261130133900", "20261130133859"],
+  ["20261130133901", "20261130133859"],
+  ["20261130133902", "20261130133859"],
+  ["20261130133903", "20261130133859"],
+  ["20261130133904", "20261130133859"],
+  ["20261130133905", "20261130133859"],
+  ["20261130133906", "20261130133859"],
+  ["20261130133907", "20261130133859"],
+  ["20261130143747", "20261130133859"],
+];
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
@@ -439,15 +616,20 @@ export async function verifyHostedReleaseCompatibility(
   sourcingContractBridge = false,
   reviewContractBridge = false,
   outreachContractBridge = false,
+  linkedInStagingBridge = false,
+  linkedInProductionBridge = false,
+  runtimeContractBridge = false,
 ): Promise<void> {
   if (
     (emptyStagingUpgrade ||
       stagingContractBridge ||
       scopedSendingContractBridge ||
-      slackContractBridge) &&
+      slackContractBridge ||
+      linkedInStagingBridge) &&
     config.environment !== "staging"
   )
     fail();
+  if (linkedInProductionBridge && config.environment !== "production") fail();
   if (
     [
       emptyStagingUpgrade,
@@ -457,6 +639,9 @@ export async function verifyHostedReleaseCompatibility(
       sourcingContractBridge,
       reviewContractBridge,
       outreachContractBridge,
+      linkedInStagingBridge,
+      linkedInProductionBridge,
+      runtimeContractBridge,
     ].filter(Boolean).length > 1
   )
     fail();
@@ -466,6 +651,20 @@ export async function verifyHostedReleaseCompatibility(
   // TypeScript can prove impossible and quietly drop.
   const checkedHead: string = MAX_SCHEMA_REVISION;
   const checkedFloor: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
+  if (
+    linkedInStagingBridge &&
+    (config.projectRef !== "awlmdhtbmdygijyshhyp" ||
+      checkedHead !== linkedInStagingTargetHead ||
+      checkedFloor !== linkedInStagingTargetFloor)
+  )
+    fail();
+  if (
+    linkedInProductionBridge &&
+    (config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
+      checkedHead !== linkedInStagingTargetHead ||
+      checkedFloor !== linkedInStagingTargetFloor)
+  )
+    fail();
   if (
     scopedSendingContractBridge &&
     (checkedHead !== "20261001020000" || checkedFloor !== "20261001020000")
@@ -496,10 +695,22 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     outreachContractBridge &&
-    (config.environment !== "production" ||
-      config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261102070056" ||
-      checkedFloor !== "20261101021046")
+    (config.projectRef !==
+      (config.environment === "production"
+        ? "rnhlaavrhzcjalzhsomi"
+        : "awlmdhtbmdygijyshhyp") ||
+      checkedHead !== clientMailboxBridgeHead ||
+      checkedFloor !== clientMailboxBridgeFloor)
+  )
+    fail();
+  if (
+    runtimeContractBridge &&
+    (config.projectRef !==
+      (config.environment === "staging"
+        ? "awlmdhtbmdygijyshhyp"
+        : "rnhlaavrhzcjalzhsomi") ||
+      checkedHead !== "20261130143747" ||
+      checkedFloor !== "20261130133859")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
@@ -535,7 +746,10 @@ export async function verifyHostedReleaseCompatibility(
         slackContractBridge ||
         sourcingContractBridge ||
         reviewContractBridge ||
-        outreachContractBridge) &&
+        outreachContractBridge ||
+        linkedInStagingBridge ||
+        linkedInProductionBridge ||
+        runtimeContractBridge) &&
       (!discovered.has_migration_ledger ||
         !discovered.has_revision_table ||
         !discovered.has_state_function)
@@ -599,6 +813,32 @@ export async function verifyHostedReleaseCompatibility(
            from private.current_schema_state() as state`,
         );
         const row = state.rows[0];
+        const admittedOutreachBoundary =
+          outreachContractBridge &&
+          row !== undefined &&
+          isReviewedClientMailboxContractBridge(
+            config.environment,
+            row.current_revision,
+            row.minimum_runtime_revision,
+            checkedHead,
+            checkedFloor,
+          );
+        const admittedRuntimeBoundary =
+          runtimeContractBridge &&
+          row !== undefined &&
+          versions.includes(row.current_revision ?? "") &&
+          runtimeBridgeBoundaries.some(
+            ([head, floor]) =>
+              row.current_revision === head &&
+              row.minimum_runtime_revision === floor,
+          );
+        const admittedLinkedInBoundary =
+          (linkedInStagingBridge || linkedInProductionBridge) &&
+          row !== undefined &&
+          isLinkedInBoundary(
+            row.current_revision,
+            row.minimum_runtime_revision,
+          );
         if (
           state.rows.length !== 1 ||
           row === undefined ||
@@ -615,13 +855,10 @@ export async function verifyHostedReleaseCompatibility(
               MAX_SCHEMA_REVISION,
               MINIMUM_RUNTIME_SCHEMA_REVISION,
             )) ||
-          (outreachContractBridge &&
-            !isReviewedOutreachContractBridge(
-              row.current_revision,
-              row.minimum_runtime_revision,
-              MAX_SCHEMA_REVISION,
-              MINIMUM_RUNTIME_SCHEMA_REVISION,
-            )) ||
+          (outreachContractBridge && !admittedOutreachBoundary) ||
+          (runtimeContractBridge && !admittedRuntimeBoundary) ||
+          ((linkedInStagingBridge || linkedInProductionBridge) &&
+            !admittedLinkedInBoundary) ||
           (slackContractBridge &&
             !isReviewedSlackContractBridge(
               row.current_revision,
@@ -674,15 +911,9 @@ export async function verifyHostedReleaseCompatibility(
                 MINIMUM_RUNTIME_SCHEMA_REVISION,
               )
             ) &&
-            !(
-              outreachContractBridge &&
-              isReviewedOutreachContractBridge(
-                row.current_revision,
-                row.minimum_runtime_revision,
-                MAX_SCHEMA_REVISION,
-                MINIMUM_RUNTIME_SCHEMA_REVISION,
-              )
-            ) &&
+            !admittedOutreachBoundary &&
+            !admittedLinkedInBoundary &&
+            !admittedRuntimeBoundary &&
             !(
               slackContractBridge &&
               isReviewedSlackContractBridge(
@@ -1686,11 +1917,23 @@ export async function runHostedDatabaseProvisioningCli(
   const outreachContractBridge =
     mode === "--verify-outreach-contract-bridge" ||
     mode === "--apply-outreach-contract-bridge";
+  const linkedInStagingBridge =
+    mode === "--verify-linkedin-staging-bridge" ||
+    mode === "--apply-linkedin-staging-bridge";
+  const linkedInProductionBridge =
+    mode === "--verify-linkedin-production-bridge" ||
+    mode === "--apply-linkedin-production-bridge";
+  const runtimeContractBridge =
+    mode === "--verify-runtime-contract-bridge" ||
+    mode === "--apply-runtime-contract-bridge";
   const stagingException =
     emptyStagingUpgrade ||
     stagingContractBridge ||
     scopedSendingContractBridge ||
-    slackContractBridge;
+    slackContractBridge ||
+    outreachContractBridge ||
+    linkedInStagingBridge ||
+    runtimeContractBridge;
   if (
     (normalized.length !== 1 &&
       !(
@@ -1702,13 +1945,15 @@ export async function runHostedDatabaseProvisioningCli(
         normalized.length === 2 &&
         (sourcingContractBridge ||
           reviewContractBridge ||
-          outreachContractBridge) &&
+          outreachContractBridge ||
+          linkedInProductionBridge ||
+          runtimeContractBridge) &&
         environmentName === "production"
       )) ||
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge|--verify-outreach-contract-bridge|--apply-outreach-contract-bridge|--verify-linkedin-staging-bridge|--apply-linkedin-staging-bridge|--verify-linkedin-production-bridge|--apply-linkedin-production-bridge|--verify-runtime-contract-bridge|--apply-runtime-contract-bridge]",
     );
     return 2;
   }
@@ -1736,10 +1981,31 @@ export async function runHostedDatabaseProvisioningCli(
       sourcingContractBridge,
       reviewContractBridge,
       outreachContractBridge,
+      linkedInStagingBridge,
+      linkedInProductionBridge,
+      ...(runtimeContractBridge ? [true] : []),
     );
+    if (mode === "--verify-runtime-contract-bridge") {
+      dependencies.stdout(
+        "Runtime contract bridge preflight passed; no database changes made.",
+      );
+      return 0;
+    }
+    if (mode === "--verify-linkedin-production-bridge") {
+      dependencies.stdout(
+        "LinkedIn production bridge preflight passed; no database changes made.",
+      );
+      return 0;
+    }
+    if (mode === "--verify-linkedin-staging-bridge") {
+      dependencies.stdout(
+        "LinkedIn staging bridge preflight passed; no database changes made.",
+      );
+      return 0;
+    }
     if (mode === "--verify-outreach-contract-bridge") {
       dependencies.stdout(
-        "Production Outreach contract preflight passed; no database changes made.",
+        "Outreach contract preflight passed; no database changes made.",
       );
       return 0;
     }

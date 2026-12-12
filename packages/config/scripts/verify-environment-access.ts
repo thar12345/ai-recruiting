@@ -93,7 +93,55 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/local/verify-candidate-compensation-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/client-connect/simulate-assistant.ts",
+    new Set(["argv", "exitCode", "off", "once"]),
+  ],
+  [
+    "scripts/operators/instantly-staging-rollover.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/local/verify-company-brain-regeneration-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-search-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-reject-redaction-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-learnings-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-advance-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-judge-replay-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-persona-search-plan-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-role-persona-edit-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-autonomous-sourcing-review-decision-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
   [
@@ -108,6 +156,23 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/infrastructure/observe-release-health.test.ts",
     new Set(["execPath"]),
   ],
+  [
+    "scripts/infrastructure/read-inngest-functions.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
+    "scripts/infrastructure/schema-floor-advisory.ts",
+    new Set(["argv", "stdout"]),
+  ],
+  [
+    "scripts/infrastructure/schema-floor-advisory.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
+    "scripts/infrastructure/verify-pr-readiness.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  ["scripts/infrastructure/verify-pr-readiness.test.ts", new Set(["execPath"])],
   [
     "scripts/infrastructure/release-batches-cli.ts",
     new Set(["argv", "stdout", "stderr", "exitCode"]),
@@ -144,6 +209,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/infrastructure/instantly-staging-maintenance.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/backup/staging-maintenance-snapshot.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
@@ -168,6 +237,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
   [
+    "scripts/operators/market-headcount-backfill.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/providers/crustdata-probe.ts",
     new Set(["argv", "exitCode", "stdin", "stdout"]),
   ],
@@ -185,6 +258,13 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/chat-worker.ts", new Set(["exit", "on", "send"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
+  ["apps/web/e2e/role-brain-harness-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/role-brain-harness.ts", new Set(["exit", "once", "send"])],
+  // Resolve checked-in marketing files next to the web project.
+  [
+    "apps/web/src/features/landing/landing-directory.server.ts",
+    new Set(["cwd"]),
+  ],
   [
     "apps/web/e2e/outreach-enrichment-worker-fixture.ts",
     new Set(["exit", "kill", "once", "pid", "send"]),
@@ -287,10 +367,18 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
   ["scripts/local/ai-prompts.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/market-news-check.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/autonomous-sourcing-trial.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-status.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
   ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
   ["scripts/local/agent-chat-eval-record.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/fit-judge-eval-record.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/move-read-eval-record.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/local/autonomous-sourcing-persona-writer-eval.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/local/sourcing-chat-eval-record.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/sourcing-canary.ts", new Set(["argv", "exitCode"])],
   [
@@ -317,6 +405,46 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "scripts/local/verify-candidate-review-concurrency.ts",
     new Set(["argv", "stdout"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-admission-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-inbox-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-control-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-remote-control-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-sender-incident-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-reply-capture-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-triage-reply-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-delivery-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-delivery-ledger-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-linkedin-stage-preparation.ts",
+    new Set(["argv", "exitCode"]),
   ],
   [
     "scripts/local/verify-campaign-sequence-concurrency.ts",
@@ -371,6 +499,50 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-talent-intelligence-spend-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-talent-intelligence-outcome-events-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-talent-pool-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-mcp-oauth-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-client-connect-consent-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-mcp-call-admission-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-client-connection-control-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-item-intake-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-request-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-brain-build-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-context-retention-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-agent-turn-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -417,12 +589,26 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   ["scripts/members/chat-pilot.ts", new Set(["argv", "exitCode"])],
+  ["scripts/members/chat-rollout.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/operators/autonomous-judge-replay.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/operators/autonomous-sourcing-policy.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  ["scripts/database/sourcing-row-counts.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/outreach/admit-staging-ready-pool.ts",
     new Set(["argv", "exitCode"]),
   ],
   [
     "scripts/operators/sending-release-authority.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/operators/linkedin-delivery-authority.ts",
     new Set(["argv", "exitCode"]),
   ],
   [
@@ -453,10 +639,18 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/operators/scoped-sending-calendar-cases.ts", new Set(["fetch"])],
   ["scripts/operators/scoped-sending-adoption-cases.ts", new Set(["fetch"])],
   ["scripts/operators/scoped-sending-health-cases.ts", new Set(["fetch"])],
-  // The Members refresh owner checks visible overlays and owns one browser timer.
+  // The Members refresh owner checks visible overlays and owns its browser
+  // timers: a poll, and a re-check when settled evidence lapses that retries
+  // while the page is blocked.
   [
     "apps/web/src/features/outreach/components/members-refresher.tsx",
-    new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+    new Set([
+      "getComputedStyle",
+      "setInterval",
+      "clearInterval",
+      "setTimeout",
+      "clearTimeout",
+    ]),
   ],
   [
     "apps/web/src/features/roles/sourcing-run/sourcing-run-panel.tsx",
@@ -525,8 +719,22 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["dispatchEvent"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
+  ["packages/domain/src/autonomous-sourcing/brief.ts", new Set(["crypto"])],
+  [
+    "packages/domain/src/autonomous-sourcing/persona-search-plan.ts",
+    new Set(["crypto"]),
+  ],
+  ["packages/domain/src/context-brain.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
+  [
+    "packages/domain/src/talent-intelligence/role-brief.ts",
+    new Set(["crypto"]),
+  ],
+  [
+    "packages/domain/src/talent-intelligence/target-ranking.ts",
+    new Set(["crypto"]),
+  ],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
   ["packages/config/src/internal/web-public-env.ts", new Set(["atob"])],
 ]);

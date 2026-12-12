@@ -57,7 +57,7 @@ Feature folder: `apps/web/src/features/<area>/`.
 | `<x>-action-state.ts`             | Client-safe state union and error codes. No `server-only` imports.                                       |
 | `<x>-data.ts`                     | Server read for a page. Loads through the application layer.                                             |
 | `<x>-view-model.ts`               | Pure mapping from stored rows to display shapes.                                                         |
-| `components/<x>-screen.tsx`       | The screen. Further components live in `components/` or a subfolder (`components/sourcing/`).            |
+| `components/<x>-screen.tsx`       | The screen. Further components live in `components/` or a subfolder (`components/candidate-review/`).    |
 | `<name>.server.ts`                | Server-only helper (for example `triage-command-runner.server.ts`).                                      |
 | `<area>-browser-contract.test.ts` | Pins how the Playwright configs and gates fit the suite (for example `triage-browser-contract.test.ts`). |
 | `*.test.ts`, `*.test.tsx`         | Unit tests, beside the file.                                                                             |
@@ -75,7 +75,7 @@ Open `adding-a-web-action-or-page` and `writing-ui-copy-and-tokens`.
 | Item                 | Pattern                                                                                                                                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Browser story        | `apps/web/e2e/<area>-<story>.spec.ts`                                                                                                                                                                                          |
-| Browser fixture      | `apps/web/e2e/<area>-fixture.ts`, plus locators such as `sourcing-chat-locators.ts`                                                                                                                                            |
+| Browser fixture      | `apps/web/e2e/<area>-fixture.ts`, plus locators in the spec or a `<area>-locators.ts` when several specs share them                                                                                                            |
 | Gate-specific config | `apps/web/playwright.<name>.config.ts` (for example `playwright.triage.config.ts`)                                                                                                                                             |
 | Blocking smoke       | One `run_selected` line in `scripts/ci-browser-smoke.sh`, only for a blocking path                                                                                                                                             |
 | Race verifier        | `scripts/local/verify-<area>-concurrency.ts`, a `test:<area>-concurrency` script in `package.json`, and the step in `.github/workflows/database.yml`. `scripts/infrastructure/database-workflow.test.ts` checks the sequences. |

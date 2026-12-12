@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -118,6 +119,44 @@ test("uses only destination configuration during isolated recovery", () => {
   assert.match(recoveryStep, /AWS_REGION: \$\{\{ vars\.AWS_REGION \}\}/u);
   assert.doesNotMatch(recoveryStep, /BACKUP_DATABASE_URL/u);
   assert.doesNotMatch(recoveryStep, /SUPABASE_STORAGE_S3_/u);
+});
+
+test("failed restore diagnostics report only a SQLSTATE and the isolated COPY table", () => {
+  const recoveryStep = workflow.slice(
+    workflow.indexOf("- name: Verify isolated production backup recovery"),
+    workflow.indexOf("- name: Record completion evidence"),
+  );
+  const script = recoveryStep
+    .split("        run: |\n")[1]
+    ?.trimEnd()
+    .replace(/^ {10}/gmu, "")
+    .replace("${{ steps.capture.outputs.backup_id }}", "2026-11-16/42-1");
+  assert.ok(script);
+  const session = `supabase_admin@provena_recovery_${"a".repeat(32)}`;
+  const logPrefix = "172.19.0.2 2026-11-16 13:50:00.001 UTC [428]";
+  const shell = `
+pnpm() {
+  if [ "$1" = exec ]; then printf '%s\\n' 'supabase_db_provena-os-${"b".repeat(29)}'; else return 1; fi
+}
+date() { printf '%s\\n' '2026-11-16T13:49:00Z'; }
+docker() {
+  if [ "$1" = exec ]; then return 0; fi
+  cat <<'POSTGRES_LOG'
+${logPrefix} supabase_admin@postgres ERROR:  22000: unrelated fixture
+${logPrefix} ${session} ERROR:  55000: synthetic error text
+${logPrefix} ${session} DETAIL:  synthetic row values
+${logPrefix} ${session} STATEMENT:  COPY app.send_release_batches (field) FROM stdin;
+POSTGRES_LOG
+}
+${script}
+`;
+  const result = spawnSync("bash", ["-eu", "-c", shell], { encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, "");
+  assert.equal(
+    result.stdout,
+    "Isolated backup restore PostgreSQL error: sqlstate=55000 table=app.send_release_batches\n",
+  );
 });
 
 test("does not persist backup data as GitHub artifacts or delete retained objects", () => {

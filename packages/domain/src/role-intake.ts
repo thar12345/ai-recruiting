@@ -98,6 +98,8 @@ export type RoleIntakeValidationResult =
 
 export const roleWeeklyApprovalTargetMinimum = 1 as const;
 export const roleWeeklyApprovalTargetMaximum = 50 as const;
+/** What a Role starts with when the Member names no weekly approval target. */
+export const roleWeeklyApprovalTargetDefault = 3 as const;
 export const rolePastedJobDescriptionMaximumCharacters = 250_000 as const;
 export const roleJobDescriptionUrlMaximumCharacters = 2_048 as const;
 
@@ -214,7 +216,7 @@ const invalidCompanyTrainingUse = Object.freeze({
   kind: "validation",
 } as const satisfies RoleCompanySelectionValidationError);
 
-function normalizeCompanyName(
+export function normalizeCompanyName(
   value: unknown,
 ): NormalizedField<string, RoleCompanySelectionValidationError> {
   if (isBlankOptional(value)) {
@@ -234,7 +236,7 @@ function isIpv4Literal(hostname: string): boolean {
   );
 }
 
-function normalizeCompanyPrimaryDomain(
+export function normalizeCompanyPrimaryDomain(
   value: unknown,
 ): NormalizedField<string | null, RoleCompanySelectionValidationError> {
   if (isBlankOptional(value)) {
@@ -539,8 +541,23 @@ function normalizeJobDescription(
     : sourceUrl;
 }
 
-function isSchedulingHost(hostname: string): boolean {
+const googleAppointmentSchedulePath =
+  /^\/calendar\/(?:u\/\d+\/)?appointments\/schedules\/[\w-]+\/?$/;
+const googleAccountIndexPrefix = /^\/calendar\/u\/\d+\//;
+
+/**
+ * cal.com, Calendly and calendar.app.google serve only booking pages.
+ * calendar.google.com also serves a person's private calendar, which a
+ * candidate cannot open, so only its appointment schedule page counts.
+ * `private.is_role_scheduling_url` holds the same rule for the database.
+ */
+function isSchedulingPage(url: URL): boolean {
+  const { hostname } = url;
+  if (hostname === "calendar.google.com") {
+    return googleAppointmentSchedulePath.test(url.pathname);
+  }
   return (
+    hostname === "calendar.app.google" ||
     hostname === "cal.com" ||
     hostname.endsWith(".cal.com") ||
     hostname === "calendly.com" ||
@@ -584,10 +601,16 @@ export function normalizeRoleSchedulingUrl(
     url.username !== "" ||
     url.password !== "" ||
     url.port !== "" ||
-    !isSchedulingHost(url.hostname) ||
+    !isSchedulingPage(url) ||
     !hasSchedulingPath
   ) {
     return Object.freeze({ error: invalidSchedulingUrl, ok: false });
+  }
+
+  // `/u/<n>/` names the copier's signed-in Google account, not the page; Google
+  // redirects every visitor to the same page without it.
+  if (url.hostname === "calendar.google.com") {
+    url.pathname = url.pathname.replace(googleAccountIndexPrefix, "/calendar/");
   }
 
   return Object.freeze({ ok: true, value: url.href });

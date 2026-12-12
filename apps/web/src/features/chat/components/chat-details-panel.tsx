@@ -13,7 +13,10 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { ChatFocusOptions } from "@/features/chat/chat-focus-options-data";
-import { withFocus } from "@/features/chat/chat-shell-view-model";
+import {
+  withFocus,
+  type ChatDetailsSection,
+} from "@/features/chat/chat-shell-view-model";
 import { ConversationActionOutcome } from "@/features/chat/components/conversation-action-outcome";
 import { ChatSidePanel } from "@/features/chat/components/chat-side-panel";
 import {
@@ -105,34 +108,36 @@ function FocusSection({
   );
 }
 
-function RenameSection({ view }: Readonly<{ view: ConversationView }>) {
+function RenameSection({
+  standalone,
+  view,
+}: Readonly<{ standalone: boolean; view: ConversationView }>) {
   const t = useTranslations("Product.Chat.shell.details.rename");
   const [state, action, pending] = useActionState(
     renameConversationAction,
     idleConversationAction,
   );
-  return (
-    <Section heading={t("heading")}>
-      <form action={action} className="flex min-w-0 flex-col gap-3">
-        <Versioned view={view} />
-        <Field>
-          <FieldLabel htmlFor="chat-rename">{t("label")}</FieldLabel>
-          <Input
-            defaultValue={view.title ?? ""}
-            id="chat-rename"
-            key={`${view.id}-${view.lockVersion}`}
-            maxLength={120}
-            name="title"
-            required
-          />
-        </Field>
-        <Button className="w-fit" disabled={pending} type="submit">
-          {pending ? t("saving") : t("save")}
-        </Button>
-        <ConversationActionOutcome state={state} />
-      </form>
-    </Section>
+  const form = (
+    <form action={action} className="flex min-w-0 flex-col gap-3">
+      <Versioned view={view} />
+      <Field>
+        <FieldLabel htmlFor="chat-rename">{t("label")}</FieldLabel>
+        <Input
+          defaultValue={view.title ?? ""}
+          id="chat-rename"
+          key={`${view.id}-${view.lockVersion}`}
+          maxLength={120}
+          name="title"
+          required
+        />
+      </Field>
+      <Button className="w-fit" disabled={pending} type="submit">
+        {pending ? t("saving") : t("save")}
+      </Button>
+      <ConversationActionOutcome state={state} />
+    </form>
   );
+  return standalone ? form : <Section heading={t("heading")}>{form}</Section>;
 }
 
 function ShareSection({ view }: Readonly<{ view: ConversationView }>) {
@@ -200,35 +205,39 @@ function ShareSection({ view }: Readonly<{ view: ConversationView }>) {
   );
 }
 
-function ArchiveSection({ view }: Readonly<{ view: ConversationView }>) {
+function ArchiveSection({
+  standalone,
+  view,
+}: Readonly<{ standalone: boolean; view: ConversationView }>) {
   const t = useTranslations("Product.Chat.shell.details.archive");
   const [state, action, pending] = useActionState(
     view.archived ? restoreConversationAction : archiveConversationAction,
     idleConversationAction,
   );
-  return (
-    <Section heading={t("heading")}>
-      <form action={action} className="flex min-w-0 flex-col gap-3">
-        <Versioned view={view} />
+  const form = (
+    <form action={action} className="flex min-w-0 flex-col gap-3">
+      <Versioned view={view} />
+      {!standalone ? (
         <p className="type-body text-muted-foreground">{t("description")}</p>
-        <Button
-          className="w-fit"
-          disabled={pending}
-          type="submit"
-          variant="outline"
-        >
-          {view.archived
-            ? pending
-              ? t("restoring")
-              : t("restore")
-            : pending
-              ? t("archiving")
-              : t("archive")}
-        </Button>
-        <ConversationActionOutcome state={state} />
-      </form>
-    </Section>
+      ) : null}
+      <Button
+        className="w-fit"
+        disabled={pending}
+        type="submit"
+        variant="outline"
+      >
+        {view.archived
+          ? pending
+            ? t("restoring")
+            : t("restore")
+          : pending
+            ? t("archiving")
+            : t("archive")}
+      </Button>
+      <ConversationActionOutcome state={state} />
+    </form>
   );
+  return standalone ? form : <Section heading={t("heading")}>{form}</Section>;
 }
 
 /**
@@ -241,31 +250,57 @@ export function ChatDetailsPanel({
   onOpenChange,
   open,
   options,
+  section,
   view,
 }: Readonly<{
   finalFocus: ComponentProps<typeof ChatSidePanel>["finalFocus"];
   onOpenChange: (open: boolean) => void;
   open: boolean;
   options: ChatFocusOptions | null;
+  section?: ChatDetailsSection | undefined;
   view: ConversationView;
 }>) {
   const t = useTranslations("Product.Chat.shell");
+  const title =
+    section === "rename"
+      ? t("details.rename.title")
+      : section === "archive"
+        ? view.archived
+          ? t("details.archive.restore")
+          : t("details.archive.archive")
+        : t("conversation.details");
+  const description =
+    section === "rename"
+      ? t("details.rename.description")
+      : section === "archive"
+        ? view.archived
+          ? t("details.archive.restoreDescription")
+          : t("details.archive.description")
+        : t("details.description");
   return (
     <ChatSidePanel
-      description={t("details.description")}
+      description={description}
       finalFocus={finalFocus}
       onOpenChange={onOpenChange}
       open={open}
-      title={t("conversation.details")}
+      title={title}
     >
-      <FocusSection
-        key={`${view.id}-${view.lockVersion}`}
-        options={options}
-        view={view}
-      />
-      <RenameSection view={view} />
-      <ShareSection key={`${view.id}-${view.lockVersion}-s`} view={view} />
-      <ArchiveSection view={view} />
+      {section === undefined ? (
+        <>
+          <FocusSection
+            key={`${view.id}-${view.lockVersion}`}
+            options={options}
+            view={view}
+          />
+          <RenameSection standalone={false} view={view} />
+          <ShareSection key={`${view.id}-${view.lockVersion}-s`} view={view} />
+          <ArchiveSection standalone={false} view={view} />
+        </>
+      ) : section === "rename" ? (
+        <RenameSection standalone view={view} />
+      ) : (
+        <ArchiveSection standalone view={view} />
+      )}
     </ChatSidePanel>
   );
 }

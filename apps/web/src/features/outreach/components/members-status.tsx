@@ -1,4 +1,8 @@
 "use client";
+import {
+  LinkedInMemberStatus,
+  LinkedInMemberDetail,
+} from "./linkedin-member-status";
 
 import {
   slackFixedPassReasonLabels,
@@ -66,7 +70,8 @@ export function MembersCounts({ counts }: { counts: readonly MembersCount[] }) {
 export function MemberStatus({ member }: { member: MemberView }) {
   const t = useTranslations("Product.Outreach.members");
   const sendingT = useTranslations("Product.Outreach.sending.memberRows");
-  const format = useFormatter();
+  if (member.linkedin) return <LinkedInMemberStatus member={member.linkedin} />;
+  if (member.managedLinkedIn) return <p>{t("linkedin.stages.unavailable")}</p>;
   if (member.clientDelivery != null) {
     return <Badge variant="secondary">{sendingT("status.replied")}</Badge>;
   }
@@ -154,17 +159,9 @@ export function MemberStatus({ member }: { member: MemberView }) {
           {t("enrichmentFailed")}
         </span>
       ) : null}
-      {member.bucket === "linkedin_only" ||
-      (member.bucket === "bounced" && member.exportedAt !== null) ? (
+      {member.bucket === "linkedin_only" ? (
         <span className="max-w-full min-w-0 type-caption break-words text-muted-foreground">
-          {member.exportedAt === null
-            ? t("noVerifiedEmail")
-            : t("exportedAt", {
-                date: format.dateTime(new Date(member.exportedAt), {
-                  dateStyle: "medium",
-                  timeZone: "UTC",
-                }),
-              })}
+          {t("noVerifiedEmail")}
         </span>
       ) : null}
     </div>
@@ -178,6 +175,7 @@ const holdKeys = {
   mailbox_unusable: "holds.mailboxUnusable",
   mailbox_health: "holds.mailboxHealth",
   replied_on_other_role: "holds.repliedOnOtherRole",
+  reply_ownership_ambiguous: "holds.replyOwnership",
 } as const;
 
 function knownHoldKey(code: string) {
@@ -345,19 +343,23 @@ function SendingDetail({ sending }: { sending: SendingMemberView }) {
     );
   if (sending.kind === "waiting") {
     const reason =
-      sending.reason === "mailbox_unusable"
-        ? sending.mailbox === null
-          ? t("waiting.mailboxUnavailable")
-          : t("waiting.mailboxUnusable", { mailbox: sending.mailbox })
-        : sending.reason === "mailbox_health"
-          ? sending.mailbox === null
-            ? t("waiting.healthUnavailable")
-            : t("waiting.health", { mailbox: sending.mailbox })
-          : sending.reason === "replied_on_other_role"
-            ? sending.otherRoleTitle === null
-              ? t("waiting.replyRoleUnavailable")
-              : t("waiting.replyRole", { role: sending.otherRoleTitle })
-            : t("waiting.other");
+      sending.reason === "reply_ownership_pending"
+        ? t("waiting.replyOwnershipPending")
+        : sending.reason === "reply_ownership_reviewed"
+          ? t("waiting.replyOwnershipReviewed")
+          : sending.reason === "mailbox_unusable"
+            ? sending.mailbox === null
+              ? t("waiting.mailboxUnavailable")
+              : t("waiting.mailboxUnusable", { mailbox: sending.mailbox })
+            : sending.reason === "mailbox_health"
+              ? sending.mailbox === null
+                ? t("waiting.healthUnavailable")
+                : t("waiting.health", { mailbox: sending.mailbox })
+              : sending.reason === "replied_on_other_role"
+                ? sending.otherRoleTitle === null
+                  ? t("waiting.replyRoleUnavailable")
+                  : t("waiting.replyRole", { role: sending.otherRoleTitle })
+                : t("waiting.other");
     return (
       <>
         <p>{reason}</p>
@@ -500,9 +502,23 @@ const blockedKeys = {
   email_bounced: "detail.bounced",
 } as const;
 
-export function MemberDetail({ member }: { member: MemberView }) {
+export function MemberDetail({
+  member,
+  triageEnabled = false,
+}: {
+  member: MemberView;
+  triageEnabled?: boolean;
+}) {
   const t = useTranslations("Product.Outreach.members");
   const enrichmentT = useTranslations("Product.Outreach.enrichment");
+  if (member.linkedin)
+    return (
+      <LinkedInMemberDetail
+        member={member.linkedin}
+        triageEnabled={triageEnabled}
+      />
+    );
+  if (member.managedLinkedIn) return <p>{t("linkedin.unavailable")}</p>;
   return (
     <div className="space-y-1 type-caption text-muted-foreground">
       {member.clientDelivery == null ? (

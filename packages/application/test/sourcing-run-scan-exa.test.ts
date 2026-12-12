@@ -496,18 +496,23 @@ describe("an Exa scan across its query variants", () => {
     ]);
   });
 
-  it("is exhausted once a query finds nobody the run had not already seen, with a variant left", async () => {
+  it("tries the next variant when a query only returns profiles already seen this run", async () => {
     const database = createDatabase(specFor(threeVariants));
-    const search = scriptedSearch(accepted(rows(1, 10)), accepted(rows(1, 10)));
+    const search = scriptedSearch(
+      accepted(rows(1, 10)),
+      accepted(rows(1, 10)),
+      accepted(rows(11, 5)),
+    );
 
     const results = await scan(database, search);
 
-    expect(search.requests).toHaveLength(2);
+    expect(search.requests).toHaveLength(3);
     expect(database.state.settles[1]).toMatchObject({
-      cursorOut: null,
-      cursorState: "provider_exhausted",
+      cursorOut: "2",
+      cursorState: "more_available",
       returnedCount: 10,
     });
+    expect(database.state.persisted).toHaveLength(15);
     expect(results[results.length - 1]).toMatchObject({
       stopReason: "pool_exhausted",
     });
@@ -522,7 +527,7 @@ describe("an Exa scan across its query variants", () => {
     ]);
     for (const row of database.state.persisted) {
       expect(row.checklistEvidence).toMatchObject({
-        evaluatorVersion: 2,
+        evaluatorVersion: 4,
         profileSchemaVersion: 5,
         provider: "exa",
         schemaVersion: 7,

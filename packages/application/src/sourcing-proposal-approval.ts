@@ -16,6 +16,8 @@
 import {
   isSourcingChecklistV2Spec,
   sourcingRunDefaultCostCapMicroUsd,
+  sourcingCompensationPolicySchema,
+  type SourcingCompensationPolicy,
 } from "@provena/contracts";
 
 import {
@@ -52,6 +54,7 @@ export const sourcingProposalRunSettings = Object.freeze({
 } as const);
 
 export type RequestExaSourcingRunRequest = Readonly<{
+  compensationPolicy?: SourcingCompensationPolicy | null;
   actorAuthUserId: string;
   actorMemberId: string;
   correlationId: string;
@@ -75,6 +78,9 @@ export function requestExaSourcingRun(
 ): Promise<RequestSourcingRunResult> {
   return requestSourcingRun(port, {
     ...sourcingProposalRunSettings,
+    ...(request.compensationPolicy === undefined
+      ? {}
+      : { compensationPolicy: request.compensationPolicy }),
     actorAuthUserId: request.actorAuthUserId,
     actorMemberId: request.actorMemberId,
     correlationId: request.correlationId,
@@ -91,11 +97,127 @@ export function requestExaSourcingRun(
   });
 }
 
+export type ContinueExaSourcingSearchPort = Pick<
+  SourcingWorkspacePort,
+  "loadSourcingWorkspace"
+> &
+  Pick<SourcingRunPort, "requestSourcingRun">;
+
+export type ContinueExaSourcingSearchCommand = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+  correlationId: string;
+  /** The key under which a repeat of this continuation replays its run. */
+  idempotencyKey: string;
+  /**
+   * What a caller that drew a card (or a button) saw: the thread's current
+   * version and its lock. When set, a thread that has moved on, or whose
+   * current version was never approved, is refused instead of continued. Left
+   * out, the request door alone decides, as the Sourcing tab does.
+   */
+  expected?: Readonly<{ lockVersion: bigint; versionId: string }>;
+  /** The search the caller is looking at; it must still be the thread's newest. */
+  parentRunId: string;
+  roleId: string;
+  strategyId: string;
+}>;
+
+export type ContinueExaSourcingSearchResult =
+  | RequestSourcingRunResult
+  | Extract<Awaited<ReturnType<typeof loadSourcingWorkspace>>, { ok: false }>;
+
+function continuationRefusal(
+  code:
+    | "sourcing_run_conflict"
+    | "sourcing_run_continuation_unavailable"
+    | "sourcing_strategy_not_approved",
+) {
+  return Object.freeze({
+    error: Object.freeze({ code, kind: "conflict" as const }),
+    ok: false as const,
+  });
+}
+
+/**
+ * Find more: continues the thread's newest Exa search into a child run that
+ * issues the next query variants of the same plan, under the lineage's pinned
+ * pool date. The Sourcing tab's button and the agent chat's confirmation share
+ * it so their checks cannot drift. This covers there being a completed Exa run
+ * that the caller is looking at; the request door is the authority on whether
+ * the parent can still be continued (variants left, the same pool, an approved
+ * version, no other run active) and a replay under the same key answers with
+ * the run it already made.
+ */
+export async function continueExaSourcingSearch(
+  port: ContinueExaSourcingSearchPort,
+  command: ContinueExaSourcingSearchCommand,
+  clock: RunSourcingRunClock,
+): Promise<ContinueExaSourcingSearchResult> {
+  const actor = {
+    actorAuthUserId: command.actorAuthUserId,
+    actorMemberId: command.actorMemberId,
+  };
+  const workspace = await loadSourcingWorkspace(
+    port,
+    actor,
+    command.roleId,
+    command.strategyId,
+  );
+  if (!workspace.ok) return workspace;
+  const snapshot = workspace.snapshot;
+  const latestRun = snapshot.latestRun;
+  if (
+    snapshot.strategyId === null ||
+    snapshot.currentVersionId === null ||
+    latestRun === null ||
+    latestRun.source !== "exa_search"
+  ) {
+    return continuationRefusal("sourcing_run_continuation_unavailable");
+  }
+  // Find more continues the search the caller is looking at, and only while it
+  // is still the newest and completed: a stale card or tab never continues a
+  // different run.
+  if (
+    latestRun.id !== command.parentRunId ||
+    latestRun.status !== "completed"
+  ) {
+    return continuationRefusal("sourcing_run_conflict");
+  }
+  const { expected } = command;
+  if (expected !== undefined) {
+    if (
+      snapshot.currentVersionId !== expected.versionId ||
+      snapshot.lockVersion !== expected.lockVersion
+    ) {
+      return continuationRefusal("sourcing_run_conflict");
+    }
+    if (snapshot.latestApprovedVersionId !== snapshot.currentVersionId) {
+      return continuationRefusal("sourcing_strategy_not_approved");
+    }
+  }
+  return requestExaSourcingRun(
+    port,
+    {
+      ...actor,
+      correlationId: command.correlationId,
+      idempotencyKey: command.idempotencyKey,
+      parentRunId: latestRun.id,
+      poolAsOfDateUtc: latestRun.lineageScanPoolAsOfDate,
+      roleId: command.roleId,
+      strategyId: snapshot.strategyId,
+      versionId: snapshot.currentVersionId,
+      versionLockVersion: snapshot.lockVersion,
+    },
+    clock,
+  );
+}
+
 export type ApproveAndRunSourcingProposalPort = SourcingWorkspacePort &
   RoleSourcingActivationPort &
   Pick<SourcingRunPort, "requestSourcingRun">;
 
 export type ApproveAndRunSourcingProposalCommand = Readonly<{
+  compensationPolicy?: SourcingCompensationPolicy | null;
   actorAuthUserId: string;
   actorMemberId: string;
   correlationId: string;
@@ -109,17 +231,6 @@ export type ApproveAndRunSourcingProposalCommand = Readonly<{
   expectedRoleLockVersion: bigint | null;
   /** The zone the Member chose for a draft Role; null for an active one. */
   reviewedTimeZone: string | null;
-  /**
-   * For a caller that only starts a search someone already approved, such as a
-   * confirmed agent proposal: the command then never approves a strategy or
-   * activates a Role as a side effect. The current version must already be the
-   * approved one and the Role active, or it refuses before writing. It also
-   * leaves the run-in-progress checks to the run door, whose idempotency key
-   * answers a repeated request with the run it already made; the checks here
-   * would refuse that repeat before it got there. Omitted, the command behaves
-   * as it does for the Sourcing tab.
-   */
-  requireApprovedVersion?: boolean;
   roleId: string;
   strategyId: string;
   versionId: string;
@@ -192,6 +303,18 @@ export async function approveAndRunSourcingProposal(
   command: ApproveAndRunSourcingProposalCommand,
   clock: RunSourcingRunClock,
 ): Promise<ApproveAndRunSourcingProposalOutcome> {
+  if (
+    command.compensationPolicy !== undefined &&
+    command.compensationPolicy !== null &&
+    !sourcingCompensationPolicySchema.safeParse(command.compensationPolicy)
+      .success
+  ) {
+    return {
+      outcome: "run_refused",
+      landed: { activation: "none", approval: "none" },
+      error: { kind: "conflict", code: "sourcing_run_conflict" },
+    };
+  }
   const actor = {
     actorAuthUserId: command.actorAuthUserId,
     actorMemberId: command.actorMemberId,
@@ -341,6 +464,9 @@ export async function approveAndRunSourcingProposal(
       port,
       {
         ...actor,
+        ...(command.compensationPolicy === undefined
+          ? {}
+          : { compensationPolicy: command.compensationPolicy }),
         correlationId: command.correlationId,
         idempotencyKey: command.idempotencyKey,
         roleId: command.roleId,
@@ -396,18 +522,13 @@ function foreseeableRefusal(
   >["snapshot"],
   versionAlreadyApproved: boolean,
 ): ApproveAndRunPrecheckRefusalCode | null {
-  const approvedOnly = command.requireApprovedVersion === true;
-  if (
-    activation.roleStatus !== "active" &&
-    (approvedOnly || activation.roleStatus !== "draft")
-  ) {
+  if (activation.roleStatus !== "active" && activation.roleStatus !== "draft") {
     return "role_locked";
   }
   if (activation.readiness === "company_inactive") return "company_inactive";
   if (
     snapshot.currentVersion === null ||
     snapshot.currentVersionId !== command.versionId ||
-    (approvedOnly && !versionAlreadyApproved) ||
     (!versionAlreadyApproved &&
       snapshot.lockVersion !== command.expectedLockVersion)
   ) {
@@ -432,7 +553,6 @@ function foreseeableRefusal(
       (thread) => thread.id === command.strategyId && thread.hasActiveTurn,
     );
   if (turnInFlight) return "turn_in_flight";
-  if (approvedOnly) return null;
   if (snapshot.activeRun !== null) {
     return snapshot.activeRun.strategyId === command.strategyId
       ? "run_active"

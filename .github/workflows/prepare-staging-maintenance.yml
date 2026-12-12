@@ -22,6 +22,9 @@ on:
           - blank_subjects
           - company_brain
           - chat_sourcing_exa
+          - client_mailbox_staging
+          - linkedin
+          - runtime_20261129
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true
@@ -137,7 +140,7 @@ jobs:
             void prepareStagingMaintenance(JSON.parse(readFileSync("maintenance-request.json", "utf8")))
               .then(result => console.log(JSON.stringify(result)))
               .catch(error => {
-                const code = error instanceof Error && /^staging_maintenance_preparation_failed:(platform|source|(?:workflow|web)_[a-z0-9_]+)$/.test(error.message)
+                const code = error instanceof Error && /^staging_maintenance_preparation_failed:(platform|source|maintenance_state|(?:workflow|web)_[a-z0-9_]+)$/.test(error.message)
                   ? error.message
                   : "staging_maintenance_preparation_failed:runtime_or_configuration";
                 throw new Error(`${code}. Keep Auth closed and workers archived; inspect canonical identities before retrying.`);

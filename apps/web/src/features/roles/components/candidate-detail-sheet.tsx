@@ -33,7 +33,7 @@ import { CandidateTierBadge } from "@/features/roles/components/candidate-tier-b
 import {
   CandidateEducation,
   CandidateExperience,
-} from "@/features/roles/components/sourcing/candidate-profile-card";
+} from "@/features/roles/components/candidate-review/candidate-profile-card";
 import { useCandidateDetail } from "@/features/roles/components/use-candidate-detail";
 import {
   candidatePipelineStateBadgeVariant,
@@ -69,15 +69,16 @@ function SheetBadges({ header }: Readonly<{ header: CandidateSheetHeader }>) {
 
 function SheetFoundBy({
   foundBy,
-  roleId,
-}: Readonly<{ foundBy: CandidateFoundByView; roleId: string }>) {
+}: Readonly<{
+  foundBy: CandidateFoundByView;
+}>) {
   const t = useTranslations("Product.Role.candidates.foundBy");
 
   return (
     <dl className="flex flex-wrap gap-x-1.5 pt-1 type-caption text-muted-foreground">
       <dt>{t("column")}</dt>
       <dd className="min-w-0 break-words">
-        <CandidateFoundBy foundBy={foundBy} roleId={roleId} />
+        <CandidateFoundBy foundBy={foundBy} />
       </dd>
     </dl>
   );
@@ -86,11 +87,9 @@ function SheetFoundBy({
 function SheetIdentity({
   header,
   profile,
-  roleId,
 }: Readonly<{
   header: CandidateSheetHeader | null;
   profile: CandidateReviewProfile | null;
-  roleId: string;
 }>) {
   const t = useTranslations("Product.Role.candidates");
   const detail = useTranslations("Product.Role.candidates.detail");
@@ -154,7 +153,7 @@ function SheetIdentity({
             </p>
           )}
           <SheetBadges header={header} />
-          <SheetFoundBy foundBy={header.foundBy} roleId={roleId} />
+          <SheetFoundBy foundBy={header.foundBy} />
         </div>
       </div>
     </SheetHeader>
@@ -312,11 +311,7 @@ export function CandidateDetailSheet({
         closeLabel={t("close")}
         {...(finalFocus === undefined ? {} : { finalFocus })}
       >
-        <SheetIdentity
-          header={header}
-          profile={view?.profile ?? null}
-          roleId={roleId}
-        />
+        <SheetIdentity header={header} profile={view?.profile ?? null} />
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-6 px-4 pb-4">
             {state.status === "loading" ? <LoadingBody /> : null}

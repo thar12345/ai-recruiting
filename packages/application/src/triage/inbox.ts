@@ -67,12 +67,46 @@ export type LoadTriageInboxQuery = TriageInboxFilter &
 
 export type LoadTriageCountsQuery = TriageInboxFilter;
 
+/** The channel a Triage conversation's replies arrived on. */
+export const triageChannels = Object.freeze(["email", "linkedin"] as const);
+
+export type TriageChannel = (typeof triageChannels)[number];
+
+/**
+ * Mailbox, sender address and subject are email facts. A LinkedIn thread has
+ * none of them, so its variant pins them null rather than leaving a reader to
+ * guess what an empty address means.
+ */
+type TriageChannelFacts =
+  | Readonly<{
+      channel: "email";
+      receivingMailboxAddress: string | null;
+      senderAddress: string | null;
+      subject: string | null;
+    }>
+  | Readonly<{
+      channel: "linkedin";
+      receivingMailboxAddress: null;
+      senderAddress: null;
+      subject: null;
+    }>;
+
 /**
  * One inbox row. It never carries a message body: `snippet` is a preview of at
  * most 120 characters. Company and Role are null only for an unmatched reply
  * whose receiving mailbox resolves to no Role.
  */
-export type TriageInboxRow = Readonly<{
+export type TriageInboxRow = TriageInboxRowFacts & TriageChannelFacts;
+
+export type TriageEmailInboxRow = Extract<TriageInboxRow, { channel: "email" }>;
+export type TriageLinkedInInboxRow = Extract<
+  TriageInboxRow,
+  { channel: "linkedin" }
+>;
+
+type TriageInboxRowFacts = Readonly<{
+  /** Exact-message review may remain pending after the latest reply is handled. */
+  pendingHistoricalReplyReview?: true;
   candidateName: string | null;
   companyId: string | null;
   companyName: string | null;
@@ -80,12 +114,9 @@ export type TriageInboxRow = Readonly<{
   facts: TriageThreadFacts;
   lastActivityAt: string;
   latestMessageDirection: ReplyMessageDirection;
-  receivingMailboxAddress: string | null;
   roleId: string | null;
   roleTitle: string | null;
-  senderAddress: string | null;
   snippet: string | null;
-  subject: string | null;
   unread: boolean;
 }>;
 
@@ -104,18 +135,29 @@ export type TriageInboxPageResult =
     }>
   | TriageReadRefusal;
 
-/** Open work only: a handled thread is never counted. */
+/** Open work, including handled threads with unresolved exact-message ownership review. */
 export type TriageCountsResult =
   | Readonly<{
       actorHasAssignedRoles: boolean;
       counts: Readonly<Record<TriageInboxTab, number>>;
       generatedAt: string;
+      /**
+       * Pending LinkedIn reviews under the same scope, Company and Role (not
+       * search). Counted beside, never inside, `counts.unmatched`.
+       */
+      linkedinReviewCount: number;
       outcome: "loaded";
     }>
   | TriageReadRefusal;
 
 export type TriageBadgeResult =
-  | Readonly<{ count: number; generatedAt: string; outcome: "loaded" }>
+  | Readonly<{
+      count: number;
+      generatedAt: string;
+      /** Pending LinkedIn reviews, beside and not inside `count`. */
+      linkedinReviewCount: number;
+      outcome: "loaded";
+    }>
   | Readonly<{ outcome: "actor_forbidden" }>;
 
 export const triageThreadMessageSenderKinds = Object.freeze([
@@ -207,55 +249,89 @@ export type TriageThreadReplySendView = Readonly<{
 }>;
 
 /**
+ * Every fact is null for an unmatched thread, which has no candidacy to
+ * submit or answer for. The reply-send gate is runtime configuration and is
+ * not read here.
+ */
+export type TriageThreadActionRow = Readonly<{
+  latestReplySend: TriageThreadReplySendView | null;
+  /** Exact approved submission with unfinished intro task and no sent intro. */
+  introSendEligible: boolean;
+  /** The thread's mailbox exists and is not retired, halted or failed. */
+  mailboxUsable: boolean | null;
+  providerConnected: boolean | null;
+  /**
+   * The Person, or the address a linked reply came from, is suppressed at the
+   * Company. The claim's own predicate, so Reply is off wherever the send
+   * would be refused `person_suppressed`.
+   */
+  recipientSuppressed: boolean | null;
+  /** The reply came from an address nobody stored (`recipient_unverified`). */
+  recipientUnverified: boolean | null;
+  replyComposer: Readonly<{
+    /** The newest reply a send would answer; null when none can be. */
+    answerableReplyMessageId: string | null;
+    /**
+     * The mailbox the reply leaves from: the person the closing is composed
+     * from, and the address the composer's header names. Not the thread's
+     * `receivingMailboxAddress`, which only an unmatched thread resolves.
+     */
+    sender: Readonly<{
+      address: string;
+      firstName: string;
+      lastName: string;
+      title: string;
+    }> | null;
+    /** Null when the thread has no subject to answer under. */
+    subject: string | null;
+  }> | null;
+  /** A live send on another thread of the candidacy keeps Reply off. */
+  replySendBlockedBySiblingThread: boolean | null;
+  submissionInFlight: boolean | null;
+}>;
+
+/**
  * The thread read's fixed shape. `availability` says which groups a database
  * revision fills, rather than reading an unfilled group as "none".
  */
-export type TriageThreadView = Readonly<{
+export type TriageThreadView = TriageThreadViewFacts &
+  (
+    | Readonly<{
+        actionRow: TriageThreadActionRow;
+        channel: "email";
+        receivingMailboxAddress: string | null;
+        subject: string | null;
+      }>
+    | Readonly<{
+        /**
+         * No Email reply-send facts: LinkedIn replies use their own composer
+         * state. Submit is offered from `availability.submission`.
+         */
+        actionRow: null;
+        channel: "linkedin";
+        /** The Role and Company are live. */
+        ownerActive: boolean;
+        receivingMailboxAddress: null;
+        subject: null;
+        /** A submission for this candidacy is still with the client. */
+        submissionInFlight: boolean;
+      }>
+  );
+
+export type TriageEmailThreadView = Extract<
+  TriageThreadView,
+  { channel: "email" }
+>;
+export type TriageLinkedInThreadView = Extract<
+  TriageThreadView,
+  { channel: "linkedin" }
+>;
+
+type TriageThreadViewFacts = Readonly<{
   acknowledgement: Readonly<{
     handoffState: TriageReplyHandoffState | null;
     outcome: ReplyHandoffAcknowledgementOutcome | null;
     refused: boolean;
-  }>;
-  /**
-   * Every fact is null for an unmatched thread, which has no candidacy to
-   * submit or answer for. The reply-send gate is runtime configuration and is
-   * not read here.
-   */
-  actionRow: Readonly<{
-    latestReplySend: TriageThreadReplySendView | null;
-    /** Exact approved submission with unfinished intro task and no sent intro. */
-    introSendEligible: boolean;
-    /** The thread's mailbox exists and is not retired, halted or failed. */
-    mailboxUsable: boolean | null;
-    providerConnected: boolean | null;
-    /**
-     * The Person, or the address a linked reply came from, is suppressed at the
-     * Company. The claim's own predicate, so Reply is off wherever the send
-     * would be refused `person_suppressed`.
-     */
-    recipientSuppressed: boolean | null;
-    /** The reply came from an address nobody stored (`recipient_unverified`). */
-    recipientUnverified: boolean | null;
-    replyComposer: Readonly<{
-      /** The newest reply a send would answer; null when none can be. */
-      answerableReplyMessageId: string | null;
-      /**
-       * The mailbox the reply leaves from: the person the closing is composed
-       * from, and the address the composer's header names. Not the thread's
-       * `receivingMailboxAddress`, which only an unmatched thread resolves.
-       */
-      sender: Readonly<{
-        address: string;
-        firstName: string;
-        lastName: string;
-        title: string;
-      }> | null;
-      /** Null when the thread has no subject to answer under. */
-      subject: string | null;
-    }> | null;
-    /** A live send on another thread of the candidacy keeps Reply off. */
-    replySendBlockedBySiblingThread: boolean | null;
-    submissionInFlight: boolean | null;
   }>;
   availability: Readonly<{
     closingDetails: boolean;
@@ -327,7 +403,6 @@ export type TriageThreadView = Readonly<{
     unattributedInboundOpen: boolean;
   }>;
   personId: string | null;
-  receivingMailboxAddress: string | null;
   roleId: string | null;
   /** The current Role scheduling link, from the protected thread read. */
   roleSchedulingUrl: string | null;
@@ -339,7 +414,6 @@ export type TriageThreadView = Readonly<{
     stoppedAt: string | null;
   }>;
   status: TriageConversationStatus;
-  subject: string | null;
   triageLockVersion: number;
   triageState: TriageThreadState;
 }>;
@@ -363,4 +437,181 @@ export interface TriageInboxReadPort {
   readonly loadTriageThread: (
     query: Readonly<{ actor: TriageActor; conversationId: string }>,
   ) => Promise<TriageThreadResult>;
+}
+
+/**
+ * Why an inbound LinkedIn message was held for review instead of being
+ * captured as a candidate's reply. Every candidate enrollment it could belong
+ * to had its LinkedIn actions held and a remote Stop requested when it was.
+ */
+export const linkedInReplyQuarantineReasons = Object.freeze([
+  "direction_unproven",
+  "thread_contested",
+  "poll_conflict",
+  "evidence_redacted",
+  "control_inventory_incomplete",
+  "scope_mismatch",
+  /** Reduction failed and was recorded fail-closed with an operator task. */
+  "reduction_failed",
+] as const);
+
+export type LinkedInReplyQuarantineReason =
+  (typeof linkedInReplyQuarantineReasons)[number];
+
+/** The page size `load_linkedin_reply_quarantines` accepts at most. */
+export const linkedInReplyQuarantinePageLimit = 50;
+
+/** A candidate enrollment a Member may attach the message to. */
+export type LinkedInReplyQuarantineChoice = Readonly<{
+  candidacyId: string;
+  candidateName: string;
+  companyId: string;
+  companyName: string;
+  enrollmentId: string;
+  enrollmentStatus: string;
+  roleId: string;
+  roleTitle: string;
+}>;
+
+/**
+ * A pending review, placed under the Role of the conversation it was polled
+ * from. It never carries the message body.
+ */
+export type LinkedInReplyQuarantine = Readonly<{
+  /** The bound conversation's candidate, when one is known. */
+  candidateName: string | null;
+  choices: readonly LinkedInReplyQuarantineChoice[];
+  companyId: string;
+  companyName: string;
+  contentAvailable: boolean;
+  observationId: string;
+  occurredAt: string;
+  reasonCode: LinkedInReplyQuarantineReason;
+  reducedAt: string;
+  roleId: string;
+  roleTitle: string;
+  /** The optimistic version a resolution must name. */
+  version: number;
+}>;
+
+/** The Triage list's own scope and filters; search does not apply. */
+export type LoadLinkedInReplyQuarantinesQuery = Readonly<{
+  actor: TriageActor;
+  companyId: string | null;
+  /** Between 1 and 50. */
+  limit: number;
+  roleId: string | null;
+  scope: TriageInboxScope;
+}>;
+
+export type LoadLinkedInReplyQuarantinesResult =
+  | Readonly<{
+      outcome: "loaded";
+      /** Newest first. */
+      rows: readonly LinkedInReplyQuarantine[];
+      /** More pending reviews exist than the page holds. */
+      truncated: boolean;
+    }>
+  | Readonly<{ outcome: "actor_forbidden" | "invalid_request" }>;
+
+/**
+ * The one read that returns a quarantined message's body, drawn only in the
+ * resolution panel. Null unless the content is unredacted, non-empty text.
+ */
+export type LinkedInReplyQuarantineDetail = Readonly<{
+  body: string | null;
+  /** The exact enrollments a link may name, ordered by enrollment id. */
+  choices: readonly LinkedInReplyQuarantineChoice[];
+  companyId: string;
+  companyName: string;
+  contentAvailable: boolean;
+  observationId: string;
+  occurredAt: string;
+  reasonCode: LinkedInReplyQuarantineReason;
+  roleId: string;
+  roleTitle: string;
+  version: number;
+}>;
+
+export type LoadLinkedInReplyQuarantineDetailQuery = Readonly<{
+  actor: TriageActor;
+  observationId: string;
+}>;
+
+export type LoadLinkedInReplyQuarantineDetailResult =
+  | (Readonly<{ outcome: "loaded" }> & LinkedInReplyQuarantineDetail)
+  | Readonly<{ outcome: "actor_forbidden" | "invalid_request" | "not_found" }>;
+
+export const resolveLinkedInReplyQuarantineOutcomes = Object.freeze([
+  "resolved",
+  "quarantine_conflict",
+  "already_resolved",
+  "enrollment_not_offered",
+  "idempotency_conflict",
+  /** Link found the LinkedIn control inventory incomplete; nothing changed. */
+  "incomplete",
+  "invalid_request",
+  "not_found",
+  "actor_forbidden",
+] as const);
+
+export type ResolveLinkedInReplyQuarantineOutcome =
+  (typeof resolveLinkedInReplyQuarantineOutcomes)[number];
+
+/** The longest dismissal note the door accepts. */
+export const linkedInReplyQuarantineNoteMaxLength = 2000;
+
+/**
+ * Link attaches the message to the chosen enrollment's Role conversation as
+ * that candidate's reply. Dismiss records the review and resumes nothing: the
+ * held actions stay held and the Stop stays terminal.
+ */
+export type ResolveLinkedInReplyQuarantineCommand = Readonly<{
+  actor: TriageActor;
+  correlationId: string;
+  decision:
+    | Readonly<{ enrollmentId: string; kind: "link" }>
+    | Readonly<{ kind: "dismiss"; note: string | null }>;
+  expectedVersion: number;
+  idempotencyKey: string;
+  observationId: string;
+}>;
+
+export type ResolveLinkedInReplyQuarantineResult =
+  | Readonly<{
+      /** The Role conversation the linked message now belongs to. */
+      conversationId: string;
+      decision: "link";
+      outcome: "resolved";
+      replayed: boolean;
+      version: number;
+    }>
+  | Readonly<{
+      conversationId: null;
+      decision: "dismiss";
+      outcome: "resolved";
+      replayed: boolean;
+      version: number;
+    }>
+  | Readonly<{ outcome: "quarantine_conflict"; version: number }>
+  | Readonly<{
+      outcome: Exclude<
+        ResolveLinkedInReplyQuarantineOutcome,
+        "quarantine_conflict" | "resolved"
+      >;
+    }>;
+
+export interface LinkedInReplyQuarantineReadPort {
+  readonly loadLinkedInReplyQuarantineDetail: (
+    query: LoadLinkedInReplyQuarantineDetailQuery,
+  ) => Promise<LoadLinkedInReplyQuarantineDetailResult>;
+  readonly loadLinkedInReplyQuarantines: (
+    query: LoadLinkedInReplyQuarantinesQuery,
+  ) => Promise<LoadLinkedInReplyQuarantinesResult>;
+}
+
+export interface LinkedInReplyQuarantineStorePort {
+  readonly resolveLinkedInReplyQuarantine: (
+    command: ResolveLinkedInReplyQuarantineCommand,
+  ) => Promise<ResolveLinkedInReplyQuarantineResult>;
 }

@@ -515,6 +515,32 @@ describe("thread and task boundaries", () => {
         truncated: false,
       }),
     ).not.toBeNull();
+    const newer = parseLoadOperatorTasksResult({
+      schemaVersion: 1,
+      outcome: "loaded",
+      generatedAt: at,
+      rows: [
+        {
+          ...task,
+          id: "20000000-0000-4000-8000-000000000009",
+          type: "a_future_kind",
+        },
+        task,
+      ],
+      truncated: false,
+    });
+    expect(
+      newer?.outcome === "loaded" ? newer.rows.map((row) => row.type) : null,
+    ).toEqual([task.type]);
+    expect(
+      parseLoadOperatorTasksResult({
+        schemaVersion: 1,
+        outcome: "loaded",
+        generatedAt: at,
+        rows: [{ ...task, type: 7 }],
+        truncated: false,
+      }),
+    ).toBeNull();
     expect(
       parseCountOpenOperatorTasksResult({
         schemaVersion: 1,

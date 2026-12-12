@@ -35,25 +35,26 @@ design only.
 when every changed path is a documentation markdown file or `README.md`. Recovery
 runs when backup-related paths change.
 
-| Workflow and job                              | Proves                                                                                                                                                               |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/ci.yml` `secrets`          | gitleaks over full history and a dependency audit.                                                                                                                   |
-| `ci.yml` `static`                             | Prisma generate check, format, lint, typecheck.                                                                                                                      |
-| `ci.yml` `unit_web`, `unit_other`             | Vitest for web, then script tests and every other package.                                                                                                           |
-| `ci.yml` `build`                              | Both apps build with synthetic public values and fail if any runtime secret name or `.env.local` is present.                                                         |
-| `ci.yml` `browser`, `browser_gates`           | Local setup, provider-free build, named Playwright smoke specs (`scripts/ci-browser-smoke.sh`). An empty selection fails.                                            |
-| `ci.yml` `verify`                             | Every selected lane succeeded and every unselected lane was skipped. Then `scripts/ci-wait-database.sh` requires a successful exact-SHA `database.yml` run.          |
-| `.github/workflows/database.yml` `foundation` | Local stack, health, auth, worker and prompt foundations, pgTAP, then the disposable concurrency suites, drift check, resets between them, and a clean working tree. |
-| `database.yml` `recovery`                     | `pnpm backup:recovery:smoke`, when backup paths change.                                                                                                              |
-| `.github/workflows/regression.yml`            | Nightly and manual: the full foundation sequence, recovery smoke, a reprovision, the real workflow runtime with the Inngest Dev Server, and the full browser matrix. |
+| Workflow and job                              | Proves                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/ci.yml` `secrets`          | gitleaks over full history and a dependency audit.                                                                                                                                                                                                                                                                                                |
+| `ci.yml` `static`                             | Prisma generate check, format, lint, typecheck.                                                                                                                                                                                                                                                                                                   |
+| `ci.yml` `unit_web`, `unit_other`             | Vitest for web, then script tests and every other package.                                                                                                                                                                                                                                                                                        |
+| `ci.yml` `build`                              | Both apps build with synthetic public values and fail if any runtime secret name or `.env.local` is present.                                                                                                                                                                                                                                      |
+| `ci.yml` `browser`, `browser_gates`           | Local setup, provider-free build, named Playwright smoke specs (`scripts/ci-browser-smoke.sh`). An empty selection fails.                                                                                                                                                                                                                         |
+| `ci.yml` `verify`                             | Every selected lane succeeded and every unselected lane was skipped. Then `scripts/ci-wait-database.sh` requires a successful exact-SHA `database.yml` run.                                                                                                                                                                                       |
+| `.github/workflows/database.yml` `foundation` | Local stack, health, auth, worker and prompt foundations, pgTAP, then the disposable concurrency suites, drift check, resets between them, and a clean working tree.                                                                                                                                                                              |
+| `database.yml` `recovery`                     | `pnpm backup:recovery:smoke`, when backup paths change.                                                                                                                                                                                                                                                                                           |
+| `.github/workflows/regression.yml`            | Nightly and manual: the full foundation sequence, recovery smoke, a reprovision, the real workflow runtime with the Inngest Dev Server, and the full browser matrix.                                                                                                                                                                              |
+| `.github/workflows/pr-readiness.yml`          | On every pull request open, edit, push and ready-for-review: `scripts/infrastructure/verify-pr-readiness.ts` checks the body's Readiness section against the diff. It fails a ready-for-review PR and only warns on a draft or on a PR opened before the check reached `main`. `production-release` PRs are not checked; reverts and bot PRs are. |
 
 Workflow shapes are pinned by tests in `scripts/infrastructure/`:
 `ci-workflow.test.ts`, `database-workflow.test.ts`,
 `staging-deployment-workflow.test.ts`, `production-deployment-workflow.test.ts`,
 `inngest-canary-polling.test.ts`, `production-backup-workflow.test.ts`,
 `production-backup-foundation.test.ts`, `recovery-drills-workflow.test.ts`,
-`recovery-cleanup-workflow.test.ts`, `prepare-staging-maintenance.test.ts` and
-`verify-sourcing-production-maintenance.test.ts`.
+`recovery-cleanup-workflow.test.ts`, `prepare-staging-maintenance.test.ts`,
+`verify-sourcing-production-maintenance.test.ts` and `verify-pr-readiness.test.ts`.
 
 ## Release
 
@@ -114,9 +115,26 @@ production, staging and recovery project references.
 Local and hosted recovery use `scripts/backup/recovery-foreign-keys.ts` on the
 verified isolated target. It temporarily makes `app` foreign keys initially
 deferred so circular references can load in one `pg_restore` transaction.
-Triggers stay enabled, and foreign keys are checked at commit. After a successful
-or failed load, the helper restores each constraint's original timing and rejects
-any mismatch in the foreign-key timing inventory.
+Constraint triggers stay enabled, and foreign keys are checked at commit.
+After a successful or failed load, the helper restores each constraint's original
+timing and rejects any mismatch in the foreign-key timing inventory.
+
+`scripts/backup/recovery-snapshot-triggers.ts` requires empty affected tables in
+the isolated target before temporarily suspending ordinary insert triggers.
+A snapshot retains historical command results, so loading it does not re-run
+current command checks, rewrite saved values or enqueue duplicate work.
+The helper restores each trigger's original mode after success or failure and
+requires the trigger definitions and modes to match the original inventory.
+
+The two triggers that keep autonomous sourcing settings versions whole, and the
+two that keep talent intelligence policy versions whole, are constraint triggers, so
+they stay enabled during that load. The after-insert trigger on
+`app.autonomous_sourcing_policy_changes` writes the migration-recreated policy
+version rows from the exported change rows, and the guard on
+`app.autonomous_sourcing_policy_versions` still refuses an operator version without
+its change row. The talent intelligence pair does the same for
+`app.talent_intelligence_policy_changes` and `app.talent_intelligence_policy_versions`,
+and its guard refuses a Member version without its change row.
 
 Staging maintenance custody (`scripts/backup/staging-maintenance-*.ts`): snapshot
 inside a quiesced transaction including Auth and Storage inventory, operator
@@ -125,7 +143,8 @@ pinned container followed by a migration replay.
 
 CI recovery smoke: `pnpm backup:recovery:smoke`
 (`scripts/backup/verify-production-backup-recovery.smoke.ts`) runs the real local
-path on synthetic data.
+path on synthetic data, including an operator settings version that a market refresh
+run pins.
 
 ## Training dataset export
 
@@ -225,11 +244,23 @@ every release.
   photos load from other origins. The URL templating in
   `packages/observability/src/url-scrub.ts` replaces UUID, numeric, long opaque
   and `%`, `@` or `=` containing path segments, such as an Instantly account
-  addressed by its encoded email, with `[id]`. The trace processor shares it.
+  addressed by its encoded email, with `[id]`. Email connection, email admin,
+  LinkedIn connection, client connect (MCP), the MCP authorize handle
+  (`/connect/mcp/authorize/<handle>`) and mailbox OAuth status capability
+  segments are also explicitly templated, regardless of token length or
+  character pattern. These
+  route rules apply before the shape heuristics. The trace processor shares them.
 - Release: `withSentryConfig` in both `next.config.ts` files sets
   `release.name` to `APP_VERSION`, which the deploy workflows set to the release
   commit SHA at build time. The browser bundle and the server SDK report that
   release.
+- MCP endpoint: `apps/workflows/src/app/mcp/handler.ts` writes one
+  `mcp_request_completed` line per request with `correlation_id`, `status`,
+  `outcome`, `era`, `tool`, `tool_outcome`, `tool_call_count`,
+  `record_failure_count`, `sdk_error` and `duration_ms`. Every value is a closed
+  code or a count, so no argument, token or header reaches logs, Sentry or
+  traces. The call log in `app.client_connection_calls` is the durable record.
+  See [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 - Inngest middleware `apps/workflows/src/inngest/observability-middleware.ts`
   logs run lifecycle and captures final failures in Sentry.
 - Probes: see [system-overview.md](system-overview.md). The release workflows
@@ -257,7 +288,9 @@ every release.
 - Cloud agent sessions: the `SessionStart` hook in `.claude/settings.json` runs
   `scripts/claude-cloud/session-start.sh`. It installs the pinned Node, the
   frozen dependencies and Chromium, passes provider credentials through, forces
-  the three send switches off and starts Docker. Codex VM scripts are in
+  the three send switches off and starts Docker. With a `GH_TOKEN` in the
+  environment's variables it also installs `gh` and the `github/gh-stack`
+  extension. Codex VM scripts are in
   `scripts/codex/`.
 
 ## Configuration classes
@@ -283,8 +316,8 @@ unknown `NEXT_PUBLIC_*` names are rejected.
   `docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md`, and the alarm descriptions in
   `infrastructure/aws/production-backup-foundation.json` link to the first. Neither
   file exists.
-- `apps/workflows/src/instrumentation.ts` does not register the trace redaction
-  processor that web registers, so workflows spans are not query-redacted.
+- Nothing deletes rows of `app.client_connection_calls`. The intended retention
+  is 90 days.
 - The repository configures no Vercel log drain or alerting beyond the AWS backup
   alarms.
 - The retention schedule for backups is documented in `infrastructure/aws/README.md`

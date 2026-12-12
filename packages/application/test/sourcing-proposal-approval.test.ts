@@ -7,10 +7,13 @@ import {
 
 import {
   approveAndRunSourcingProposal,
+  continueExaSourcingSearch,
   requestExaSourcingRun,
   sourcingProposalRunSettings,
   type ApproveAndRunSourcingProposalCommand,
   type ApproveAndRunSourcingProposalPort,
+  type ContinueExaSourcingSearchCommand,
+  type ContinueExaSourcingSearchPort,
 } from "../src/index.ts";
 
 const actorAuthUserId = "11111111-1111-4111-8111-111111111111";
@@ -225,6 +228,29 @@ const nothingWritten = (port: FakePort) => {
 };
 
 describe("approveAndRunSourcingProposal", () => {
+  it("refuses malformed compensation before approval or activation writes", async () => {
+    const port = makePort();
+    const result = await run(port, {
+      compensationPolicy: {
+        source: "search_override",
+        roleBrainVersionId: null,
+        budgets: [
+          {
+            basis: "base",
+            currency: "CAD",
+            period: "annual",
+            min: 200_000,
+            max: 100_000,
+          },
+        ],
+      },
+    });
+    expect(result).toMatchObject({
+      outcome: "run_refused",
+      landed: { activation: "none", approval: "none" },
+    });
+    nothingWritten(port);
+  });
   it("approves an active Role's version, then requests the run", async () => {
     const port = makePort();
     const outcome = await run(port);
@@ -814,141 +840,6 @@ describe("approveAndRunSourcingProposal", () => {
   });
 });
 
-describe("approveAndRunSourcingProposal with requireApprovedVersion", () => {
-  const approvedOnly = Object.freeze({ requireApprovedVersion: true });
-  const approvedWorkspace = (
-    overrides: Readonly<Record<string, unknown>> = {},
-  ) => workspace({ latestApprovedVersionId: versionId, ...overrides });
-
-  it("requests the run of an approved version without approving or activating anything", async () => {
-    const port = makePort();
-    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
-    expect(await run(port, approvedOnly)).toMatchObject({
-      landed: { activation: "not_needed", approval: "already_approved" },
-      outcome: "run_requested",
-    });
-    expect(port.setSourcingStrategyApproval).not.toHaveBeenCalled();
-    expect(port.activateRoleForSourcing).not.toHaveBeenCalled();
-    expect(port.requestSourcingRun).toHaveBeenCalledTimes(1);
-  });
-
-  it("refuses a current version that is not the approved one, instead of approving it", async () => {
-    const port = makePort();
-    port.loadSourcingWorkspace.mockResolvedValue(
-      approvedWorkspace({ latestApprovedVersionId: null }),
-    );
-    expect(await run(port, approvedOnly)).toEqual({
-      code: "not_current_version",
-      outcome: "precheck_refused",
-    });
-    nothingWritten(port);
-  });
-
-  it("refuses a version approved earlier that a newer one has replaced", async () => {
-    const port = makePort();
-    port.loadSourcingWorkspace.mockResolvedValue(
-      approvedWorkspace({
-        currentVersionId: otherStrategyId,
-        latestApprovedVersionId: versionId,
-      }),
-    );
-    expect(await run(port, approvedOnly)).toEqual({
-      code: "not_current_version",
-      outcome: "precheck_refused",
-    });
-    nothingWritten(port);
-  });
-
-  it("refuses a draft Role, instead of activating it", async () => {
-    const port = makePort();
-    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
-    port.loadRoleSourcingActivation.mockResolvedValue(
-      activation({ roleStatus: "draft" }),
-    );
-    expect(
-      await approveAndRunSourcingProposal(
-        asPort(port),
-        { ...draftCommand, ...approvedOnly },
-        clock,
-      ),
-    ).toEqual({ code: "role_locked", outcome: "precheck_refused" });
-    nothingWritten(port);
-  });
-
-  it.each([
-    ["this chat", strategyId],
-    ["another chat", otherStrategyId],
-  ])(
-    "leaves a search running on %s to the run door, so a repeated request replays",
-    async (_name, owner) => {
-      const port = makePort();
-      port.loadSourcingWorkspace.mockResolvedValue(
-        approvedWorkspace({
-          activeRun: {
-            costMicroUsd: 0,
-            id: runId,
-            runNumber: 1,
-            startedAt: new Date("2026-11-13T00:00:00.000Z"),
-            status: "running",
-            strategyId: owner,
-          },
-          runActive: true,
-        }),
-      );
-      port.requestSourcingRun.mockResolvedValue(
-        created({
-          outboxEventId: null,
-          outcome: "replayed",
-          wasReplayed: true,
-        }),
-      );
-      expect(await run(port, approvedOnly)).toMatchObject({
-        outcome: "run_requested",
-        run: { outboxEventId: null, runId, wasReplayed: true },
-      });
-      expect(port.requestSourcingRun).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it("still refuses while a chat turn is in flight", async () => {
-    const port = makePort();
-    port.loadSourcingWorkspace.mockResolvedValue(
-      approvedWorkspace({ turns: [turn] }),
-    );
-    expect(await run(port, approvedOnly)).toEqual({
-      code: "turn_in_flight",
-      outcome: "precheck_refused",
-    });
-    nothingWritten(port);
-  });
-
-  it("surfaces the door's own run_active for a search another request started", async () => {
-    const port = makePort();
-    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
-    port.requestSourcingRun.mockResolvedValue({
-      blockingStrategyId: otherStrategyId,
-      outcome: "run_active",
-    });
-    expect(await run(port, approvedOnly)).toMatchObject({
-      error: { code: "run_active" },
-      outcome: "run_refused",
-    });
-  });
-
-  it("keeps the Sourcing tab's behaviour when the flag is left out", async () => {
-    const port = makePort();
-    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
-    expect(await run(port)).toMatchObject({ outcome: "run_requested" });
-    const draft = makePort();
-    draft.loadRoleSourcingActivation.mockResolvedValue(
-      activation({ roleStatus: "draft" }),
-    );
-    expect(
-      await approveAndRunSourcingProposal(asPort(draft), draftCommand, clock),
-    ).toMatchObject({ outcome: "run_requested" });
-  });
-});
-
 describe("requestExaSourcingRun", () => {
   const request = Object.freeze({
     actorAuthUserId,
@@ -1025,5 +916,256 @@ describe("requestExaSourcingRun", () => {
     expect(requestSourcingRun.mock.calls[0]?.[0]).not.toHaveProperty(
       "parentRunId",
     );
+  });
+});
+
+describe("continueExaSourcingSearch", () => {
+  const parentRunId = "12121212-1212-4212-8212-121212121212";
+  const poolDate = "2026-11-10";
+  const completedRun = (overrides: Readonly<Record<string, unknown>> = {}) =>
+    Object.freeze({
+      batchSize: 100,
+      companyCreditsUsedMilli: 0,
+      completedAt: new Date("2026-11-10T00:10:00.000Z"),
+      costCapMicroUsd: 2_500_000,
+      costMicroUsd: 1_000_000,
+      createdAt: new Date("2026-11-10T00:00:00.000Z"),
+      creditCapMilli: null,
+      creditsKnown: false,
+      creditsUsedMilli: null,
+      failureCode: null,
+      findMore: Object.freeze({ available: true, reason: "none" }),
+      hiddenCount: 0,
+      id: parentRunId,
+      lineageKind: null,
+      lineageScanPoolAsOfDate: poolDate,
+      lineageScanVersionId: versionId,
+      matchCount: 10,
+      nearMissCount: 5,
+      netNewCount: 15,
+      notRecheckedCount: null,
+      pageCount: 3,
+      parentRunId: null,
+      pendingJudgementCount: 0,
+      poolTotalCount: 100,
+      queryVariantCap: 25,
+      recheckedCount: null,
+      requestedMatchCount: 50,
+      requirementPassCounts: Object.freeze([]),
+      resultMatchCount: 10,
+      resultNearMissCount: 5,
+      returnedCount: 15,
+      runNumber: 1,
+      scannedCount: 100,
+      source: "exa_search",
+      status: "completed",
+      stopReason: "target_reached",
+      strategyVersionId: versionId,
+      ...overrides,
+    });
+  const continuable = (overrides: Readonly<Record<string, unknown>> = {}) =>
+    workspace({
+      latestApprovedVersionId: versionId,
+      latestRun: completedRun(),
+      lockVersion: BigInt(3),
+      ...overrides,
+    });
+  const continuation: ContinueExaSourcingSearchCommand = Object.freeze({
+    actorAuthUserId,
+    actorMemberId,
+    correlationId,
+    idempotencyKey,
+    parentRunId,
+    roleId,
+    strategyId,
+  });
+  const asContinuePort = (port: FakePort) =>
+    port as unknown as ContinueExaSourcingSearchPort;
+  const more = (
+    port: FakePort,
+    overrides: Partial<ContinueExaSourcingSearchCommand> = {},
+  ) =>
+    continueExaSourcingSearch(
+      asContinuePort(port),
+      { ...continuation, ...overrides },
+      clock,
+    );
+  const refusal = (code: string) => ({
+    error: { code, kind: "conflict" },
+    ok: false,
+  });
+
+  it("requests a continuation of the newest completed search, under its lineage's pool date", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(continuable());
+
+    const result = await more(port);
+
+    expect(result).toEqual({
+      ok: true,
+      run: {
+        companyId,
+        jobId,
+        outboxEventId,
+        roleId,
+        runId,
+        runNumber: 1,
+        wasReplayed: false,
+      },
+    });
+    expect(port.loadSourcingWorkspace).toHaveBeenCalledWith(
+      { actorAuthUserId, actorMemberId },
+      roleId,
+      strategyId,
+    );
+    expect(port.requestSourcingRun).toHaveBeenCalledTimes(1);
+    expect(port.requestSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costCapMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
+        idempotencyKey,
+        parentRunId,
+        poolAsOfDateUtc: poolDate,
+        requestedMatchCount: sourcingProposalRunSettings.requestedMatchCount,
+        roleId,
+        strategyId,
+        versionId,
+        versionLockVersion: BigInt(3),
+      }),
+    );
+  });
+
+  it("passes a workspace read refusal through unchanged and requests nothing", async () => {
+    for (const [outcome, code] of [
+      ["actor_forbidden", "sourcing_workspace_forbidden"],
+      ["role_not_found", "sourcing_workspace_role_not_found"],
+      ["thread_not_found", "sourcing_workspace_thread_not_found"],
+    ] as const) {
+      const port = makePort();
+      port.loadSourcingWorkspace.mockResolvedValue({ outcome });
+      const result = await more(port);
+      expect(result).toMatchObject({ error: { code }, ok: false });
+      expect(port.requestSourcingRun).not.toHaveBeenCalled();
+    }
+  });
+
+  it("has nothing to continue without an Exa run on the thread", async () => {
+    for (const latestRun of [null, completedRun({ source: "crust_search" })]) {
+      const port = makePort();
+      port.loadSourcingWorkspace.mockResolvedValue(continuable({ latestRun }));
+      expect(await more(port)).toEqual(
+        refusal("sourcing_run_continuation_unavailable"),
+      );
+      expect(port.requestSourcingRun).not.toHaveBeenCalled();
+    }
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(
+      continuable({ currentVersionId: null }),
+    );
+    expect(await more(port)).toEqual(
+      refusal("sourcing_run_continuation_unavailable"),
+    );
+  });
+
+  it("refuses a run that is not the newest, or has not completed, as a conflict", async () => {
+    for (const latestRun of [
+      completedRun({ id: "13131313-1313-4313-8313-131313131313" }),
+      completedRun({ status: "running" }),
+      completedRun({ status: "failed" }),
+    ]) {
+      const port = makePort();
+      port.loadSourcingWorkspace.mockResolvedValue(continuable({ latestRun }));
+      expect(await more(port)).toEqual(refusal("sourcing_run_conflict"));
+      expect(port.requestSourcingRun).not.toHaveBeenCalled();
+    }
+  });
+
+  it("leaves the approval and the pool to the request door when no version is expected", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(
+      continuable({ latestApprovedVersionId: null }),
+    );
+    await more(port);
+    expect(port.requestSourcingRun).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with the version and lock a card showed", () => {
+    const expected = { lockVersion: BigInt(3), versionId };
+
+    it("continues when the thread is where the card left it", async () => {
+      const port = makePort();
+      port.loadSourcingWorkspace.mockResolvedValue(continuable());
+      expect(await more(port, { expected })).toMatchObject({ ok: true });
+    });
+
+    it("refuses a thread whose version or lock has moved, as a conflict", async () => {
+      for (const changed of [
+        { currentVersionId: "14141414-1414-4414-8414-141414141414" },
+        { lockVersion: BigInt(4) },
+      ]) {
+        const port = makePort();
+        port.loadSourcingWorkspace.mockResolvedValue(continuable(changed));
+        expect(await more(port, { expected })).toEqual(
+          refusal("sourcing_run_conflict"),
+        );
+        expect(port.requestSourcingRun).not.toHaveBeenCalled();
+      }
+    });
+
+    it("refuses a current version nobody approved", async () => {
+      for (const latestApprovedVersionId of [
+        null,
+        "15151515-1515-4515-8515-151515151515",
+      ]) {
+        const port = makePort();
+        port.loadSourcingWorkspace.mockResolvedValue(
+          continuable({ latestApprovedVersionId }),
+        );
+        expect(await more(port, { expected })).toEqual(
+          refusal("sourcing_strategy_not_approved"),
+        );
+        expect(port.requestSourcingRun).not.toHaveBeenCalled();
+      }
+    });
+  });
+
+  it("passes each of the door's refusals through as the command's own code", async () => {
+    const doorOutcomes = {
+      conflict: "sourcing_run_conflict",
+      continuation_unavailable: "sourcing_run_continuation_unavailable",
+      not_approved: "sourcing_strategy_not_approved",
+      plan_exhausted: "sourcing_run_plan_exhausted",
+      pool_changed: "sourcing_run_pool_changed",
+      role_brain_not_approved: "role_brain_not_approved",
+      role_locked: "role_locked",
+      thread_archived: "sourcing_run_thread_archived",
+    } as const;
+    for (const [outcome, code] of Object.entries(doorOutcomes)) {
+      const port = makePort();
+      port.loadSourcingWorkspace.mockResolvedValue(continuable());
+      port.requestSourcingRun.mockResolvedValue({ outcome });
+      expect(await more(port)).toMatchObject({ error: { code }, ok: false });
+    }
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(continuable());
+    port.requestSourcingRun.mockResolvedValue({
+      blockingStrategyId: null,
+      outcome: "run_active",
+    });
+    expect(await more(port)).toMatchObject({
+      error: { code: "run_active" },
+      ok: false,
+    });
+  });
+
+  it("lets the door's own idempotency answer a replay", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(continuable());
+    port.requestSourcingRun.mockResolvedValue(
+      created({ outboxEventId: null, wasReplayed: true }),
+    );
+    expect(await more(port)).toMatchObject({
+      ok: true,
+      run: { runId, wasReplayed: true },
+    });
   });
 });

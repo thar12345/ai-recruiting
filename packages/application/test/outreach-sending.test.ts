@@ -46,6 +46,9 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
+    origin: "provisioned",
+    clientConnectionStatus: null,
+    haltedAt: null,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     hasSent: false,
@@ -170,6 +173,48 @@ function senderNameFor(
 }
 
 describe("loading the Role outreach setup", () => {
+  it("projects connected-only capacity while retaining review and publication gates", async () => {
+    const result = await loadRoleOutreachSetup(
+      port({
+        loadRoleOutreachSetup: vi.fn(async () =>
+          snapshot({
+            domain: null,
+            policy: {
+              inboxDailySendCap: 150,
+              minimumHealthScore: 90,
+              minimumWarmupHours: 96,
+            },
+            inboxes: [
+              inbox({
+                origin: "client_connected",
+                clientConnectionStatus: "connected",
+                lastHealthSyncAt: now,
+                warmupEnabled: false,
+                warmupStartedAt: null,
+                healthScore: null,
+                slowRampEnabled: false,
+                providerReportedDailyCap: 75,
+              }),
+            ],
+          }),
+        ),
+      }),
+      actor,
+      "66666666-6666-4666-8666-666666666666",
+      now,
+      senderNameFor,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.setup.domain).toBeNull();
+    expect(result.setup.state).toBe("ready");
+    expect(result.setup.sendingCapacity).toBe(75);
+    expect(result.setup.launchGates).toEqual([
+      "client_review",
+      "published_members",
+    ]);
+  });
+
   it("projects the state, the readiness of each inbox, and the launch gates", async () => {
     const result = await loadRoleOutreachSetup(
       port(),

@@ -31,7 +31,7 @@ import type { CandidateDetailResponse } from "@/features/roles/candidate-detail-
 /** What the route sends, before the browser parses it. */
 type DetailBody = Omit<CandidateDetailResponse, "profile"> &
   Readonly<{ profile: SourcingReviewFacetsProfile | null }>;
-import { riverProfile } from "./sourcing/results-test-fixtures";
+import { riverProfile } from "@/features/roles/components/candidate-review/results-test-fixtures";
 import { CandidatesTable } from "./candidates-table";
 import { CandidatesScreen, CandidatesTableSkeleton } from "./candidates-screen";
 
@@ -148,7 +148,7 @@ describe("CandidatesTable", () => {
     ]);
   });
 
-  it("links a candidate to the chat that found them, and words the rest", () => {
+  it("names the chat that found a candidate as text, and words the rest", () => {
     const threadId = "22222222-2222-4222-8222-222222222222";
     renderTable(
       ready({
@@ -165,21 +165,41 @@ describe("CandidatesTable", () => {
 
     const table = screen.getByRole("table");
     const first = within(table).getByRole("row", { name: /Candidate 1/u });
-    expect(
-      within(first).getByRole("link", { name: "SDRs from competitors" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+    expect(within(first).getByText("SDRs from competitors")).toBeVisible();
+    expect(within(first).queryByRole("link")).toBeNull();
     const second = within(table).getByRole("row", { name: /Candidate 2/u });
     expect(
-      within(second).getByRole("link", {
-        name: englishMessages.Product.Role.sourcing.threads.untitled,
-      }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+      within(second).getByText(
+        englishMessages.Product.Role.sourcing.threads.untitled,
+      ),
+    ).toBeVisible();
+    expect(within(second).queryByRole("link")).toBeNull();
     const third = within(table).getByRole("row", { name: /Candidate 3/u });
     expect(within(third).getByText(copy.foundBy.import)).toBeVisible();
     expect(within(third).queryByRole("link")).toBeNull();
     const fourth = within(table).getByRole("row", { name: /Candidate 4/u });
     expect(within(fourth).getByText(copy.foundBy.none)).toBeVisible();
     expect(within(fourth).queryByRole("link")).toBeNull();
+  });
+
+  it("tags an autonomously sourced candidate in words and no other row", () => {
+    renderTable(
+      ready({
+        rows: [row(1, { foundBy: { kind: "autonomous" } }), row(2)],
+      }),
+    );
+
+    const table = screen.getByRole("table");
+    const first = within(table).getByRole("row", { name: /Candidate 1/u });
+    expect(
+      within(first).getByText(copy.origin.autonomousSourcing),
+    ).toBeVisible();
+    expect(within(first).queryByText(copy.foundBy.none)).toBeNull();
+    const second = within(table).getByRole("row", { name: /Candidate 2/u });
+    expect(
+      within(second).queryByText(copy.origin.autonomousSourcing),
+    ).toBeNull();
+    expect(within(second).getByText(copy.foundBy.none)).toBeVisible();
   });
 
   it("shows no sample candidate or count it was not given", () => {
@@ -491,6 +511,7 @@ const detailBody = (overrides: Partial<DetailBody> = {}): DetailBody => ({
     },
   ],
   linkedinOnly: false,
+  origin: "sourcing",
   profile: { profile: riverProfile, schemaVersion: 4, status: "loaded" },
   score: "87.5000",
   stateSince: "2026-09-01T11:00:00.000Z",

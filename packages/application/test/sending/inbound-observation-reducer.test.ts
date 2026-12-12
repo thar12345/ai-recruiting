@@ -118,6 +118,28 @@ function harness(): InboundObservationReducerPorts & {
 }
 
 describe("reduceInboundObservation", () => {
+  it.each(["reconcile", "webhook"] as const)(
+    "drops privacy-rejected %s mail before messages, handoffs or classification",
+    async (source) => {
+      const ports = harness();
+      vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+        outcome: "ignored",
+      });
+      await expect(
+        reduceInboundObservation(ports, input({ source })),
+      ).resolves.toEqual({
+        observationPersisted: false,
+        outcome: "ignored",
+        reasonCode: null,
+      });
+      expect(ports.replies.ensureConversation).not.toHaveBeenCalled();
+      expect(ports.recordReply).not.toHaveBeenCalled();
+      expect(ports.recordReplyContent).not.toHaveBeenCalled();
+      expect(ports.recordUnattributed).not.toHaveBeenCalled();
+      expect(ports.alerts.raise).not.toHaveBeenCalled();
+    },
+  );
+
   it("reduces reconciliation evidence through reply, handoff, and stop ownership with null delivery provenance", async () => {
     const ports = harness();
 
@@ -134,6 +156,47 @@ describe("reduceInboundObservation", () => {
       }),
     );
   });
+
+  it.each(["reconcile", "webhook"] as const)(
+    "retains ambiguous historical ownership for review through %s",
+    async (source) => {
+      const ports = harness();
+      vi.mocked(ports.identity.findEnrollment).mockResolvedValue({
+        state: "conflict",
+        reasonCode: "database_identity_conflict",
+      });
+      await expect(
+        reduceInboundObservation(ports, input({ source })),
+      ).resolves.toEqual({
+        observationPersisted: true,
+        outcome: "durably_unresolved",
+        reasonCode: "sending_identity_conflict",
+      });
+      expect(ports.identity.findEnrollment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "reply",
+          providerCampaignId: CAMPAIGN,
+          provenaEnrollmentId: ENROLLMENT,
+        }),
+      );
+      expect(ports.store.recordInboundObservation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "unattributed_inbound",
+          sequenceEnrollmentId: null,
+          conflictReason: "sending_identity_conflict",
+        }),
+      );
+      expect(ports.recordUnattributed).toHaveBeenCalledWith(
+        expect.objectContaining({
+          externalMessageId: "provider-message",
+          externalThreadId: "provider-thread",
+        }),
+      );
+      expect(ports.replies.ensureConversation).not.toHaveBeenCalled();
+      expect(ports.replies.bindConversationThread).not.toHaveBeenCalled();
+      expect(ports.recordReply).not.toHaveBeenCalled();
+    },
+  );
 
   it("durably classifies unmatched history evidence instead of treating observation storage as reduction", async () => {
     const ports = harness();
@@ -262,6 +325,9 @@ describe("reduceInboundObservation", () => {
     vi.mocked(ports.recordReply).mockResolvedValue({
       outcome: "observation_mismatch",
     });
+    vi.mocked(ports.recordUnattributed).mockResolvedValue(
+      "observation_mismatch",
+    );
 
     await expect(reduceInboundObservation(ports, input())).resolves.toEqual({
       errorCode: "reply_observation_mismatch",
@@ -271,6 +337,51 @@ describe("reduceInboundObservation", () => {
     expect(ports.alerts.raise).toHaveBeenCalledWith(
       expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
     );
+  });
+
+  it.each(["conflict", "unmatched"] as const)(
+    "recovers a persisted matched observation when the current route is %s",
+    async (state) => {
+      const ports = harness();
+      vi.mocked(ports.identity.findEnrollment).mockResolvedValue(
+        state === "conflict"
+          ? { state, reasonCode: "sending_identity_conflict" }
+          : { state },
+      );
+      vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+        applicationState: "pending",
+        kind: "reply",
+        observationId: OBSERVATION,
+        outcome: "duplicate",
+        sequenceEnrollmentId: ENROLLMENT,
+      });
+      await expect(
+        reduceInboundObservation(ports, input()),
+      ).resolves.toMatchObject({
+        outcome: "durably_unresolved",
+        observationPersisted: false,
+      });
+      expect(ports.recordUnattributed).toHaveBeenCalledOnce();
+      expect(ports.recordReply).not.toHaveBeenCalled();
+      expect(ports.replies.ensureConversation).not.toHaveBeenCalled();
+      expect(ports.replies.bindConversationThread).not.toHaveBeenCalled();
+    },
+  );
+
+  it("recovers an ownership race refused by the locked writer without binding the wrong thread", async () => {
+    const ports = harness();
+    vi.mocked(ports.recordReply).mockResolvedValue({
+      outcome: "observation_mismatch",
+    });
+    await expect(
+      reduceInboundObservation(ports, input()),
+    ).resolves.toMatchObject({
+      outcome: "durably_unresolved",
+      observationPersisted: true,
+    });
+    expect(ports.recordUnattributed).toHaveBeenCalledOnce();
+    expect(ports.replies.ensureConversation).not.toHaveBeenCalled();
+    expect(ports.replies.bindConversationThread).not.toHaveBeenCalled();
   });
 
   it("keeps a matched webhook delivery refused for another owner's message retryable", async () => {

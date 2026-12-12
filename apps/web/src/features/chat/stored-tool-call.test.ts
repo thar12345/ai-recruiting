@@ -8,6 +8,8 @@ import {
   conversationFocusFixture,
   roleDetailCompleteFixture,
   sourcingRunProposalFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalLegacyFixture,
 } from "@/features/chat/chat-fixtures";
 
 import { toChatToolCall } from "./stored-tool-call";
@@ -154,7 +156,48 @@ describe("toChatToolCall", () => {
     });
   });
 
+  it.each([
+    ["with its prompt", sourcingSearchProposalFixture],
+    [
+      "stored before it carried a prompt, with its brief and search lines",
+      sourcingSearchProposalLegacyFixture,
+    ],
+  ])("reads a stored search proposal %s", (_name, data) => {
+    const proposalId = "00000000-0000-4000-8000-000000000e01";
+    expect(
+      toChatToolCall(
+        stored({
+          result: { data, proposalId, status: "proposed" },
+          resultKind: "sourcing_search_proposal",
+          status: "proposed",
+          tier: "spend",
+          toolName: "sourcing_propose_search",
+        }),
+      ),
+    ).toMatchObject({
+      kind: "sourcing_search_proposal",
+      state: { data, proposalId, status: "proposed" },
+    });
+  });
+
   it("reads a proposal call that was cancelled before it settled by its tool", () => {
+    expect(
+      toChatToolCall(
+        stored({
+          result: null,
+          resultKind: null,
+          status: "cancelled",
+          tier: "spend",
+          toolName: "sourcing_propose_search",
+        }),
+      ),
+    ).toMatchObject({
+      kind: "sourcing_search_proposal",
+      state: { status: "cancelled" },
+    });
+  });
+
+  it("cannot name an unsettled call of the tool this one replaced, which has no result kind", () => {
     expect(
       toChatToolCall(
         stored({
@@ -165,10 +208,7 @@ describe("toChatToolCall", () => {
           toolName: "sourcing_run_search",
         }),
       ),
-    ).toMatchObject({
-      kind: "sourcing_run_proposal",
-      state: { status: "cancelled" },
-    });
+    ).toBeNull();
   });
 
   it("prefers the kind stored with the result", () => {

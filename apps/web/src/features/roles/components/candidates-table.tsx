@@ -322,7 +322,7 @@ export function CandidatesTable({
                       <CompanyRole row={row} />
                     </TableCell>
                     <TableCell className="whitespace-normal text-muted-foreground">
-                      <CandidateFoundBy foundBy={row.foundBy} roleId={roleId} />
+                      <CandidateFoundBy foundBy={row.foundBy} />
                     </TableCell>
                     <TableCell>
                       <CandidateTierBadge score={row.score} tier={row.tier} />

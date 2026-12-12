@@ -340,6 +340,10 @@ describe("webhook-then-poll replies on the inbound history cursor", () => {
 
   function compose(
     recordReplyAnswer: "duplicate" | "observation_mismatch" | "owner_conflict",
+    recoveryOutcome:
+      | "recorded"
+      | "duplicate"
+      | "observation_mismatch" = "observation_mismatch",
   ) {
     const recordReply = vi.fn(async () =>
       recordReplyAnswer === "duplicate"
@@ -354,6 +358,7 @@ describe("webhook-then-poll replies on the inbound history cursor", () => {
       async () => "already_applied" as const,
     );
     const raise = vi.fn(async () => undefined);
+    const recordUnattributedInbound = vi.fn(async () => recoveryOutcome);
     const ports: InboundObservationReducerPorts = {
       alerts: { raise },
       identity: {
@@ -395,7 +400,7 @@ describe("webhook-then-poll replies on the inbound history cursor", () => {
           sequenceEnrollmentId: enrollmentId,
         })),
         recordReplyContent: vi.fn(async () => "attached" as const),
-        recordUnattributedInbound: vi.fn(async () => "recorded" as const),
+        recordUnattributedInbound,
       },
     };
     const processor = createSendingMailHistoryPageProcessor(
@@ -457,7 +462,14 @@ describe("webhook-then-poll replies on the inbound history cursor", () => {
           workerId: "reconcile-sending-v1",
         },
       );
-    return { cursors, markObservationApplied, raise, recordReply, run };
+    return {
+      cursors,
+      markObservationApplied,
+      raise,
+      recordReply,
+      recordUnattributedInbound,
+      run,
+    };
   }
 
   it("commits the page and advances the watermark when the poll re-reads a webhook reply", async () => {
@@ -527,5 +539,25 @@ describe("webhook-then-poll replies on the inbound history cursor", () => {
         progress: null,
       }),
     );
+    expect(target.recordUnattributedInbound).toHaveBeenCalledOnce();
   });
+
+  it.each(["recorded", "duplicate"] as const)(
+    "advances the cursor after historical ownership recovery returns %s",
+    async (recoveryOutcome) => {
+      const target = compose("observation_mismatch", recoveryOutcome);
+
+      await expect(target.run()).resolves.toMatchObject({
+        pagesCommitted: 1,
+        pagesIncomplete: 0,
+      });
+      expect(target.recordUnattributedInbound).toHaveBeenCalledOnce();
+      expect(target.cursors.settle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: null,
+          progress: expect.objectContaining({ watermarkAt: scanUpperBound }),
+        }),
+      );
+    },
+  );
 });

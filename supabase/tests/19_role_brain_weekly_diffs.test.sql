@@ -1,6 +1,6 @@
 begin;
 
-select plan(73);
+select plan(74);
 
 select ok(
   exists (
@@ -315,7 +315,7 @@ insert into app.transcript_lines (
 
 insert into app.role_brain_versions (
   id, role_brain_id, version_number, source, schema_version,
-  content_checksum, section_coverage_json, transcript_id
+  content_checksum, section_coverage_json, transcript_id, seniority_band_json
 ) values (
   '00000000-0000-4000-8000-000000001971',
   '00000000-0000-4000-8000-000000001941',
@@ -324,7 +324,8 @@ insert into app.role_brain_versions (
   1,
   pg_catalog.repeat('1', 64),
   '{"must_have":"covered","nice_to_have":"covered","anti_pattern":"not_covered","target_company":"not_covered","target_background":"not_covered","salary_band":"not_covered","location_rule":"not_covered","seniority":"not_covered","selling_point":"not_covered"}'::jsonb,
-  '00000000-0000-4000-8000-000000001951'
+  '00000000-0000-4000-8000-000000001951',
+  '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb
 );
 
 insert into app.role_brain_items (
@@ -738,6 +739,13 @@ select results_eq(
     '00000000-0000-4000-8000-000000001911'::uuid
   )$$,
   'the applied version preserves base lineage and weekly transcript provenance'
+);
+
+select is(
+  (select seniority_band_json from app.role_brain_versions
+    where id = :'applied_version_id'::uuid),
+  '{"levelMax": "senior", "levelMin": "mid", "yearsMax": 10, "yearsMin": 3}'::jsonb,
+  'the applied version carries the seniority band of its base version'
 );
 
 select results_eq(

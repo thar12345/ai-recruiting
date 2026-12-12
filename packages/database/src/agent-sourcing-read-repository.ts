@@ -8,6 +8,17 @@ import {
   agentSourcingRunStatuses,
 } from "@provena/application";
 import type {
+  AgentSourcingDecisionCounts,
+  AgentSourcingFeedback,
+  AgentSourcingFeedbackCommand,
+  AgentSourcingFeedbackOutcome,
+  AgentSourcingFeedbackPort,
+  AgentSourcingThreadCommand,
+  AgentSourcingThreadOutcome,
+  AgentSourcingThreadPort,
+  AgentPackSuppressionCommand,
+  AgentPackSuppressionOutcome,
+  AgentPackSuppressionPort,
   AgentRoleBrief,
   AgentRoleBriefActor,
   AgentRoleBriefItem,
@@ -27,9 +38,11 @@ import { roleLifecycleStatuses } from "@provena/domain";
 import { readChecklistEvidence } from "./sourcing-run-repository.ts";
 
 /**
- * Adapts the three agent sourcing read doors
- * (`private.load_agent_sourcing_packs`, `private.load_agent_sourcing_results`
- * and `private.load_agent_role_brief`) to their application ports. Every key is
+ * Adapts the agent sourcing read doors (`private.load_agent_sourcing_packs`,
+ * `private.load_agent_sourcing_results`, `private.load_agent_role_brief`, the
+ * pack panel's `private.load_agent_pack_suppression` and a chat search's
+ * `private.load_agent_sourcing_thread` and `private.load_agent_sourcing_feedback`)
+ * to their application ports. Every key is
  * checked exactly and every returned value is held to what the command asked
  * for, so a database this adapter was not written for is refused rather than
  * half-read.
@@ -87,6 +100,12 @@ const resultsQueryKeys = [
   "outcome",
   "personId",
   "resultId",
+] as const;
+const suppressionQueryKeys = [
+  "approvedCount",
+  "approvedSuppressedCount",
+  "outcome",
+  "suppressedResultIds",
 ] as const;
 const briefQueryKeys = ["briefJson", "outcome"] as const;
 const briefKeys = [
@@ -463,6 +482,103 @@ export function createAgentSourcingResultsRepository(
   });
 }
 
+function readSuppression(
+  row: Record<string, unknown>,
+  command: AgentPackSuppressionCommand,
+): AgentPackSuppressionOutcome {
+  const approvedCount = readCount(row.approvedCount);
+  const approvedSuppressedCount = readCount(row.approvedSuppressedCount);
+  if (
+    approvedSuppressedCount > approvedCount ||
+    !Array.isArray(row.suppressedResultIds)
+  ) {
+    throw new Error("Invalid pack suppression counts.");
+  }
+  const asked = new Set(command.resultIds.map((id) => id.toLowerCase()));
+  const suppressed = row.suppressedResultIds.map((id) =>
+    readUuid(id).toLowerCase(),
+  );
+  // A result the request did not name is the database answering another
+  // question, so it is refused rather than passed on as a label.
+  if (
+    new Set(suppressed).size !== suppressed.length ||
+    suppressed.some((id) => !asked.has(id))
+  ) {
+    throw new Error("Pack suppression names an unexpected result.");
+  }
+  return Object.freeze({
+    approvedCount,
+    approvedSuppressedCount,
+    outcome: "loaded" as const,
+    suppressedResultIds: Object.freeze(suppressed),
+  });
+}
+
+export function createAgentPackSuppressionRepository(
+  execute: AgentSourcingReadQueryExecutor,
+  createError: () => Error = () =>
+    new Error("Agent pack suppression database unavailable."),
+): AgentPackSuppressionPort {
+  return Object.freeze({
+    async loadAgentPackSuppression(
+      command: AgentPackSuppressionCommand,
+    ): Promise<AgentPackSuppressionOutcome> {
+      try {
+        if (
+          !isActorWellFormed(command) ||
+          !canonicalUuidPattern.test(command.roleId) ||
+          !canonicalUuidPattern.test(command.runId) ||
+          !Array.isArray(command.resultIds) ||
+          command.resultIds.length > agentSourcingResultsMaximumResultIds ||
+          command.resultIds.some(
+            (id) => typeof id !== "string" || !canonicalUuidPattern.test(id),
+          )
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`select outcome,
+          suppressed_result_ids as "suppressedResultIds",
+          approved_count as "approvedCount",
+          approved_suppressed_count as "approvedSuppressedCount"
+          from private.load_agent_pack_suppression(
+            ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+            ${command.roleId}::uuid, ${command.runId}::uuid,
+            ${command.resultIds}::uuid[])`;
+        if (!Array.isArray(rows) || rows.length !== 1) {
+          throw new Error("Invalid pack suppression result.");
+        }
+        const row: unknown = rows[0];
+        if (
+          !isRecord(row) ||
+          !hasExactKeys(row, suppressionQueryKeys) ||
+          typeof row.outcome !== "string"
+        ) {
+          throw new Error("Invalid pack suppression result shape.");
+        }
+        if (row.outcome !== "loaded") {
+          if (
+            !packsRefusals.has(row.outcome) ||
+            row.suppressedResultIds !== null ||
+            row.approvedCount !== null ||
+            row.approvedSuppressedCount !== null
+          ) {
+            throw new Error("Invalid pack suppression refusal.");
+          }
+          return Object.freeze({
+            outcome: row.outcome as Exclude<
+              AgentPackSuppressionOutcome["outcome"],
+              "loaded"
+            >,
+          });
+        }
+        return readSuppression(row, command);
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}
+
 function readItems(
   value: unknown,
   count: number,
@@ -638,6 +754,261 @@ export function createAgentRoleBriefRepository(
           brief: readBrief(row.briefJson, command),
           outcome: "loaded" as const,
         });
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}
+
+const threadRefusals: ReadonlySet<string> = new Set([
+  "actor_forbidden",
+  "invalid_request",
+  "no_thread",
+  "not_found",
+  "role_not_found",
+]);
+const feedbackRefusals: ReadonlySet<string> = new Set([
+  "actor_forbidden",
+  "invalid_request",
+  "no_search",
+  "not_found",
+  "role_not_found",
+  "run_not_found",
+]);
+const threadQueryKeys = [
+  "currentVersionBriefId",
+  "currentVersionId",
+  "outcome",
+  "strategyId",
+] as const;
+const feedbackQueryKeys = ["feedbackJson", "outcome"] as const;
+const feedbackKeys = [
+  "brainReasons",
+  "customCounts",
+  "decided",
+  "packId",
+  "runCount",
+  "standardReasons",
+] as const;
+const decidedKeys = ["approved", "rejected"] as const;
+const countsKeys = ["agentBatch", "oneByOne"] as const;
+const standardReasonKeys = ["code", "counts"] as const;
+const brainReasonKeys = ["counts", "itemId", "text"] as const;
+const standardReasonCodes: ReadonlySet<string> = new Set([
+  "already_done_exact_role",
+  "tenure_too_long",
+  "too_junior",
+  "too_senior",
+  "wrong_industry",
+]);
+const maximumStandardReasons = standardReasonCodes.size;
+const maximumBrainReasons = 10;
+const maximumBrainReasonTextLength = 200;
+
+export function createAgentSourcingThreadRepository(
+  execute: AgentSourcingReadQueryExecutor,
+  createError: () => Error = () =>
+    new Error("Agent sourcing thread database unavailable."),
+): AgentSourcingThreadPort {
+  return Object.freeze({
+    async loadAgentSourcingThread(
+      command: AgentSourcingThreadCommand,
+    ): Promise<AgentSourcingThreadOutcome> {
+      try {
+        if (
+          !isActorWellFormed(command) ||
+          !canonicalUuidPattern.test(command.conversationId) ||
+          !canonicalUuidPattern.test(command.roleId)
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`select outcome,
+          strategy_id as "strategyId",
+          current_version_id as "currentVersionId",
+          current_version_brief_id as "currentVersionBriefId"
+          from private.load_agent_sourcing_thread(
+            ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+            ${command.conversationId}::uuid, ${command.roleId}::uuid)`;
+        if (!Array.isArray(rows) || rows.length !== 1) {
+          throw new Error("Invalid sourcing thread result.");
+        }
+        const row: unknown = rows[0];
+        if (
+          !isRecord(row) ||
+          !hasExactKeys(row, threadQueryKeys) ||
+          typeof row.outcome !== "string"
+        ) {
+          throw new Error("Invalid sourcing thread result shape.");
+        }
+        if (row.outcome !== "loaded") {
+          if (
+            !threadRefusals.has(row.outcome) ||
+            row.strategyId !== null ||
+            row.currentVersionId !== null ||
+            row.currentVersionBriefId !== null
+          ) {
+            throw new Error("Invalid sourcing thread refusal.");
+          }
+          return Object.freeze({
+            outcome: row.outcome as Exclude<
+              AgentSourcingThreadOutcome["outcome"],
+              "loaded"
+            >,
+          });
+        }
+        return Object.freeze({
+          currentVersionBriefId: readNullableUuid(row.currentVersionBriefId),
+          currentVersionId: readNullableUuid(row.currentVersionId),
+          outcome: "loaded" as const,
+          strategyId: readUuid(row.strategyId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}
+
+function readCounts(value: unknown): AgentSourcingDecisionCounts {
+  if (!isRecord(value) || !hasExactKeys(value, countsKeys)) {
+    throw new Error("Invalid decision counts.");
+  }
+  return Object.freeze({
+    agentBatch: readCount(value.agentBatch),
+    oneByOne: readCount(value.oneByOne),
+  });
+}
+
+function readFeedback(value: unknown): AgentSourcingFeedback {
+  if (!isRecord(value) || !hasExactKeys(value, feedbackKeys)) {
+    throw new Error("Invalid sourcing feedback.");
+  }
+  const { decided } = value;
+  if (
+    !isRecord(decided) ||
+    !hasExactKeys(decided, decidedKeys) ||
+    !Array.isArray(value.standardReasons) ||
+    value.standardReasons.length > maximumStandardReasons ||
+    !Array.isArray(value.brainReasons) ||
+    value.brainReasons.length > maximumBrainReasons
+  ) {
+    throw new Error("Invalid sourcing feedback shape.");
+  }
+  const runCount = readCount(value.runCount);
+  const approved = readCounts(decided.approved);
+  const rejected = readCounts(decided.rejected);
+  const customCounts = readCounts(value.customCounts);
+  const standardReasons = value.standardReasons.map((reason: unknown) => {
+    if (
+      !isRecord(reason) ||
+      !hasExactKeys(reason, standardReasonKeys) ||
+      typeof reason.code !== "string" ||
+      !standardReasonCodes.has(reason.code)
+    ) {
+      throw new Error("Invalid standard reason.");
+    }
+    return Object.freeze({
+      code: reason.code,
+      counts: readCounts(reason.counts),
+    });
+  });
+  const brainReasons = value.brainReasons.map((reason: unknown) => {
+    if (!isRecord(reason) || !hasExactKeys(reason, brainReasonKeys)) {
+      throw new Error("Invalid Role Brain reason.");
+    }
+    const text = readText(reason.text, maximumBrainReasonTextLength);
+    if (text.trim() === "") throw new Error("Invalid Role Brain reason text.");
+    return Object.freeze({
+      counts: readCounts(reason.counts),
+      itemId: readUuid(reason.itemId),
+      text,
+    });
+  });
+  const codes = standardReasons.map((reason) => reason.code);
+  const items = brainReasons.map((reason) => reason.itemId);
+  // A rejection can cite several reasons, so the reasons of all kinds can total
+  // more than the rejections. Each single reason and the custom reasons are cited
+  // at most once per rejection, so none can exceed the rejections of its split.
+  const withinRejected = (
+    counts: Readonly<{ agentBatch: number; oneByOne: number }>,
+  ) =>
+    counts.agentBatch <= rejected.agentBatch &&
+    counts.oneByOne <= rejected.oneByOne;
+  if (
+    runCount < 1 ||
+    new Set(codes).size !== codes.length ||
+    new Set(items).size !== items.length ||
+    !withinRejected(customCounts) ||
+    !standardReasons.every((reason) => withinRejected(reason.counts)) ||
+    !brainReasons.every((reason) => withinRejected(reason.counts))
+  ) {
+    throw new Error("Sourcing feedback counts do not add up.");
+  }
+  return Object.freeze({
+    brainReasons: Object.freeze(brainReasons),
+    customCounts,
+    decided: Object.freeze({ approved, rejected }),
+    packId: readUuid(value.packId),
+    runCount,
+    standardReasons: Object.freeze(standardReasons),
+  });
+}
+
+export function createAgentSourcingFeedbackRepository(
+  execute: AgentSourcingReadQueryExecutor,
+  createError: () => Error = () =>
+    new Error("Agent sourcing feedback database unavailable."),
+): AgentSourcingFeedbackPort {
+  return Object.freeze({
+    async loadAgentSourcingFeedback(
+      command: AgentSourcingFeedbackCommand,
+    ): Promise<AgentSourcingFeedbackOutcome> {
+      try {
+        if (
+          !isActorWellFormed(command) ||
+          !canonicalUuidPattern.test(command.conversationId) ||
+          !canonicalUuidPattern.test(command.roleId) ||
+          (command.runId !== null && !canonicalUuidPattern.test(command.runId))
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows =
+          await execute`select outcome, feedback_json as "feedbackJson"
+          from private.load_agent_sourcing_feedback(
+            ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+            ${command.conversationId}::uuid, ${command.roleId}::uuid,
+            ${command.runId}::uuid)`;
+        if (!Array.isArray(rows) || rows.length !== 1) {
+          throw new Error("Invalid sourcing feedback result.");
+        }
+        const row: unknown = rows[0];
+        if (
+          !isRecord(row) ||
+          !hasExactKeys(row, feedbackQueryKeys) ||
+          typeof row.outcome !== "string"
+        ) {
+          throw new Error("Invalid sourcing feedback result shape.");
+        }
+        if (row.outcome !== "loaded") {
+          if (!feedbackRefusals.has(row.outcome) || row.feedbackJson !== null) {
+            throw new Error("Invalid sourcing feedback refusal.");
+          }
+          return Object.freeze({
+            outcome: row.outcome as Exclude<
+              AgentSourcingFeedbackOutcome["outcome"],
+              "loaded"
+            >,
+          });
+        }
+        const feedback = readFeedback(row.feedbackJson);
+        if (
+          command.runId !== null &&
+          feedback.packId !== command.runId.toLowerCase()
+        ) {
+          throw new Error("Sourcing feedback is not the run asked for.");
+        }
+        return Object.freeze({ feedback, outcome: "loaded" as const });
       } catch {
         throw createError();
       }

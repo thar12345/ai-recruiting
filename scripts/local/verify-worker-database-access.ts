@@ -1,4 +1,3 @@
-import { verifyHeyReachExportDatabaseAccess } from "./verify-heyreach-export-database-access.ts";
 import { verifyEnrichmentConnectionDatabaseAccess } from "./verify-enrichment-connection-database-access.ts";
 import { randomUUID } from "node:crypto";
 import { verifyEnrichmentDatabaseAccess } from "./verify-enrichment-database-access.ts";
@@ -14,6 +13,7 @@ import {
 import { Client, DatabaseError } from "pg";
 
 import {
+  cleanUpWithoutOutranking,
   describeCaughtDiagnostic,
   diagnosticValue,
 } from "./cleanup-diagnostics.ts";
@@ -876,6 +876,138 @@ async function readGlobalConnection(
       found: `${rows.length} rows`,
     });
   return rows[0] ?? null;
+}
+
+async function verifyClientMailboxSettlement(
+  owner: Client,
+  worker: Database,
+  fixture: SendingSyncFixture,
+): Promise<void> {
+  const invitationId = randomUUID();
+  const sessionId = randomUUID();
+  const claimToken = randomUUID();
+  const correlationId = randomUUID();
+  let failureInFlight = false;
+  try {
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.client_mailbox_invitations (
+         id, company_id, email, first_name, last_name, title,
+         token_hash, admin_token_hash, status, created_by_member_id, correlation_id
+       ) values ($1::uuid, $2::uuid, $3::text, 'Synthetic', 'Client', 'Recruiter',
+         repeat(replace($1::text, '-', ''), 2),
+         repeat(replace($4::text, '-', ''), 2), 'connecting', $5::uuid, $6::uuid)`,
+      [
+        invitationId,
+        fixture.companyId,
+        `client@${fixture.domainName}`,
+        sessionId,
+        fixture.memberId,
+        correlationId,
+      ],
+    );
+    const inserted = await owner.query<{ provider_connection_id: string }>(
+      `insert into app.client_mailbox_oauth_sessions (
+         id, invitation_id, provider_connection_id, correlation_id,
+         operation, status, claim_token, claimed_at
+       ) select $1, $2, connection_row.id, $3, 'initialize', 'claimed', $4,
+         pg_catalog.transaction_timestamp() ${globalInstantlyConnection}
+       returning provider_connection_id::text`,
+      [sessionId, invitationId, correlationId, claimToken],
+    );
+    await owner.query("commit");
+    const providerConnectionId = inserted.rows[0]?.provider_connection_id;
+    if (inserted.rowCount !== 1 || providerConnectionId === undefined)
+      fail("client_mailbox_fixture_connection");
+    const claim = {
+      id: sessionId,
+      claimToken,
+      correlationId,
+      providerConnectionId,
+      providerWorkspaceId: null,
+      operation: "initialize" as const,
+      sessionId: null,
+      email: null,
+    };
+    const result = {
+      outcome: "rejected" as const,
+      errorCode: "access_denied",
+      kind: "unauthorized" as const,
+      retryable: false,
+      retryAfterMs: null,
+    };
+    // Use the actual Prisma-backed worker: a pg-only test cannot detect a
+    // void result failing to deserialize after its transaction has committed.
+    await worker.settleClientMailboxWork(claim, result);
+    await worker.settleClientMailboxWork(claim, result);
+    const rows = await readAsMigrator<{ settled_once: boolean }>(
+      owner,
+      `select s.status='settled' and s.claim_token is null
+         and s.completed_at is not null and s.result_code='failed'
+         and i.status='failed' and i.lock_version=1
+         and (select count(*) from app.audit_events
+           where resource_id=s.id and action='client_mailbox.provider_settled')=1
+         as settled_once
+       from app.client_mailbox_oauth_sessions s
+       join app.client_mailbox_invitations i on i.id=s.invitation_id
+       where s.id=$1::uuid`,
+      [sessionId],
+    );
+    if (rows.length !== 1 || rows[0]?.settled_once !== true)
+      fail("client_mailbox_settlement_returns_and_persists_once");
+  } catch (caught) {
+    failureInFlight = true;
+    await owner.query("rollback");
+    throw caught;
+  } finally {
+    await cleanUpWithoutOutranking(
+      async () => {
+        await owner.query("begin");
+        try {
+          // Audit evidence is immutable; only this synthetic session's rows
+          // are removed, following the worker foundation cleanup convention.
+          await owner.query("set local session_replication_role = replica");
+          await owner.query("set local role provena_migrator");
+          await owner.query(
+            "delete from app.audit_events where resource_type='client_mailbox_session' and resource_id=$1::uuid",
+            [sessionId],
+          );
+          await owner.query(
+            "delete from app.client_mailbox_oauth_sessions where id=$1::uuid",
+            [sessionId],
+          );
+          await owner.query(
+            "delete from app.client_mailbox_invitations where id=$1::uuid",
+            [invitationId],
+          );
+          await owner.query("commit");
+        } catch (caught) {
+          await owner.query("rollback");
+          throw caught;
+        }
+        const rows = await readAsMigrator<{ absent: boolean }>(
+          owner,
+          `select not exists(select 1 from app.client_mailbox_oauth_sessions where id=$1::uuid)
+             and not exists(select 1 from app.client_mailbox_invitations where id=$2::uuid)
+             and not exists(select 1 from app.audit_events where resource_id=$1::uuid)
+             as absent`,
+          [sessionId, invitationId],
+        );
+        if (rows[0]?.absent !== true) fail("client_mailbox_fixture_removed");
+      },
+      {
+        failureInFlight,
+        report: (found) =>
+          console.error(
+            formatWorkerFoundationRefusal("cleanup_client_mailbox_settlement", {
+              expected: "cleanup to complete",
+              found,
+            }),
+          ),
+      },
+    );
+  }
 }
 
 async function countMappingsFor(
@@ -1833,10 +1965,6 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       localWebDatabaseUrl,
       localWorkerDatabaseUrl,
     );
-    await verifyHeyReachExportDatabaseAccess(
-      resolveLocalDatabaseConnectionUrl(),
-      localWebDatabaseUrl,
-    );
     await verifyEnrichmentDatabaseAccess(
       resolveLocalDatabaseConnectionUrl(),
       localWebDatabaseUrl,
@@ -1849,6 +1977,7 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     );
     await verifyProviderEffects(owner, worker, createProviderEffectSubjectId);
     await verifySendingSync(owner, worker, sendingSyncFixture);
+    await verifyClientMailboxSettlement(owner, worker, sendingSyncFixture);
     await verifyProvisioning(owner, worker, provisioningFixture);
     await requireWebLoginRefused(web);
     await requireReadyTopology(prepared.session.runtime);

@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { LinkedInControlInventoryIncompleteError } from "@provena/application";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -7,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   dismissUnmatchedReply: vi.fn(),
+  reviewHistoricalReply: vi.fn(),
   inboxEnabled: vi.fn(),
   linkUnmatchedReply: vi.fn(),
   logError: vi.fn(),
@@ -38,6 +40,7 @@ vi.mock("./triage-runtime-availability.server", () => ({
 
 import {
   dismissUnmatchedReplyAction,
+  reviewHistoricalReplyAction,
   linkUnmatchedReplyAction,
   searchUnmatchedLinkCandidatesAction,
 } from "./triage-unmatched-actions";
@@ -412,4 +415,154 @@ describe("dismissUnmatchedReplyAction", () => {
     });
     expectNotRefreshed();
   });
+});
+
+describe("exact-message historical review", () => {
+  const input = {
+    conversationId,
+    replyMessageId,
+    expectedLockVersion: 2,
+    idempotencyKey,
+    decision: { kind: "link", enrollmentId: candidacyId },
+  };
+  it.each([
+    { ...input, actor: member },
+    { ...input, replyMessageId: "bad" },
+    { ...input, decision: { kind: "link", candidacyId } },
+    {
+      ...input,
+      decision: {
+        kind: "link",
+        enrollmentId: candidacyId,
+        roleId: candidacyId,
+      },
+    },
+    { ...input, decision: { kind: "dismiss", note: "x".repeat(2001) } },
+  ])(
+    "rejects malformed or overscoped reviews without a database handle",
+    async (value) => {
+      expect(await reviewHistoricalReplyAction(value)).toEqual({
+        status: "error",
+        code: "invalid",
+      });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+  it("keeps the gate and Member redirect ahead of the database", async () => {
+    mocks.inboxEnabled.mockReturnValue(false);
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "error",
+      code: "not_enabled",
+    });
+    expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+    mocks.inboxEnabled.mockReturnValue(true);
+    const redirect = new Error("NEXT_REDIRECT");
+    mocks.requireActiveMember.mockRejectedValueOnce(redirect);
+    await expect(reviewHistoricalReplyAction(input)).rejects.toBe(redirect);
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+  it("names the exact reply and enrollment and preserves a stored result if refresh fails", async () => {
+    mocks.reviewHistoricalReply.mockResolvedValue({
+      outcome: "reviewed",
+      conversationId: linkedConversationId,
+      triageLockVersion: 3,
+      decision: "link",
+      wasReplayed: false,
+    });
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("refresh unavailable");
+    });
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "reviewed",
+      conversationId: linkedConversationId,
+      triageLockVersion: 3,
+      decision: "link",
+    });
+    expect(mocks.reviewHistoricalReply).toHaveBeenCalledWith({
+      ...input,
+      actor,
+      classifierEnabled: false,
+      correlationId: uuid,
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+  it("trims the dismissal note without choosing the latest message", async () => {
+    mocks.reviewHistoricalReply.mockResolvedValue({
+      outcome: "reviewed",
+      conversationId,
+      triageLockVersion: 3,
+      decision: "dismiss",
+      wasReplayed: false,
+    });
+    await reviewHistoricalReplyAction({
+      ...input,
+      decision: { kind: "dismiss", note: "  historical message only  " },
+    });
+    expect(mocks.reviewHistoricalReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replyMessageId,
+        decision: { kind: "dismiss", note: "historical message only" },
+      }),
+    );
+  });
+  it.each([
+    "not_found",
+    "candidate_not_eligible",
+    "owner_inactive",
+    "idempotency_conflict",
+  ] as const)("maps %s without success", async (outcome) => {
+    mocks.reviewHistoricalReply.mockResolvedValue({ outcome });
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "error",
+      code: outcome,
+    });
+  });
+  it("maps an already-reviewed message to stale", async () => {
+    mocks.reviewHistoricalReply.mockResolvedValue({ outcome: "not_pending" });
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "stale",
+    });
+  });
+  it("preserves the conversation conflict", async () => {
+    mocks.reviewHistoricalReply.mockResolvedValue({
+      outcome: "triage_conflict",
+      triageLockVersion: 8,
+      lastActorDisplayName: "Pat",
+    });
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "conflict",
+      triageLockVersion: 8,
+      lastActorDisplayName: "Pat",
+    });
+  });
+  it("fails closed on unavailable database", async () => {
+    mocks.reviewHistoricalReply.mockRejectedValue(
+      new Error("database unavailable"),
+    );
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "error",
+      code: "unavailable",
+    });
+  });
+  it("retains a historical review when LinkedIn stop scope is incomplete", async () => {
+    mocks.reviewHistoricalReply.mockRejectedValue(
+      new LinkedInControlInventoryIncompleteError(),
+    );
+    expect(await reviewHistoricalReplyAction(input)).toEqual({
+      status: "error",
+      code: "linkedin_control_incomplete",
+    });
+    expectNotRefreshed();
+  });
+});
+
+it("keeps an unmatched reply unlinked when LinkedIn stop scope is incomplete", async () => {
+  mocks.linkUnmatchedReply.mockRejectedValue(
+    new LinkedInControlInventoryIncompleteError(),
+  );
+  expect(await linkUnmatchedReplyAction(linkInput)).toEqual({
+    status: "error",
+    code: "linkedin_control_incomplete",
+  });
+  expectNotRefreshed();
 });

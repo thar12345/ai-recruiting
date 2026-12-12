@@ -326,10 +326,8 @@ export function projectRoleOutreachSetup(
       evaluateSendingInbox(inbox, snapshot.policy, now),
     ),
   );
-  // Only the inboxes this Role holds. An inbox another Role is sending from is
-  // not available to this one: its daily cap is already spoken for.
-  // Every mailbox loaded belongs to this Role: they sit on the Role's own
-  // domain, so there is nothing to filter and no spare to exclude.
+  // The protected reader returns the Role's provisioned inboxes and its active
+  // company-mailbox assignments. Another Role's connection is not capacity.
   const campaignInbox = selectCampaignInbox(inboxes);
   const sendingCapacity = resolveRoleSendingCapacity(inboxes, snapshot.policy);
   const state = deriveOutreachSetupState({

@@ -178,14 +178,17 @@ describe("triage closed sets", () => {
       "intro_not_approved",
       "intro_already_sent",
       "recipient_unverified",
+      "channel_unsupported",
     ]);
     expect(triageReplySendClaimRefusals).toStrictEqual([
+      "mailbox_daily_limit",
       "mailbox_unusable",
       "person_suppressed",
       "provider_disconnected",
       "recipient_unverified",
       "send_expired",
       "thread_closed",
+      "channel_unsupported",
     ]);
     expect(triageReplyProviderEffectName).toBe("instantly_email_reply");
   });
@@ -334,6 +337,7 @@ describe("triage decisions and unmatched replies", () => {
       "role_brain_unapproved",
       "draft_not_usable",
       "draft_already_submitted",
+      "channel_unsupported",
       "idempotency_conflict",
       "invalid_request",
       "not_found",

@@ -71,17 +71,14 @@ describe("CandidateProfileCard", () => {
     expect(within(rows[2]!).getByText("Not confirmed")).toBeVisible();
   });
 
-  it("opens the Sourcing tab on the pack's thread", () => {
+  it("opens the Role's Candidates tab", () => {
     renderWithIntl(
       <CandidateProfileCard model={modelOf(candidateProfileFixture)} />,
     );
 
     expect(
-      screen.getByRole("link", { name: "Open in Sourcing" }),
-    ).toHaveAttribute(
-      "href",
-      `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`,
-    );
+      screen.getByRole("link", { name: "Open on the Candidates tab" }),
+    ).toHaveAttribute("href", `/roles/${ids.roleA1}/candidates`);
   });
 
   it("labels a suppressed candidate and offers no contact action", () => {

@@ -43,6 +43,9 @@ overrides:
   "@opentelemetry/instrumentation-http@>=0.204.0 <0.222.0": "0.222.0"
   # Prisma 7.10 pins a version affected by GHSA-ggr8-5vv4-36mx.
   "@prisma/config@7.10.0>deepmerge-ts": "8.0.2"
+  # Prisma's Effect dependency predates the template-literal ReDoS fix.
+  # GHSA-7589-6fvf-x4pw is patched in Effect 3.22.1.
+  "@prisma/config@7.10.0>effect": "3.22.1"
   # Prisma 7.10 bundles a MySQL driver affected by GHSA-3f6p-5ww8-9rcr. Provena is
   # PostgreSQL-only and never loads it, but the audit gate reads the lockfile.
   "prisma@7.10.0>mysql2": "3.24.2"
@@ -69,10 +72,17 @@ overrides:
   # Inngest's host metrics pull systeminformation below the fixes for
   # GHSA-3f7j-7jwc-fxfj, GHSA-7648-jmwf-vw7j, and GHSA-4vjg-vx72-qq4g.
   "systeminformation@>=5.0.0 <5.33.16": "5.33.16"
-  # GHSA-3g3m-2fjr-6pw4 fixes traversal continuing after cancellation.
-  "glob@>=9.0.0 <14.0.2": "14.0.2"
-  # GHSA-g3hv-75wg-m249 fixes optimizer amplification in modern minimatch.
-  "minimatch@>=9.0.0 <11.0.1": "11.0.1"
+  # GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c fix traversal cancellation
+  # and unbounded brace expansion in ignore patterns.
+  "glob@>=9.0.0 <14.0.6": "14.0.6"
+  # Keep modern minimatch patched for optimizer amplification, quadratic
+  # compilation (GHSA-cf2h-pxjq-68xw), escaping (GHSA-c859-jr93-m5j4),
+  # and shared matcher cache isolation (GHSA-3924-r96c-gp9w).
+  "minimatch@>=7.4.0 <11.0.10": "11.0.10"
+  # Vite pulls in Terser below the fix for GHSA-6jpm-p5cq-9q44.
+  "terser@>=5.0.0 <5.51.3": "5.51.3"
+  # GHSA-w3gc-668g-rf8f fixes Windows command and batch argument handling.
+  "cross-spawn@>=7.0.0 <7.1.1": "7.1.1"
   # The Playwright MCP server ships against a prerelease Playwright with its own
   # Chromium build. Pinning it to the browser suite's Playwright lets agents drive
   # the Chromium that `pnpm test:e2e:install` already installs.
@@ -91,18 +101,11 @@ auditConfig:
     # dependency-audit-contract.test.ts permits only that exact legacy version
     # or patched modern versions, preserving the legacy callable API.
     - GHSA-g3hv-75wg-m249
+    # picomatch 4.0.7 is the newest release and GHSA-fc5q-39xc-vjpf names no
+    # patched version. Its backtracking needs an attacker-chosen glob pattern;
+    # Provena calls no glob matcher, and the only runtime paths (next-intl's
+    # message watcher and @sentry/nextjs's Rollup plugins) match fixed build patterns.
+    - GHSA-fc5q-39xc-vjpf
 
 minimumReleaseAgeExclude:
-  - "@next/env@16.4.1"
-  - "@next/eslint-plugin-next@16.4.1"
-  - "@next/swc-darwin-arm64@16.4.1"
-  - "@next/swc-darwin-x64@16.4.1"
-  - "@next/swc-linux-arm64-gnu@16.4.1"
-  - "@next/swc-linux-arm64-musl@16.4.1"
-  - "@next/swc-linux-x64-gnu@16.4.1"
-  - "@next/swc-linux-x64-musl@16.4.1"
-  - "@next/swc-win32-arm64-msvc@16.4.1"
-  - "@next/swc-win32-x64-msvc@16.4.1"
-  - "eslint-config-next@16.4.1"
-  - "next@16.4.1"
   - openai@7.9.0

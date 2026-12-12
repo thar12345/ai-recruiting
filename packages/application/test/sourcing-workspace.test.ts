@@ -830,6 +830,23 @@ describe("renderSourcingChecklistV2Text", () => {
     );
   });
 
+  it("describes a person_country requirement by its country codes", () => {
+    const text = renderSourcingChecklistV2Text(
+      specV2({
+        requirements: [
+          {
+            allowance: { max: null, min: null },
+            id: "in-country",
+            label: "Located in the US or Canada",
+            origin: "member",
+            rule: { countryCodes: ["US", "CA"], kind: "person_country" },
+          },
+        ],
+      }),
+    );
+    expect(text.criteriaDisplayText).toContain("located in US or CA");
+  });
+
   it("writes the one variant singular", () => {
     expect(
       renderSourcingChecklistV2Text(
@@ -3226,6 +3243,27 @@ describe("sourcing chat threads (PRO-326)", () => {
     );
     expect(result).toEqual({
       error: { code: "sourcing_workspace_thread_limit", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("maps a restore refused because the agent chat has a newer open thread to a conflict", async () => {
+    const result = await restoreSourcingChatThread(
+      port({
+        restoreSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["restoreSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: BigInt(1),
+              outcome: "conversation_thread_open",
+              strategyId,
+            }),
+          ),
+      }),
+      threadCommand,
+    );
+    expect(result).toEqual({
+      error: { code: "sourcing_workspace_conflict", kind: "conflict" },
       ok: false,
     });
   });

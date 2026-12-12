@@ -1,0 +1,3282 @@
+{
+  "schemaVersion": 1,
+  "asOfDateUtc": "2026-11-20",
+  "ruleCases": [
+    {
+      "name": "shrinking: 100 to 90 is exactly 10 percent and true",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-18", 90]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "declineBp": 1000,
+          "anchorMonths": 6,
+          "anchorHeadcount": 100,
+          "nowHeadcount": 90,
+          "scaleBp": null
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: 100 to 91 is 9 percent and false",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-18", 91]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "decline_below_threshold"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a base of 19 is too small to judge",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 19],
+        ["crust", "2026-11-18", 10]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "base_too_small"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a base of 20 is judged",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 20],
+        ["crust", "2026-11-18", 18]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "declineBp": 1000,
+          "anchorHeadcount": 20
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: 100 to 80 is 20 percent and high",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-18", 80]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "high",
+        "evidence": {
+          "declineBp": 2000
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: 100 to 81 is 19 percent and medium",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-18", 81]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "declineBp": 1900
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: the year-old anchor wins when it shows the larger decline",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2025-11-20", 120],
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-18", 95]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "high",
+        "evidence": {
+          "declineBp": 2083,
+          "anchorMonths": 12,
+          "anchorHeadcount": 120
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: growth is a negative decline and false",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-18", 130]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "decline_below_threshold"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a current point older than seven days is no current point",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-12", 80]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_current_point"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a current point exactly seven days old is current",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-13", 80]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "high"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: no anchor near either month is unknown",
+      "kind": "headcount_shrinking",
+      "points": [["crust", "2026-11-18", 80]],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a Crustdata anchor ten days off is used",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-30", 100],
+        ["crust", "2026-11-18", 90]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a Crustdata anchor eleven days off is not",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-31", 100],
+        ["crust", "2026-11-18", 90]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: an Exa anchor three days off is used",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["exa", "2026-05-23", 100],
+        ["exa", "2026-11-19", 90]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: an Exa anchor four days off is not",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["exa", "2026-05-24", 100],
+        ["exa", "2026-11-19", 90]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: Exa wins a tie of day for the current point",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["exa", "2026-05-20", 100],
+        ["exa", "2026-11-19", 90],
+        ["crust", "2026-11-19", 100]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "nowProvider": "exa",
+          "nowHeadcount": 90,
+          "scaleBp": null
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: across providers the Crustdata count is scaled before comparing",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-10", 100],
+        ["exa", "2026-11-10", 90],
+        ["exa", "2026-11-19", 80]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "declineBp": 1111,
+          "anchorHeadcount": 90,
+          "nowHeadcount": 80,
+          "scaleBp": 9000,
+          "pairCount": 1
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a scale of 7400 is out of bounds and unknown",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-10", 100],
+        ["exa", "2026-11-10", 74],
+        ["exa", "2026-11-19", 50]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_scale"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a scale of 7500 is within bounds",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-10", 100],
+        ["exa", "2026-11-10", 75],
+        ["exa", "2026-11-19", 60]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "high",
+        "evidence": {
+          "declineBp": 2000,
+          "anchorHeadcount": 75,
+          "scaleBp": 7500
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a scale of 13333 is within bounds",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-10", 100],
+        ["exa", "2026-11-10", 133],
+        ["exa", "2026-11-19", 100]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "high",
+        "evidence": {
+          "declineBp": 2481,
+          "scaleBp": 13300
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a scale above 13333 is out of bounds",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-10", 100],
+        ["exa", "2026-11-10", 134],
+        ["exa", "2026-11-19", 100]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_scale"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: no pair of days both providers observed is unknown",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["exa", "2026-11-19", 80]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_scale"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: a pair eight days apart is no pair",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-01", 100],
+        ["exa", "2026-11-09", 90],
+        ["exa", "2026-11-19", 80]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_scale"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "shrinking: the scale is the median of the most recent pairs",
+      "kind": "headcount_shrinking",
+      "points": [
+        ["crust", "2026-05-20", 100],
+        ["crust", "2026-11-12", 100],
+        ["exa", "2026-11-12", 80],
+        ["crust", "2026-11-05", 100],
+        ["exa", "2026-11-05", 90],
+        ["crust", "2026-10-29", 100],
+        ["exa", "2026-10-29", 100],
+        ["exa", "2026-11-19", 60]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "high",
+        "evidence": {
+          "scaleBp": 9000,
+          "pairCount": 3,
+          "anchorHeadcount": 90,
+          "declineBp": 3333
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: 24 months since a series B with 20 percent growth is true",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "occurredOn": "2026-11-20",
+        "evidence": {
+          "roundMonths": 24,
+          "growthBp": 2000,
+          "anchorHeadcount": 100,
+          "peakHeadcount": 120
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: 23 months since the round is too recent",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-21", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-21",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "round_too_recent"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: 60 months since the round is still true",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2021-11-20", 100],
+        ["crust", "2022-06-01", 130]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2021-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "occurredOn": "2023-11-20",
+        "evidence": {
+          "roundMonths": 60
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: 61 months since the round is too old",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2021-10-20", 100],
+        ["crust", "2022-06-01", 130]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2021-10-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "round_too_old"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: growth of 19.99 percent is below the threshold",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 10000],
+        ["crust", "2026-01-15", 11999]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "growth_below_threshold"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: growth of exactly 20 percent is enough",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 10000],
+        ["crust", "2026-01-15", 12000]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "growthBp": 2000
+        },
+        "occurredOn": "2026-11-20"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a round that was a post IPO equity round is false",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "post_ipo_equity",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "round_token"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a private equity round is false",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "private_equity",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "round_token"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a debt round is false",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "debt_financing",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "round_token"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a seed round counts",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "seed",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "occurredOn": "2026-11-20"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a listed company is false",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": "2025-03-01",
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "listed"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a company with a live acquired signal is false",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "kind": "acquired",
+          "origin": "news_research",
+          "strength": "medium",
+          "occurredOn": "2026-06-01",
+          "endedOn": null,
+          "lastConfirmedOn": null,
+          "isLive": true,
+          "dedupeKey": "acquired:2026-06-01",
+          "functionKey": null
+        }
+      ],
+      "expected": {
+        "state": "false",
+        "reason": "acquired"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: an acquired signal that has faded does not stop the rule",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "kind": "acquired",
+          "origin": "news_research",
+          "strength": "medium",
+          "occurredOn": "2024-10-01",
+          "endedOn": null,
+          "lastConfirmedOn": null,
+          "isLive": false,
+          "dedupeKey": "acquired:2024-10-01",
+          "functionKey": null
+        }
+      ],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "occurredOn": "2026-11-20"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: no snapshot is unknown",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_snapshot"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a snapshot 31 days old is stale and unknown",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-10-20",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_snapshot"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a snapshot 30 days old is fresh",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-10-21",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "occurredOn": "2026-11-20"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: no round date is unknown",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": null,
+        "fundingTotalUsd": null
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_round"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: no round token is unknown",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": null,
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": null
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_round"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: no headcount near the round is unknown",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2025-06-01", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: a base below 20 is no anchor",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-20", 19],
+        ["crust", "2026-01-15", 40]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: an anchor ten days from the round is used",
+      "kind": "stalled_funding",
+      "points": [
+        ["crust", "2024-11-30", 100],
+        ["crust", "2026-01-15", 120]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "occurredOn": "2026-11-20"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: headcount only before the round cannot show growth",
+      "kind": "stalled_funding",
+      "points": [["crust", "2024-11-20", 100]],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "stalled: Exa points can show the growth too",
+      "kind": "stalled_funding",
+      "points": [
+        ["exa", "2024-11-20", 100],
+        ["exa", "2026-01-15", 125]
+      ],
+      "funding": {
+        "snapshotOn": "2026-11-19",
+        "lastRoundToken": "series_b",
+        "lastRoundOn": "2024-11-20",
+        "fundingTotalUsd": 50000000
+      },
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "provider": "exa"
+        },
+        "occurredOn": "2026-11-20"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: 100 to 130 is exactly 30 percent and true",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-20", 100],
+        ["crust", "2023-05-20", 130]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "low",
+        "evidence": {
+          "growthBp": 3000,
+          "startHeadcount": 100,
+          "endHeadcount": 130
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: 100 to 129 is 29 percent and false",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-20", 100],
+        ["crust", "2023-05-20", 129]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "growth_below_threshold"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: 100 to 160 is 60 percent and medium",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-20", 100],
+        ["crust", "2023-05-20", 160]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "growthBp": 6000
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: 100 to 159 is 59 percent and low",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-20", 100],
+        ["crust", "2023-05-20", 159]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "low",
+        "evidence": {
+          "growthBp": 5900
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: history that does not reach the start is unknown",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2023-05-20", 130],
+        ["crust", "2026-11-18", 150]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_start_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: no point near the end is unknown",
+      "kind": "vesting_cohort",
+      "points": [["crust", "2022-05-20", 100]],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "no_end_anchor"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: a start of 19 people is too small to judge",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-20", 19],
+        ["crust", "2023-05-20", 30]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "unknown",
+        "reason": "base_too_small"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: a shrink is false",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-20", 100],
+        ["crust", "2023-05-20", 80]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "false",
+        "reason": "growth_below_threshold"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: an anchor ten days off is used",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-30", 100],
+        ["crust", "2023-05-10", 130]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "low"
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "vesting: across providers the Crustdata count is scaled",
+      "kind": "vesting_cohort",
+      "points": [
+        ["crust", "2022-05-20", 100],
+        ["exa", "2023-05-20", 117],
+        ["crust", "2026-11-10", 100],
+        ["exa", "2026-11-10", 90]
+      ],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "expected": {
+        "state": "true",
+        "strength": "low",
+        "evidence": {
+          "growthBp": 3000,
+          "scaleBp": 9000,
+          "pairCount": 1,
+          "startHeadcount": 90,
+          "endHeadcount": 117
+        }
+      },
+      "enrichment": null,
+      "functionKey": null
+    },
+    {
+      "name": "raise: a round 5 months 30 days old is true and dated its own day",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-11-01",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [
+          {
+            "announcedOn": "2026-05-21",
+            "roundType": "series_b",
+            "amountUsd": 30000000
+          }
+        ],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "roundOn": "2026-05-21",
+          "roundType": "series_b",
+          "roundMonths": 5,
+          "amountUsd": 30000000
+        },
+        "occurredOn": "2026-05-21"
+      }
+    },
+    {
+      "name": "raise: a round exactly 6 whole months old is false",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-11-01",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [
+          {
+            "announcedOn": "2026-05-20",
+            "roundType": "series_b",
+            "amountUsd": 30000000
+          }
+        ],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "false",
+        "reason": "round_too_old"
+      }
+    },
+    {
+      "name": "raise: stored rounds that are all old are false and not unknown",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-11-01",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [
+          {
+            "announcedOn": "2024-01-10",
+            "roundType": "series_b",
+            "amountUsd": 30000000
+          },
+          {
+            "announcedOn": "2023-02-01",
+            "roundType": "seed",
+            "amountUsd": 30000000
+          }
+        ],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "false",
+        "reason": "round_too_old"
+      }
+    },
+    {
+      "name": "raise: no stored round is false",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-11-01",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "false",
+        "reason": "no_stored_round"
+      }
+    },
+    {
+      "name": "raise: no enrichment is unknown",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": null,
+      "functionKey": null,
+      "expected": {
+        "state": "unknown",
+        "reason": "no_enrichment"
+      }
+    },
+    {
+      "name": "raise: a series last stored 63 days ago is stale and unknown",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-09-18",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [
+          {
+            "announcedOn": "2026-10-01",
+            "roundType": "series_b",
+            "amountUsd": 30000000
+          }
+        ],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "unknown",
+        "reason": "enrichment_stale"
+      }
+    },
+    {
+      "name": "raise: a series last stored 62 days ago is still fresh",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-09-19",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [
+          {
+            "announcedOn": "2026-10-01",
+            "roundType": "series_b",
+            "amountUsd": 30000000
+          }
+        ],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "roundOn": "2026-10-01",
+          "roundType": "series_b",
+          "roundMonths": 1,
+          "amountUsd": 30000000
+        },
+        "occurredOn": "2026-10-01"
+      }
+    },
+    {
+      "name": "raise: a round dated after the evaluation day is ignored",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-11-01",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [
+          {
+            "announcedOn": "2026-11-25",
+            "roundType": "series_b",
+            "amountUsd": 30000000
+          },
+          {
+            "announcedOn": "2026-08-01",
+            "roundType": "seed",
+            "amountUsd": null
+          }
+        ],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "roundOn": "2026-08-01",
+          "roundType": "seed",
+          "roundMonths": 3,
+          "amountUsd": null
+        },
+        "occurredOn": "2026-08-01"
+      }
+    },
+    {
+      "name": "raise: two rounds on one day take the least round type",
+      "kind": "recent_raise",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": "2026-11-01",
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": null,
+        "fundingRounds": [
+          {
+            "announcedOn": "2026-09-01",
+            "roundType": "seed",
+            "amountUsd": 30000000
+          },
+          {
+            "announcedOn": "2026-09-01",
+            "roundType": "angel",
+            "amountUsd": 30000000
+          }
+        ],
+        "functionHeadcount": [],
+        "openJobs": []
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "roundOn": "2026-09-01",
+          "roundType": "angel",
+          "roundMonths": 2,
+          "amountUsd": 30000000
+        },
+        "occurredOn": "2026-09-01"
+      }
+    },
+    {
+      "name": "team: sales 40 to 34 is exactly 15 percent against a company down 5 percent and medium",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 34
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "anchorMonth": "2026-04-01",
+          "teamBase": 40,
+          "teamNow": 34,
+          "declineBp": 1500,
+          "companyBase": 140,
+          "companyNow": 129,
+          "companyDeclineBp": 785
+        }
+      }
+    },
+    {
+      "name": "team: sales 40 to 28 is 30 percent and high",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 28
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "true",
+        "strength": "high",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "anchorMonth": "2026-04-01",
+          "teamBase": 40,
+          "teamNow": 28,
+          "declineBp": 3000,
+          "companyBase": 140,
+          "companyNow": 123,
+          "companyDeclineBp": 1214
+        }
+      }
+    },
+    {
+      "name": "team: sales 50 to 43 is 14 percent and false",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 50
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 43
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "false",
+        "reason": "decline_below_threshold"
+      }
+    },
+    {
+      "name": "team: a base of 9 is too small",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 9
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 5
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "false",
+        "reason": "team_too_small"
+      }
+    },
+    {
+      "name": "team: a base of 10 is judged",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 10
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 8
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "anchorMonth": "2026-04-01",
+          "teamBase": 10,
+          "teamNow": 8,
+          "declineBp": 2000,
+          "companyBase": 110,
+          "companyNow": 103,
+          "companyDeclineBp": 636
+        }
+      }
+    },
+    {
+      "name": "team: a company that shrank within 5 points of the team is false",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 34
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 90
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "false",
+        "reason": "company_shrinking"
+      }
+    },
+    {
+      "name": "team: a team with no point in the newest month is unknown",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "unknown",
+        "reason": "team_not_reported"
+      }
+    },
+    {
+      "name": "team: a team with no point at the anchor month is unknown",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 34
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "unknown",
+        "reason": "no_anchor"
+      }
+    },
+    {
+      "name": "team: two labels of one function are summed",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 20
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 17
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales Operations",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 20
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales Operations",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 17
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "anchorMonth": "2026-04-01",
+          "teamBase": 40,
+          "teamNow": 34,
+          "declineBp": 1500,
+          "companyBase": 140,
+          "companyNow": 129,
+          "companyDeclineBp": 785
+        }
+      }
+    },
+    {
+      "name": "team: a label present in one month only is left out of both sums",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 34
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales Abroad",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 10
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "anchorMonth": "2026-04-01",
+          "teamBase": 40,
+          "teamNow": 34,
+          "declineBp": 1500,
+          "companyBase": 140,
+          "companyNow": 129,
+          "companyDeclineBp": 785
+        }
+      }
+    },
+    {
+      "name": "team: an other label counts only in the company figure",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 34
+          },
+          {
+            "functionKey": "other",
+            "providerLabel": "Miscellaneous",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "other",
+            "providerLabel": "Miscellaneous",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 100
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "true",
+        "strength": "medium",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "anchorMonth": "2026-04-01",
+          "teamBase": 40,
+          "teamNow": 34,
+          "declineBp": 1500,
+          "companyBase": 140,
+          "companyNow": 134,
+          "companyDeclineBp": 428
+        }
+      }
+    },
+    {
+      "name": "team: an other label that shrank makes the company shrink as much",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 34
+          },
+          {
+            "functionKey": "other",
+            "providerLabel": "Miscellaneous",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "other",
+            "providerLabel": "Miscellaneous",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 60
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "false",
+        "reason": "company_shrinking"
+      }
+    },
+    {
+      "name": "team: another function's drop does not raise sales",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 40
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 60
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "false",
+        "reason": "decline_below_threshold"
+      }
+    },
+    {
+      "name": "team: engineering is judged by its own label",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 40
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 60
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "engineering",
+      "expected": {
+        "state": "true",
+        "strength": "high",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "anchorMonth": "2026-04-01",
+          "teamBase": 100,
+          "teamNow": 60,
+          "declineBp": 4000,
+          "companyBase": 140,
+          "companyNow": 100,
+          "companyDeclineBp": 2857
+        }
+      }
+    },
+    {
+      "name": "team: a series last stored 63 days ago is stale and unknown",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-09-18",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 28
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "unknown",
+        "reason": "enrichment_stale"
+      }
+    },
+    {
+      "name": "team: no enrichment is unknown",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": null,
+      "functionKey": "sales",
+      "expected": {
+        "state": "unknown",
+        "reason": "no_enrichment"
+      }
+    },
+    {
+      "name": "team: a newest month observed more than 62 days ago is unknown",
+      "kind": "function_shrinking",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": "2026-11-01",
+        "openJobsStoredOn": null,
+        "fundingRounds": [],
+        "functionHeadcount": [
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-03-01",
+            "observedOn": "2026-03-31",
+            "headcount": 40
+          },
+          {
+            "functionKey": "sales",
+            "providerLabel": "Sales",
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "headcount": 28
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-03-01",
+            "observedOn": "2026-03-31",
+            "headcount": 100
+          },
+          {
+            "functionKey": "engineering",
+            "providerLabel": "Engineering",
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "headcount": 95
+          }
+        ],
+        "openJobs": []
+      },
+      "functionKey": "sales",
+      "expected": {
+        "state": "unknown",
+        "reason": "no_current_point"
+      }
+    },
+    {
+      "name": "slowdown: open jobs from an average of 20 to 10 is exactly 50 percent and true",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 10
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "true",
+        "strength": "low",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "averageMonths": 6,
+          "averageOpenJobs": 20,
+          "openJobs": 10,
+          "dropBp": 5000
+        }
+      }
+    },
+    {
+      "name": "slowdown: a drop of 49 percent is false",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 34
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 33
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 33
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 33
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 33
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 34
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 17
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "false",
+        "reason": "drop_below_threshold"
+      }
+    },
+    {
+      "name": "slowdown: a 6 month average of 9 is below the minimum",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 9
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 9
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 9
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 9
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 9
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 9
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 3
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "false",
+        "reason": "average_below_minimum"
+      }
+    },
+    {
+      "name": "slowdown: a 6 month average of 10 is judged",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 10
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 10
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 10
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 10
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 10
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 10
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 5
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "true",
+        "strength": "low",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "averageMonths": 6,
+          "averageOpenJobs": 10,
+          "openJobs": 5,
+          "dropBp": 5000
+        }
+      }
+    },
+    {
+      "name": "slowdown: a missing month in the average is unknown",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 10
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "unknown",
+        "reason": "no_history"
+      }
+    },
+    {
+      "name": "slowdown: a live company-wide hiring freeze makes it false",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [
+        {
+          "id": "00000000-0000-4000-8000-0000000000f1",
+          "kind": "hiring_freeze",
+          "origin": "news_research",
+          "strength": "medium",
+          "occurredOn": "2026-10-01",
+          "endedOn": null,
+          "lastConfirmedOn": null,
+          "isLive": true,
+          "dedupeKey": "hiring_freeze:2026-10-01",
+          "functionKey": null
+        }
+      ],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 10
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "false",
+        "reason": "hiring_freeze_live"
+      }
+    },
+    {
+      "name": "slowdown: a hiring freeze that has faded no longer suppresses it",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [
+        {
+          "id": "00000000-0000-4000-8000-0000000000f1",
+          "kind": "hiring_freeze",
+          "origin": "news_research",
+          "strength": "medium",
+          "occurredOn": "2026-05-20",
+          "endedOn": null,
+          "lastConfirmedOn": null,
+          "isLive": true,
+          "dedupeKey": "hiring_freeze:2026-05-20",
+          "functionKey": null
+        }
+      ],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 10
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "true",
+        "strength": "low",
+        "evidence": {
+          "periodMonth": "2026-10-01",
+          "averageMonths": 6,
+          "averageOpenJobs": 20,
+          "openJobs": 10,
+          "dropBp": 5000
+        }
+      }
+    },
+    {
+      "name": "slowdown: a series last stored 63 days ago is stale and unknown",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-09-18",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-09-01",
+            "observedOn": "2026-09-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-10-01",
+            "observedOn": "2026-10-31",
+            "openJobs": 10
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "unknown",
+        "reason": "enrichment_stale"
+      }
+    },
+    {
+      "name": "slowdown: no enrichment is unknown",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": null,
+      "functionKey": null,
+      "expected": {
+        "state": "unknown",
+        "reason": "no_enrichment"
+      }
+    },
+    {
+      "name": "slowdown: a newest month observed more than 62 days ago is unknown",
+      "kind": "hiring_slowdown",
+      "points": [],
+      "funding": null,
+      "listedOn": null,
+      "signals": [],
+      "enrichment": {
+        "fundingStoredOn": null,
+        "functionHeadcountStoredOn": null,
+        "openJobsStoredOn": "2026-11-01",
+        "fundingRounds": [],
+        "functionHeadcount": [],
+        "openJobs": [
+          {
+            "periodMonth": "2026-04-01",
+            "observedOn": "2026-04-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-05-01",
+            "observedOn": "2026-05-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-06-01",
+            "observedOn": "2026-06-30",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-07-01",
+            "observedOn": "2026-07-31",
+            "openJobs": 20
+          },
+          {
+            "periodMonth": "2026-08-01",
+            "observedOn": "2026-08-31",
+            "openJobs": 20
+          }
+        ]
+      },
+      "functionKey": null,
+      "expected": {
+        "state": "unknown",
+        "reason": "no_current_point"
+      }
+    }
+  ],
+  "livenessCases": [
+    {
+      "name": "layoffs 8 months 30 days old is live under a 9 month fade",
+      "kind": "layoffs",
+      "occurredOn": "2026-02-21",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "layoffs at 9 whole months has faded",
+      "kind": "layoffs",
+      "occurredOn": "2026-02-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": false
+    },
+    {
+      "name": "layoffs one day short of 9 months on a month end is live",
+      "kind": "layoffs",
+      "occurredOn": "2026-02-28",
+      "endedOn": null,
+      "asOf": "2026-11-27",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a six month fade from the 31st is still live on the last day of the sixth month",
+      "kind": "hiring_freeze",
+      "occurredOn": "2026-05-31",
+      "endedOn": null,
+      "asOf": "2026-11-30",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a six month fade from the 31st has faded on the first day after it",
+      "kind": "hiring_freeze",
+      "occurredOn": "2026-05-31",
+      "endedOn": null,
+      "asOf": "2026-12-01",
+      "fadeMonths": null,
+      "expected": false
+    },
+    {
+      "name": "a data rule signal that is open never fades",
+      "kind": "headcount_shrinking",
+      "occurredOn": "2020-01-01",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a data rule signal ended on the day is not live",
+      "kind": "headcount_shrinking",
+      "occurredOn": "2026-11-01",
+      "endedOn": "2026-11-20",
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": false
+    },
+    {
+      "name": "a data rule signal ended tomorrow is still live today",
+      "kind": "headcount_shrinking",
+      "occurredOn": "2026-11-01",
+      "endedOn": "2026-11-21",
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "an event dated tomorrow is not live",
+      "kind": "layoffs",
+      "occurredOn": "2026-11-21",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": false
+    },
+    {
+      "name": "an event dated today is live",
+      "kind": "layoffs",
+      "occurredOn": "2026-11-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a fade of 12 months brings a 9 month old signal back",
+      "kind": "layoffs",
+      "occurredOn": "2026-02-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": 12,
+      "expected": true
+    },
+    {
+      "name": "a fade of 6 months drops a 7 month old signal",
+      "kind": "layoffs",
+      "occurredOn": "2026-04-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": 6,
+      "expected": false
+    },
+    {
+      "name": "a leadership arrival 8 months 30 days old is live under the 9 month policy fade",
+      "kind": "leadership_arrival",
+      "occurredOn": "2026-02-21",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a leadership arrival at 9 whole months has faded",
+      "kind": "leadership_arrival",
+      "occurredOn": "2026-02-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": false
+    },
+    {
+      "name": "a tender offer 5 months 30 days old is live under the 6 month policy fade",
+      "kind": "tender_offer",
+      "occurredOn": "2026-05-21",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": true
+    },
+    {
+      "name": "a tender offer at 6 whole months has faded",
+      "kind": "tender_offer",
+      "occurredOn": "2026-05-20",
+      "endedOn": null,
+      "asOf": "2026-11-20",
+      "fadeMonths": null,
+      "expected": false
+    }
+  ],
+  "scoreCases": [
+    {
+      "name": "acquired medium at month 0 is the floor",
+      "signals": [
+        {
+          "kind": "acquired",
+          "strength": "medium",
+          "occurredOn": "2026-11-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 10
+    },
+    {
+      "name": "acquired medium at month 6 is three quarters up",
+      "signals": [
+        {
+          "kind": "acquired",
+          "strength": "medium",
+          "occurredOn": "2026-05-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 15
+    },
+    {
+      "name": "acquired medium at the peak month 12 is the full weight",
+      "signals": [
+        {
+          "kind": "acquired",
+          "strength": "medium",
+          "occurredOn": "2025-11-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 20
+    },
+    {
+      "name": "acquired medium at month 23 is back near the floor",
+      "signals": [
+        {
+          "kind": "acquired",
+          "strength": "medium",
+          "occurredOn": "2024-12-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 11
+    },
+    {
+      "name": "acquired medium at month 24 has faded and adds nothing",
+      "signals": [
+        {
+          "kind": "acquired",
+          "strength": "medium",
+          "occurredOn": "2024-11-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 0
+    },
+    {
+      "name": "acquired high at the peak month adds 30",
+      "signals": [
+        {
+          "kind": "acquired",
+          "strength": "high",
+          "occurredOn": "2025-11-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 30
+    },
+    {
+      "name": "acquired low at month 0 is never below 5",
+      "signals": [
+        {
+          "kind": "acquired",
+          "strength": "low",
+          "occurredOn": "2026-11-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 5
+    },
+    {
+      "name": "a layoffs signal 8 months 30 days old adds its weight",
+      "signals": [
+        {
+          "kind": "layoffs",
+          "strength": "medium",
+          "occurredOn": "2026-02-21",
+          "functionKey": null
+        }
+      ],
+      "expected": 20
+    },
+    {
+      "name": "a layoffs signal at 9 whole months adds nothing",
+      "signals": [
+        {
+          "kind": "layoffs",
+          "strength": "medium",
+          "occurredOn": "2026-02-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 0
+    },
+    {
+      "name": "weights add up across kinds",
+      "signals": [
+        {
+          "kind": "layoffs",
+          "strength": "low",
+          "occurredOn": "2026-10-01",
+          "functionKey": null
+        },
+        {
+          "kind": "hiring_freeze",
+          "strength": "medium",
+          "occurredOn": "2026-10-01",
+          "functionKey": null
+        },
+        {
+          "kind": "leadership_exits",
+          "strength": "high",
+          "occurredOn": "2026-10-01",
+          "functionKey": null
+        }
+      ],
+      "expected": 60
+    },
+    {
+      "name": "a chief executive arrival and a completed tender offer add their weights",
+      "signals": [
+        {
+          "kind": "leadership_arrival",
+          "strength": "high",
+          "occurredOn": "2026-10-01",
+          "functionKey": null
+        },
+        {
+          "kind": "tender_offer",
+          "strength": "medium",
+          "occurredOn": "2026-10-01",
+          "functionKey": null
+        }
+      ],
+      "expected": 50
+    },
+    {
+      "name": "no signal scores zero",
+      "signals": [],
+      "expected": 0
+    },
+    {
+      "name": "a high team signal with a medium layoff scores only the layoff",
+      "signals": [
+        {
+          "kind": "function_shrinking",
+          "strength": "high",
+          "occurredOn": "2026-11-10",
+          "functionKey": "sales"
+        },
+        {
+          "kind": "layoffs",
+          "strength": "medium",
+          "occurredOn": "2026-11-01",
+          "functionKey": null
+        }
+      ],
+      "expected": 20
+    },
+    {
+      "name": "a leadership arrival that names a function adds nothing",
+      "signals": [
+        {
+          "kind": "leadership_arrival",
+          "strength": "medium",
+          "occurredOn": "2026-11-10",
+          "functionKey": "sales"
+        }
+      ],
+      "expected": 0
+    },
+    {
+      "name": "a recent raise and a hiring slowdown add their strengths",
+      "signals": [
+        {
+          "kind": "recent_raise",
+          "strength": "medium",
+          "occurredOn": "2026-10-01",
+          "functionKey": null
+        },
+        {
+          "kind": "hiring_slowdown",
+          "strength": "low",
+          "occurredOn": "2026-11-20",
+          "functionKey": null
+        }
+      ],
+      "expected": 30
+    }
+  ]
+}

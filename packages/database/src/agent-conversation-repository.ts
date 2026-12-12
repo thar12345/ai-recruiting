@@ -33,6 +33,7 @@ import type {
   BeginAgentToolCallResult,
   CompleteAgentTurnResult,
   FailAgentTurnResult,
+  FindAgentConversationForRoleResult,
   ListAgentConversationsResult,
   LoadAgentConversationHeadResult,
   LoadAgentConversationResult,
@@ -954,6 +955,25 @@ function readLoadHead(value: unknown): LoadAgentConversationHeadResult {
   return Object.freeze({ outcome });
 }
 
+const findForRoleKeys = ["outcome", "conversationId"] as const;
+const findForRoleRefusals = [
+  "actor_forbidden",
+  "invalid_request",
+  "role_not_found",
+] as const;
+
+function readFindForRole(value: unknown): FindAgentConversationForRoleResult {
+  const row = onlyRow(value, findForRoleKeys);
+  if (row.outcome === "loaded")
+    return Object.freeze({
+      outcome: "loaded",
+      conversationId: nullable(row.conversationId, readUuid),
+    });
+  const outcome = refusal(findForRoleRefusals, row.outcome);
+  allNull(row, ["conversationId"]);
+  return Object.freeze({ outcome });
+}
+
 const redactionKeys = ["clearedProviderStates", "redactedToolCalls"] as const;
 
 function readRedaction(
@@ -1152,6 +1172,14 @@ export function createAgentConversationRepository(
             ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
             ${c.conversationId}::uuid)`,
         readLoadHead,
+      ),
+    findAgentConversationForRole: (c) =>
+      run(
+        () => execute`select outcome, conversation_id as "conversationId"
+          from private.find_agent_conversation_for_role(
+            ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
+            ${c.roleId}::uuid)`,
+        readFindForRole,
       ),
     loadAgentTurnAudit: (c) =>
       run(

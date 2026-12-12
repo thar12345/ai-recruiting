@@ -60,7 +60,9 @@ All runbooks below are hosted. Each also names its local-safe steps (rehearsals 
 | scoped-sending-health-and-adoption    | `references/scoped-sending-health-and-adoption.md`    | Scoped grant, campaign adoption, staging health refresh, local calendar          | yes    |
 | staging-ready-pool-admission          | `references/staging-ready-pool-admission.md`          | Staging needs three candidates approved on a Role                                | yes    |
 | member-bootstrap                      | `references/member-bootstrap.md`                      | First Member for an environment; local Members; hosted sign-in activation        | yes    |
-| chat-pilot-enrollment                 | `references/chat-pilot-enrollment.md`                 | Enroll or withdraw a Member in the chat pilot; local prompt activation           | yes    |
+| chat-rollout                          | `references/chat-rollout.md`                          | Enroll or withdraw a pilot Member; switch the chat to everyone; row counts       | yes    |
+| autonomous-sourcing-policy            | `references/autonomous-sourcing-policy.md`            | Change a tuning number of the autonomous sourcing engine; read the settings      | yes    |
+| autonomous-judge-replay               | `references/autonomous-judge-replay.md`               | Estimate, request or read a judge prompt replay against past Member decisions    | yes    |
 | triage-enablement                     | `references/triage-enablement.md`                     | Enabling Triage gates, an open Triage task flag, reopening a dismissed reply     | yes    |
 | batched-releases                      | `references/batched-releases.md`                      | Activate, pause or repair automatic staging-to-production batches                | yes    |
 | failed-application-release            | `references/failed-application-release.md`            | A staging or production release run failed or was cancelled                      | yes    |

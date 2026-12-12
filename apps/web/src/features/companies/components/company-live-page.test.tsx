@@ -22,6 +22,7 @@ describe("CompanyLivePage", () => {
           status: "active",
         }}
         brain={<section aria-label="brain-slot" />}
+        clientStage={<section aria-label="client-stage-slot" />}
         roles={<section aria-label="roles-slot" />}
         dataUse={<section aria-label="data-use-slot" />}
         operations={<section aria-label="operations-slot" />}
@@ -36,6 +37,7 @@ describe("CompanyLivePage", () => {
     ).toBeVisible();
     expect(screen.getByText("AS")).toBeVisible();
     expect(screen.getByLabelText("brain-slot")).toBeInTheDocument();
+    expect(screen.getByLabelText("client-stage-slot")).toBeInTheDocument();
     expect(screen.getByLabelText("roles-slot")).toBeInTheDocument();
     expect(screen.getByLabelText("data-use-slot")).toBeInTheDocument();
     expect(screen.getByLabelText("operations-slot")).toBeInTheDocument();

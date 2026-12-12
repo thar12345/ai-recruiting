@@ -1,3 +1,5 @@
+import englishMessages from "../messages/en.json";
+
 import { expect, test } from "./authenticated-test";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { waitForLandmark } from "./landmarks";
@@ -69,7 +71,9 @@ test("OS10–14: five stored task kinds, scoped navigation, chase copy and rever
     /^Hi, .* Could you take a look when you get a moment\?$/u,
   );
   const tasksLink = page
-    .getByRole("navigation", { name: "Primary navigation" })
+    .getByRole("navigation", {
+      name: englishMessages.Product.Chat.shell.sidebar.moreNavigationLabel,
+    })
     .getByRole("link", { name: /^My Tasks, \d+ open$/u });
   await expect(tasksLink).toBeVisible();
   const before = await tasksLink.getAttribute("aria-label");

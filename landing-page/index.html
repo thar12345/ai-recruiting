@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0e1c2a" />
+    <title>Provena | The AI-native recruiting firm</title>
+    <meta
+      name="description"
+      content="Provena is the AI-native recruiting firm. Study the past. Read the present. Predict your next hire."
+    />
+    <link rel="canonical" href="https://useprovena.ai/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Provena" />
+    <meta property="og:url" content="https://useprovena.ai/" />
+    <meta
+      property="og:title"
+      content="Provena | Illuminate talent. Predict the move."
+    />
+    <meta
+      property="og:description"
+      content="The AI-native recruiting firm. Meet candidates who want to meet you."
+    />
+    <meta
+      property="og:image"
+      content="https://useprovena.ai/landing-assets/assets/night-sky-share.jpg"
+    />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Provena. Illuminate talent. Predict the move."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="icon"
+      href="/landing-assets/assets/provena-orbital-mark-black.svg"
+      type="image/svg+xml"
+      sizes="any"
+      media="(prefers-color-scheme: light)"
+    />
+    <link
+      rel="icon"
+      href="/landing-assets/assets/provena-orbital-mark-white.svg"
+      type="image/svg+xml"
+      sizes="any"
+      media="(prefers-color-scheme: dark)"
+    />
+    <link
+      rel="preload"
+      href="/landing-assets/assets/figtree.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/landing-assets/assets/portal-night-still.webp"
+      as="image"
+    />
+    <link
+      rel="stylesheet"
+      href="/landing-assets/styles.css?v=recruiting-firm"
+    />
+    <script src="/landing-assets/site.js?v=recruiting-firm" defer></script>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="#top">
+        <img
+          src="/landing-assets/assets/provena-orbital-mark-black.svg"
+          alt=""
+          width="36"
+          height="36"
+        />
+        <span>Provena</span>
+      </a>
+      <button
+        class="button"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="start"
+        data-open-search
+        disabled
+      >
+        {{startSearch}}
+      </button>
+    </header>
+    <main id="main">
+      <div class="hero-story">
+        <section class="inset hero" aria-labelledby="hero-title">
+          <div class="hero-art" aria-hidden="true">
+            <canvas class="hero-portal"></canvas>
+          </div>
+          <div class="hero-panel">
+            <h1 id="hero-title">Illuminate talent.<br />Predict the move.</h1>
+            <p class="hero-subtitle">The AI-native recruiting firm</p>
+          </div>
+          <a class="hero-more" href="#intel">See more</a>
+        </section>
+
+        <div class="hero-destination">
+          <section
+            class="introduction"
+            id="intel"
+            aria-labelledby="intel-title"
+            tabindex="-1"
+          >
+            <a class="introduction-back" href="#top">{{goBack}}</a>
+            <div class="introduction-copy">
+              <p class="introduction-kicker">{{introductionKicker}}</p>
+              <h2 id="intel-title">
+                <span>{{introductionTitlePast}}</span>
+                <span>{{introductionTitlePresent}}</span>
+                <span>{{introductionTitleFuture}}</span>
+              </h2>
+              <p class="introduction-description">
+                {{introductionDescription}}
+              </p>
+            </div>
+            <div class="intelligence-display">
+              <button
+                class="intelligence-globe"
+                hidden
+                type="button"
+                aria-label="Provena globe"
+                aria-description="Drag left or right to turn the globe. Use the left and right arrow keys to select a card, or press Space to pause or resume rotation."
+                aria-controls="globe-cards"
+                aria-pressed="false"
+              >
+                <canvas aria-hidden="true"></canvas>
+              </button>
+              <div
+                class="intelligence-cards"
+                id="globe-cards"
+                role="group"
+                aria-label="How Provena works"
+                tabindex="0"
+              >
+                <div class="intelligence-card-controls" hidden>
+                  <svg
+                    class="intelligence-card-progress"
+                    viewBox="0 0 36 36"
+                    role="progressbar"
+                    aria-label="Current card display time"
+                    aria-valuemin="0"
+                    aria-valuenow="0"
+                    focusable="false"
+                  >
+                    <circle
+                      class="intelligence-card-progress-fill"
+                      cx="18"
+                      cy="18"
+                      r="16"
+                      pathLength="1"
+                      stroke-dasharray="1"
+                      stroke-dashoffset="1"
+                    ></circle>
+                  </svg>
+                  <button
+                    class="intelligence-card-playback"
+                    type="button"
+                    aria-label="Pause card rotation"
+                    aria-controls="globe-cards"
+                  ></button>
+                </div>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Past · Career paths
+                  </h3>
+                  <p class="intelligence-card-metric">
+                    Who succeeded in roles like yours
+                  </p>
+                  <p class="intelligence-card-description">
+                    We study the careers of people who thrived in this exact
+                    role, at companies like yours.
+                  </p>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">Past · Your team</h3>
+                  <p class="intelligence-card-metric">
+                    What great looks like at your company
+                  </p>
+                  <p class="intelligence-card-description">
+                    The people you’ve hired, and why you chose them. We learn
+                    your bar before we search.
+                  </p>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Present · Talent pools
+                  </h3>
+                  <p class="intelligence-card-metric">
+                    Where that talent sits today
+                  </p>
+                  <p class="intelligence-card-description">
+                    One live talent graph across 100M+ careers shows exactly
+                    which teams have it.
+                  </p>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Present · Live signals
+                  </h3>
+                  <p class="intelligence-card-metric">
+                    What’s changing right now
+                  </p>
+                  <p class="intelligence-card-description">
+                    Funding, layoffs, leadership changes and vesting cliffs,
+                    streamed daily across 93K+ companies.
+                  </p>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Future · Move prediction
+                  </h3>
+                  <p class="intelligence-card-metric">Who’s about to move</p>
+                  <p class="intelligence-card-description">
+                    Our prediction model scores who is ready to leave long
+                    before they update a profile.
+                  </p>
+                </article>
+                <article class="intelligence-card">
+                  <h3 class="intelligence-card-category">
+                    Future · Your match
+                  </h3>
+                  <p class="intelligence-card-metric">
+                    Who will say yes to you
+                  </p>
+                  <p class="intelligence-card-description">
+                    We match their story to yours, so the people we reach
+                    actually want this job.
+                  </p>
+                </article>
+                <div
+                  class="intelligence-card-dots"
+                  role="group"
+                  aria-label="Choose a card"
+                  hidden
+                ></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section
+        class="intelligence-engine"
+        id="intelligence-engine"
+        aria-labelledby="engine-title"
+      >
+        <div class="engine-copy">
+          <h2 id="engine-title">{{engineTitle}}</h2>
+          <p class="section-description">{{engineDescription}}</p>
+        </div>
+        <div class="engine-visual">
+          <ul class="engine-sources" aria-label="{{engineInputs}}">
+            <li><span>{{engineFit}}</span><code>{{engineFitDetail}}</code></li>
+            <li>
+              <span>{{engineWillingness}}</span
+              ><code>{{engineWillingnessDetail}}</code>
+            </li>
+            <li>
+              <span>{{engineDecisions}}</span
+              ><code>{{engineDecisionsDetail}}</code>
+            </li>
+          </ul>
+          <div class="engine-wires" aria-hidden="true">
+            <span class="engine-wire-branches"></span>
+            <span class="engine-wire-arrow"></span>
+          </div>
+          <div class="engine-graph">
+            <h3>{{engineName}}</h3>
+            <p><code>{{engineFormula}}</code></p>
+          </div>
+          <div class="engine-wires engine-wires-to-prompt" aria-hidden="true">
+            <span class="engine-wire-arrow"></span>
+          </div>
+          <p class="engine-prompt">
+            <span class="engine-prompt-text">{{engineOutput}}</span>
+          </p>
+        </div>
+      </section>
+
+      <section
+        id="agent-demo"
+        class="agent-demo"
+        aria-labelledby="agent-demo-title"
+      >
+        <div class="agent-demo-intro">
+          <h2 id="agent-demo-title">{{agentsTitle}}</h2>
+          <p>{{agentsDescription}}</p>
+        </div>
+        <div class="agent-demo-console">
+          <div class="agent-demo-clients">
+            <span id="agent-client-label">Works inside</span>
+            <ul aria-labelledby="agent-client-label" role="list">
+              <li>
+                <img
+                  src="/landing-assets/assets/slack-icon.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Slack
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/gmail-mark.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Gmail
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/google-calendar-mark.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Google Calendar
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/cal-com-mark.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Cal.com
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/linkedin-mark.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />LinkedIn
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/ashby-mark.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Ashby
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/lever-mark.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Lever
+              </li>
+              <li>
+                <img
+                  src="/landing-assets/assets/greenhouse-mark.webp"
+                  width="18"
+                  height="18"
+                  alt=""
+                />Greenhouse
+              </li>
+              <li class="agent-demo-more">and more</li>
+            </ul>
+          </div>
+          <!-- The people, companies and scores below are fictional. The page
+               owner chose to show them without an "Illustrative" label. -->
+          <div class="agent-demo-panel">
+            <div class="agent-demo-examples">
+              <article
+                class="agent-demo-example"
+                id="agent-demo-signals"
+                data-step="Talent intelligence"
+                aria-label="Talent intelligence"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">
+                    Where should we look for a founding AE?
+                  </p>
+                </div>
+                <p class="agent-demo-status">Provena · Talent intelligence</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >Market scan</span
+                    >
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="Talent intelligence result"
+                  ><code class="agent-demo-response">2,140 AEs fit your profile.
+The best sit on three teams:
+
+Northline   VP of Sales just left
+Alder       down round last month
+Fieldwork   vesting cliff in 6 weeks</code><span class="agent-demo-note">Your kind of AE, on teams that just gave them a reason to leave.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-sourcing"
+                data-step="Sourcing agent"
+                aria-label="Sourcing agent"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">Who’s worth talking to?</p>
+                </div>
+                <p class="agent-demo-status">Provena · Sourcing agent</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >Shortlist</span
+                    >
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="Sourcing agent result"
+                  ><code class="agent-demo-response">412 profiles reviewed in depth
+12 strong fits, open to a move
+
+               Fit   Ready to move
+Jordan Reyes   94    82
+Sofia Kim      91    74
++ 10 more</code><span class="agent-demo-note">Approve or pass on each one. Every decision sharpens the next shortlist.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-outreach"
+                data-step="Outreach agent"
+                aria-label="Outreach agent"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">Reach out to Jordan.</p>
+                </div>
+                <p class="agent-demo-status">Provena · Outreach agent</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >Email from Nina Patel, CEO</span
+                    >
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="Outreach agent result"
+                  ><code class="agent-demo-response">To: Jordan Reyes
+Subject: Building sales from zero
+
+Jordan, you built outbound from zero
+at Northline. That’s the whole job
+here, with founding equity to match.
+Worth a quick chat this week?</code><span class="agent-demo-note">Written in your voice, sent in your name. Follow-ups are already scheduled.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-replies"
+                data-step="Reply agent"
+                aria-label="Reply agent"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">Any replies?</p>
+                </div>
+                <p class="agent-demo-status">Provena · Reply agent</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >Inbox</span
+                    >
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="Reply agent result"
+                  ><code class="agent-demo-response">48 people reached
+17 replied
+
+ 9  not now, closed politely
+ 3  had questions, answered
+ 5  want to talk to you</code><span class="agent-demo-note">You only meet the five who said yes.</span></pre>
+                </div>
+              </article>
+              <article
+                class="agent-demo-example"
+                id="agent-demo-booking"
+                data-step="Scheduling agent"
+                aria-label="Scheduling agent"
+              >
+                <div class="agent-demo-prompt">
+                  <p class="agent-demo-query">Book Jordan in with me.</p>
+                </div>
+                <p class="agent-demo-status">Provena · Scheduling agent</p>
+                <div class="agent-demo-output">
+                  <div class="agent-demo-output-header">
+                    <span class="agent-demo-endpoint"
+                      ><span
+                        class="intelligence-terminal-lights"
+                        aria-hidden="true"
+                      ></span
+                      >Calendar</span
+                    >
+                  </div>
+                  <pre
+                    tabindex="0"
+                    role="region"
+                    aria-label="Scheduling agent result"
+                  ><code class="agent-demo-response">Jordan Reyes × Nina Patel
+Thursday, 3:00 PM · 30 min
+
+✓ Invite on both calendars
+✓ Brief on Jordan posted in Slack
+✓ Ashby updated</code><span class="agent-demo-note">All you do is show up.</span></pre>
+                </div>
+              </article>
+            </div>
+          </div>
+          <nav class="agent-demo-selectors" aria-label="What our agents do">
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-signals"
+              aria-label="Signals, Talent intelligence"
+            >
+              <span class="agent-demo-path">Signals</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-sourcing"
+              aria-label="Sourcing, Sourcing agent"
+            >
+              <span class="agent-demo-path">Sourcing</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-outreach"
+              aria-label="Outreach, Outreach agent"
+            >
+              <span class="agent-demo-path">Outreach</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-replies"
+              aria-label="Replies, Reply agent"
+            >
+              <span class="agent-demo-path">Replies</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+            <a
+              class="agent-demo-selector"
+              href="#agent-demo-booking"
+              aria-label="Booking, Scheduling agent"
+            >
+              <span class="agent-demo-path">Booking</span>
+              <span class="agent-demo-progress" aria-hidden="true"
+                ><span></span
+              ></span>
+            </a>
+          </nav>
+        </div>
+      </section>
+
+      <section class="results" aria-labelledby="results-title">
+        <h2 id="results-title">{{resultsTitle}}</h2>
+        <dl class="results-grid">
+          <div>
+            <dt>{{resultCostLabel}}</dt>
+            <dd>60%</dd>
+            <dd class="results-note">{{resultCostNote}}</dd>
+          </div>
+          <div>
+            <dt>{{resultSpeedLabel}}</dt>
+            <dd>3×</dd>
+            <dd class="results-note">{{resultSpeedNote}}</dd>
+          </div>
+          <div>
+            <dt>{{resultRetentionLabel}}</dt>
+            <dd>98%</dd>
+            <dd class="results-note">{{resultRetentionNote}}</dd>
+          </div>
+        </dl>
+        <p class="results-pricing">{{resultsPricing}}</p>
+      </section>
+
+      <div class="closing">
+        <div class="closing-content">
+          <section class="search-cta" aria-labelledby="search-cta-title">
+            <div class="search-cta-copy">
+              <h2 id="search-cta-title">{{closingTitle}}</h2>
+              <p>{{closingDescription}}</p>
+            </div>
+            <button
+              class="button"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="start"
+              data-open-search
+              disabled
+            >
+              {{startSearch}}
+            </button>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <dialog class="search-dialog" id="start" aria-labelledby="search-title">
+      <button
+        class="search-dialog-close"
+        type="button"
+        aria-label="{{closeSearch}}"
+        data-close-search
+      >
+        ×
+      </button>
+      <h2 id="search-title">{{startSearch}}</h2>
+      <form
+        class="search-form"
+        method="post"
+        aria-labelledby="search-title"
+        hidden
+      >
+        <label
+          >{{searchName}}
+          <input
+            name="name"
+            autocomplete="name"
+            maxlength="100"
+            required
+            autofocus
+        /></label>
+        <label
+          >{{searchEmail}}
+          <input
+            name="email"
+            type="email"
+            autocomplete="email"
+            maxlength="254"
+            required
+        /></label>
+        <label
+          >{{searchWebsite}}
+          <input
+            name="website"
+            type="url"
+            autocomplete="url"
+            placeholder="https://"
+            maxlength="250"
+        /></label>
+        <button class="button request-button" type="submit">
+          {{startSearch}}
+        </button>
+        <p
+          class="search-request-status"
+          role="status"
+          data-submitting="{{searchSubmitting}}"
+          data-received="{{searchReceived}}"
+          data-invalid="{{searchInvalid}}"
+          data-rate-limited="{{searchRateLimited}}"
+          data-unavailable="{{searchUnavailable}}"
+        ></p>
+      </form>
+    </dialog>
+
+    <footer class="site-footer" id="footer">
+      <div class="footer-wave" aria-hidden="true"></div>
+      <div class="footer-content">
+        <div class="footer-top">
+          <div>
+            <p class="footer-tagline">{{footerTagline}}</p>
+            <small>© 2026 Provena</small>
+          </div>
+          <div class="footer-links">
+            <a class="footer-sign-in" href="/privacy">{{privacyPolicy}}</a>
+            <a class="footer-sign-in" href="/login">{{memberSignIn}}</a>
+          </div>
+        </div>
+        <div class="footer-brand">
+          <img
+            src="/landing-assets/assets/provena-orbital-mark-black.svg"
+            alt="Provena"
+            width="46"
+            height="46"
+          />
+        </div>
+        <div class="footer-bottom">
+          <div class="footer-wordmark" aria-hidden="true">Provena</div>
+          <div class="footer-socials">
+            <span
+              ><img src="/brand/footer-x.png" alt="X" width="22" height="22"
+            /></span>
+            <span
+              ><img
+                src="/brand/footer-linkedin.png"
+                alt="LinkedIn"
+                width="22"
+                height="22"
+            /></span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

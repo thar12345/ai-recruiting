@@ -8,6 +8,7 @@ Contents:
 - CI workflow (`ci.yml`)
 - Database workflow (`database.yml`)
 - Regression workflow (`regression.yml`)
+- PR readiness workflow (`pr-readiness.yml`)
 - What local runs cannot prove
 - Change classification
 
@@ -17,7 +18,7 @@ Contents:
 
 - `check:database:core` has exactly the `pnpm` steps of the Database workflow. The first step is `local:setup`. The steps before the second and third `local:setup` are `test:candidate-stage-concurrency` (which follows `test:candidate-review-concurrency --confirm-disposable-local`) and `db:drift`. The last step is `test:slack-decision-concurrency`. The fast workflow's `foundation` job does not contain `backup:recovery:smoke` or `test:integration`.
 - `check:foundation` is `check` followed by the exact steps of the Regression workflow. Its first 15 steps equal the Database workflow's first 15. The rest are `local:setup`, `test:sending-observation-concurrency`, `backup:recovery:smoke`, `local:setup`, `test:integration`, `test:enrollment-control-concurrency`, `test:triage-acceptance`, `test:slack-decision-concurrency`.
-- The Regression workflow has `schedule` and `workflow_dispatch` triggers and runs `pnpm test:e2e:ci`.
+- The Regression workflow has `schedule` and `workflow_dispatch` triggers. Its browser matrix runs `pnpm test:e2e:ci:production` and `pnpm test:e2e:ci:gates` independently, with `max-parallel: 2`, `fail-fast: false`, a 75-minute limit per job and lane-specific artifacts. The groups partition all eight configs exactly once; the root wrappers retain both preflights and one provider-free build each. The sequential `pnpm test:e2e:ci` entry builds once and invokes both groups.
 
 So these sequences are contracts. A change to `package.json` scripts or to a workflow must change the other side in the same diff, and this test must pass (`pnpm test:scripts`).
 
@@ -55,16 +56,22 @@ The `foundation` job's last step needs the GitHub-owned database. Locally, `pnpm
 
 The clean-tree check means a local lane must not leave tracked or untracked files behind. Run `git status --short` after a stateful run.
 
+## PR readiness workflow (`.github/workflows/pr-readiness.yml`)
+
+Runs on pull request events only. Its `readiness` job (Readiness section) checks the PR body's Readiness section against the diff. The local equivalent is `pnpm pr:readiness -- --body-file <file> --base <base>` on the body saved to a file. `pnpm check` runs the checker's tests, not the check.
+
 ## Regression workflow (`.github/workflows/regression.yml`)
 
 Runs nightly on a schedule and on `workflow_dispatch`.
 
-| Job                                     | Runs                                                                                                                                 | Local equivalent                                     |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `foundation` (Full database regression) | The steps after `check` in `check:foundation`, with Playwright Chromium installed before `test:integration`, then a clean-tree check | `pnpm check:foundation`                              |
-| `browser` (Full browser regression)     | `local:setup`, `test:e2e:install`, `pnpm test:e2e:ci`                                                                                | `pnpm test:e2e` (all lanes) after `pnpm local:setup` |
+| Job                                                       | Runs                                                                                                                                 | Local equivalent                                                       |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `foundation` (Full database regression)                   | The steps after `check` in `check:foundation`, with Playwright Chromium installed before `test:integration`, then a clean-tree check | `pnpm check:foundation`                                                |
+| `browser` (Full browser regression, production and gates) | Each runner: `local:setup`, `test:e2e:install`, then `pnpm test:e2e:ci:production` or `pnpm test:e2e:ci:gates`                       | `pnpm test:e2e:ci` (both groups sequentially) after `pnpm local:setup` |
 
-`test:e2e:ci` runs `build:test` first, then the production, publish, sending-release, Slack, Triage, Triage reply-gate-off and development lanes (`apps/web/package.json`). `test:e2e` runs the same lane set through `@provena/web`.
+`test:e2e:ci` runs `build:test` once, then the production group and gates group (`apps/web/package.json`). Production contains only `playwright.config.ts`. Gates runs publish, sending-release, Slack, Triage, Triage reply-gate-off, chat-everyone and development, in that order. `test:e2e` runs the same suite set through `@provena/web` in its existing local order.
+
+The CI groups have separate GitHub runners and local databases. Each root group command runs the port preflight and empty-Member guard, then its own provider-free build. Suites within each group stay sequential with one Playwright worker and unchanged retries, flaky-test failures and server-start timeouts. A failed group does not cancel the other. Each uploads reports and raw results as `regression-browser-<lane>-<run_attempt>`, including on failure. Keep local runs sequential against the shared stack.
 
 ## What local runs cannot prove
 

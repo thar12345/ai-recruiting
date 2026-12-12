@@ -7,6 +7,7 @@ import type {
 } from "@provena/application";
 import {
   candidatePipelineStates,
+  type CandidacyOrigin,
   type CandidatePipelineState,
 } from "@provena/domain";
 
@@ -119,27 +120,29 @@ export function candidatesHref(
   return `/roles/${roleId}/candidates${search === "" ? "" : `?${search}`}` as Route;
 }
 
-/** The Sourcing tab opened on one chat. */
-export function foundByHref(roleId: string, threadId: string): Route {
-  return `/roles/${roleId}/sourcing?thread=${threadId}` as Route;
-}
-
 /**
- * Where a candidacy came from, as the screen words it: a chat (linked by its
- * title, or by the untitled placeholder), an import with no chat title, or no
- * search at all.
+ * Where a candidacy came from, as the screen words it: the autonomous engine
+ * (tagged, and the stored origin wins over any search), a chat (by its title,
+ * or by the untitled placeholder), an import with no chat title, or no search
+ * at all.
  */
 export type CandidateFoundByView =
+  | Readonly<{ kind: "autonomous" }>
   | Readonly<{ kind: "chat"; threadId: string; title: string | null }>
   | Readonly<{ kind: "import" }>
   | Readonly<{ kind: "none" }>;
 
 const noFoundBy: CandidateFoundByView = Object.freeze({ kind: "none" });
 const importFoundBy: CandidateFoundByView = Object.freeze({ kind: "import" });
+const autonomousFoundBy: CandidateFoundByView = Object.freeze({
+  kind: "autonomous",
+});
 
 export function toCandidateFoundByView(
   foundBy: RoleCandidateFoundBy | null,
+  origin: CandidacyOrigin,
 ): CandidateFoundByView {
+  if (origin === "autonomous_sourcing") return autonomousFoundBy;
   if (foundBy === null) return noFoundBy;
   if (foundBy.source === "linkedin_url_import" && foundBy.title === null) {
     return importFoundBy;
@@ -195,7 +198,7 @@ export function toRoleCandidatesView(
           candidacyId: row.candidacyId,
           currentCompanyName: row.currentCompanyName,
           currentTitle: row.currentTitle,
-          foundBy: toCandidateFoundByView(row.foundBy),
+          foundBy: toCandidateFoundByView(row.foundBy, row.origin),
           fullName: row.fullName,
           linkedinOnly: row.linkedinOnly,
           score: row.score === null ? null : Number(row.score),

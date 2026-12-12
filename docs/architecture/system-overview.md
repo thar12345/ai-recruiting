@@ -70,14 +70,14 @@ rules are in `apps/web/eslint.config.mjs`.
 
 ## Runtime topology
 
-| Process         | Role                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------- |
-| Web app         | Product UI, server actions, `POST /api/chat/turns`, `POST /api/slack/events`, probes. |
-| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders API.                    |
-| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.                      |
-| Inngest         | Durable function runtime. Holds no business state.                                    |
-| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                                        |
-| AWS             | Backup storage only. No runtime receives AWS credentials.                             |
+| Process         | Role                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Web app         | Product UI, server actions, `POST /api/chat/turns`, `POST /api/slack/events`, probes.                               |
+| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders and company-lookup APIs, the OAuth sign-in endpoints. |
+| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.                                                    |
+| Inngest         | Durable function runtime. Holds no business state.                                                                  |
+| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                                                                      |
+| AWS             | Backup storage only. No runtime receives AWS credentials.                                                           |
 
 How the parts talk:
 
@@ -93,17 +93,40 @@ How the parts talk:
 - Inngest to workflows: signed callbacks to `/api/inngest`, served by
   `apps/workflows/src/app/api/inngest/route.ts`.
 - Web to OpenAI: the agent chat turn only. See [agent-chat.md](agent-chat.md).
-- Web to workflows: one synchronous internal call,
-  `apps/web/src/lib/workflows/sending-orders-client.ts`. It reaches
-  `apps/workflows/src/app/api/internal/sending-orders/route.ts` with a bearer
-  `INTERNAL_SERVICE_TOKEN`.
+- Web to workflows: two synchronous internal calls, each with a bearer
+  `INTERNAL_SERVICE_TOKEN`. `apps/web/src/lib/workflows/sending-orders-client.ts`
+  reaches `apps/workflows/src/app/api/internal/sending-orders/route.ts`, and
+  `apps/web/src/lib/workflows/company-lookup-client.ts` reaches
+  `apps/workflows/src/app/api/internal/company-lookup/route.ts`, which runs the
+  agent chat's company search. The web holds no Exa key and never reaches the
+  provider.
 - Slack to web: signed events and interactions at `/api/slack/events`. See
   [slack-client-approval.md](slack-client-approval.md).
 - Instantly to workflows: webhooks at `/api/webhooks/instantly/[connectionPublicId]`.
   The handler stores the delivery before any processing. See
   [outreach-and-sending.md](outreach-and-sending.md).
+- Assistants to workflows: OAuth discovery, client registration, authorize, token
+  and revoke under `MCP_PUBLIC_ORIGIN`, served by the routes in
+  `apps/workflows/src/app/.well-known` and `apps/workflows/src/app/oauth`. Every
+  route answers 404 unless `MCP_CONNECT_ENABLED` is exactly `1`. The authorize
+  route redirects the browser to the web consent path
+  `APP_ORIGIN/connect/mcp/authorize/<handle>`. See
+  [client-connect.md](client-connect.md#oauth-sign-in-for-assistants).
+- Assistants to workflows: tool calls at `MCP_PUBLIC_ORIGIN/mcp`, served by
+  `apps/workflows/src/app/mcp/route.ts` over Streamable HTTP for the 2026-07-28
+  and the 2025-era revisions with no session. Each call carries a bearer token
+  that resolves to one connection and one Company, and the route answers 404
+  unless `MCP_CONNECT_ENABLED` is exactly `1`. The route uses the
+  `@modelcontextprotocol/server` package. See
+  [client-connect-mcp-endpoint.md](client-connect-mcp-endpoint.md).
 - Workflows to providers: OpenAI, Instantly, Crustdata and Slack, called only
-  from Inngest steps through adapters wired in the Inngest route. See
+  from Inngest steps through adapters wired in the Inngest route. There are two
+  exceptions, both outside any Inngest step, once per request and never retried.
+  Exa company search for the agent chat is called by the company-lookup route
+  after the shared Exa gate admits it and a worker door records the dispatch. The
+  OAuth authorize route reads a client's metadata document from the URL the
+  client names, over a bounded, DNS-pinned, redirect-free fetch that finishes
+  before any database door runs. See
   [providers-and-integrations.md](providers-and-integrations.md).
 
 Both apps are stateless. Configuration and the Inngest client are built per
@@ -122,7 +145,7 @@ Loaders are `packages/config/src/web-server.ts` and
 
 | Class                     | Names                                                                                                                                                     |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity and origins      | `APP_ENV`, `APP_VERSION`, `APP_ORIGIN`, `WORKFLOWS_ORIGIN`, `WORKFLOWS_INTERNAL_BASE_URL`, `LOG_LEVEL`                                                    |
+| Identity and origins      | `APP_ENV`, `APP_VERSION`, `APP_ORIGIN`, `WORKFLOWS_ORIGIN`, `MCP_PUBLIC_ORIGIN` (both apps), `WORKFLOWS_INTERNAL_BASE_URL`, `LOG_LEVEL`                   |
 | Database                  | `DATABASE_URL` (web), `WORKER_DATABASE_URL` (workflows)                                                                                                   |
 | Browser public            | `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SENTRY_DSN`                                       |
 | Inngest                   | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `INNGEST_SIGNING_KEY_FALLBACK`, `INNGEST_DEV`, `INNGEST_BASE_URL`                                             |
@@ -150,11 +173,27 @@ Gate names, all parsed as the exact string `1` in
 - `TRIAGE_INBOX_ENABLED`, `TRIAGE_CLASSIFIER_ENABLED`,
   `TRIAGE_REPLY_SEND_ENABLED`.
 - `SLACK_CLIENT_APPROVAL_ENABLED`.
+- `AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED`, web and workflows. While it is off the web refuses to move a Role to
+  the Role personas mode before the database is reached, and no worker job reads it yet. See
+  [autonomous-sourcing.md](autonomous-sourcing.md).
+- `MCP_CONNECT_ENABLED`, workflows only. With `MCP_PUBLIC_ORIGIN` and
+  `MCP_OAUTH_REDIRECT_ALLOWLIST` it turns on the OAuth sign-in routes. Any other
+  value fails configuration, and a configuration that fails to load leaves the
+  routes answering 404. It is not in readiness.
+- `MARKET_REFRESH_ENABLED`, workflows only. With `EXA_API_KEY` it lets the daily market refresh queue and send
+  Exa company lookups, which spend money unattended. It is not in readiness. See
+  [market-company-snapshots.md](market-company-snapshots.md). With `OPENAI_API_KEY` it lets the daily market news
+  research queue and make research calls, which spend money unattended. See
+  [market-news-research.md](market-news-research.md). The daily evaluation of the market signals does not need it.
+- `TALENT_INTELLIGENCE_ENABLED`, workflows only. Without it `reserveTalentIntelligenceSpend` answers `gate_closed`, so
+  no talent intelligence job makes a paid call. Jobs that compute from stored data still run. It is not in readiness.
+  See [talent-intelligence.md](talent-intelligence.md).
 - `SENDING_AUTHORITY_POLICY` with `SENDING_SCOPED_GRANT_ID`.
 - `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
   flag opens the `exa_search` runtime gate in
   `apps/web/src/server/agent-runtime-gates.ts`: the agent is offered
-  `sourcing_run_search` and the confirm action runs only while it is open. The
+  `sourcing_propose_search` and `sourcing_find_more`, and the confirm action runs only while it is open. It does not affect
+  `company_lookup`, which the workers' `EXA_API_KEY` alone enables. The
   workers still need the key, so the flag alone spends nothing.
 
 ## Readiness probes

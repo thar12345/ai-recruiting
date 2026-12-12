@@ -7,6 +7,10 @@ import { CompanyRolesSlot } from "@/features/company-brain/company-roles-slot";
 import { CompanyRolesTableSkeleton } from "@/features/company-brain/company-roles-table";
 import { loadCompanyIdentityData } from "@/features/companies/company-page-data";
 import {
+  CompanyClientStageSkeleton,
+  CompanyClientStageSlot,
+} from "@/features/companies/components/company-client-stage-slot";
+import {
   CompanyDataUsePolicySkeleton,
   CompanyDataUsePolicySlot,
 } from "@/features/companies/components/company-data-use-policy-slot";
@@ -14,6 +18,7 @@ import {
   CompanyIdentityUnavailablePage,
   CompanyLivePage,
 } from "@/features/companies/components/company-live-page";
+import { CompanyLinkedInSendersSlot } from "@/features/companies/components/company-linkedin-senders-slot";
 import {
   CompanyOperationsSkeleton,
   CompanyOperationsSlot,
@@ -22,6 +27,10 @@ import {
   CompanySlackChannelSkeleton,
   CompanySlackChannelSlot,
 } from "@/features/companies/components/company-slack-channel-slot";
+import {
+  CompanyBookingSyncSkeleton,
+  CompanyBookingSyncSlot,
+} from "@/features/booking-sync/components/company-booking-sync-slot";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function CompanyPage(
@@ -52,6 +61,17 @@ export default async function CompanyPage(
           <CompanyRolesSlot companyId={identity.companyId} />
         </Suspense>
       }
+      clientStage={
+        <Suspense
+          fallback={<CompanyClientStageSkeleton company={identity.name} />}
+        >
+          <CompanyClientStageSlot
+            companyId={identity.companyId}
+            name={identity.name}
+            slug={identity.slug}
+          />
+        </Suspense>
+      }
       dataUse={
         <Suspense
           fallback={<CompanyDataUsePolicySkeleton company={identity.name} />}
@@ -72,6 +92,16 @@ export default async function CompanyPage(
               companyId={identity.companyId}
               name={identity.name}
               slug={identity.slug}
+            />
+          </Suspense>
+          <Suspense fallback={<CompanyBookingSyncSkeleton />}>
+            <CompanyBookingSyncSlot companyId={identity.companyId} />
+          </Suspense>
+          {/* Usually empty, so it loads without a placeholder that would flash. */}
+          <Suspense fallback={null}>
+            <CompanyLinkedInSendersSlot
+              companyId={identity.companyId}
+              name={identity.name}
             />
           </Suspense>
           <Suspense fallback={<CompanyOperationsSkeleton />}>

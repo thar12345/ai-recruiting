@@ -12,7 +12,6 @@ import {
   candidatePipelineStateBadgeVariant,
   candidatePipelineStateCopyKey,
   candidatesHref,
-  foundByHref,
   moreFilterStates,
   parseCandidatesPage,
   parseCandidatesStateFilter,
@@ -136,6 +135,7 @@ describe("toRoleCandidatesView", () => {
     fullName: "Ada Pipeline",
     linkedinOnly: true,
     lockVersion: "4",
+    origin: "sourcing",
     personId: "33333333-3333-4333-8333-333333333333",
     score: "12.3456",
     stateSince: new Date("2026-10-01T09:30:00Z"),
@@ -190,6 +190,26 @@ describe("toRoleCandidatesView", () => {
     });
   });
 
+  it("maps the origin of a row to its found-by and nothing else", () => {
+    const view = toRoleCandidatesView(
+      summary,
+      [{ ...row, origin: "autonomous_sourcing" }],
+      null,
+    );
+
+    expect(view.rows[0]).toEqual({
+      candidacyId: row.candidacyId,
+      currentCompanyName: null,
+      currentTitle: "Designer",
+      foundBy: { kind: "autonomous" },
+      fullName: "Ada Pipeline",
+      linkedinOnly: true,
+      score: 12.3456,
+      state: "in_sequence",
+      tier: 3,
+    });
+  });
+
   it("keeps an unscored row unscored", () => {
     const view = toRoleCandidatesView(
       summary,
@@ -207,12 +227,6 @@ describe("found-by", () => {
     source: RoleCandidateFoundBy["source"],
     title: string | null,
   ): RoleCandidateFoundBy => ({ source, threadId, threadNumber: 3, title });
-
-  it("links to the chat on the Sourcing tab with only a thread", () => {
-    expect(foundByHref(roleId, threadId)).toBe(
-      `/roles/${roleId}/sourcing?thread=${threadId}`,
-    );
-  });
 
   it.each([
     ["no search", null, { kind: "none" }],
@@ -237,6 +251,19 @@ describe("found-by", () => {
       { kind: "import" },
     ],
   ] as const)("reads %s", (_name, foundBy, expected) => {
-    expect(toCandidateFoundByView(foundBy)).toEqual(expected);
+    expect(toCandidateFoundByView(foundBy, "sourcing")).toEqual(expected);
   });
+
+  it.each([
+    ["no search", null],
+    ["a titled search", found("crust_search", "SDRs")],
+    ["a titled import", found("linkedin_url_import", "Import chat")],
+  ] as const)(
+    "reads an autonomous candidacy as autonomous even with %s",
+    (_name, foundBy) => {
+      expect(toCandidateFoundByView(foundBy, "autonomous_sourcing")).toEqual({
+        kind: "autonomous",
+      });
+    },
+  );
 });

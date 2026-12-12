@@ -24,13 +24,15 @@ export type OperatorAlertSubjectType =
 /**
  * The `app.operator_tasks.type` values the general task function accepts.
  * `role_request_alert` is excluded because it requires a Role request the
- * alert port does not carry.
+ * alert port does not carry. Open `sending_attention` tasks are counted on the
+ * Settings sending health card.
  */
 export type OperatorAlertType =
   | "manual_triage"
   | "pending_client_chase"
   | "post_approval_intro"
-  | "provider_failure";
+  | "provider_failure"
+  | "sending_attention";
 
 export type OperatorAlert = Readonly<{
   /**

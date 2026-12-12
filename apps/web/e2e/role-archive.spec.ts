@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { roleOverview, waitForLandmark } from "./landmarks";
+import { roleOverview, waitForLandmark, workspaceMain } from "./landmarks";
 import { createOutreachFixture } from "./outreach-fixture";
 import { readRoleArchiveFootprint } from "./role-archive-fixture";
 
@@ -24,7 +26,12 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
   const fixture = await createOutreachFixture(
     "ready",
     syntheticSession.ids.memberId,
-    { approveRoleBrain: true },
+    {
+      approveRoleBrain: true,
+      // No hyphen to break at and wider than the register at 320 px, so its
+      // addresses stay inside the card only by wrapping within a word.
+      sendingDomainName: `rolearchive${randomUUID().replaceAll("-", "")}careers.example`,
+    },
   );
   const before = await readRoleArchiveFootprint(fixture.roleId);
   expect(before.roleStatus).toBe("active");
@@ -82,9 +89,11 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
 
   await archiveButton.click();
   await dialog.getByRole("button", { name: copy.dialog.confirm }).click();
-  await expect(
-    page.getByText(role.header.status.archived, { exact: true }),
-  ).toBeVisible();
+  const archivedBadge = workspaceMain(page).getByText(
+    role.header.status.archived,
+    { exact: true },
+  );
+  await expect(archivedBadge).toBeVisible();
   await expect(archiveButton).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   await expect(roleOverview(page)).toBeFocused();
@@ -106,9 +115,7 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
 
   await page.reload();
   await waitForLandmark(roleOverview(page));
-  await expect(
-    page.getByText(role.header.status.archived, { exact: true }),
-  ).toBeVisible();
+  await expect(archivedBadge).toBeVisible();
   await expect(archiveButton).toHaveCount(0);
   await expectNoAccessibilityViolations({
     attachmentName: "archived-role-overview-axe",
@@ -119,6 +126,71 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
     body: await page.screenshot({ animations: "disabled" }),
     contentType: "image/png",
   });
+
+  // A released mailbox's row survives the archive, so the Company register
+  // keeps listing it and says it is released rather than ready.
+  const infrastructure = englishMessages.Product.Company.infrastructure;
+  const releasedCount = after.mailboxes.filter(
+    (mailbox) => mailbox.released,
+  ).length;
+  expect(releasedCount).toBeGreaterThan(0);
+  await page.goto(`/companies/${fixture.companySlug}`);
+  const register = workspaceMain(page)
+    .locator('[data-slot="card"]')
+    .filter({
+      has: page.getByText(infrastructure.title, { exact: true }),
+    });
+  await expect(
+    register.getByText(
+      infrastructure.releasedFrom.replace("{role}", "Senior SDR"),
+      { exact: true },
+    ),
+  ).toHaveCount(releasedCount);
+  await expect(
+    register.getByText(infrastructure.heldBy.replace("{role}", "Senior SDR"), {
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await expect(
+    register.getByText(infrastructure.mailboxStatuses.ready, { exact: true }),
+  ).toHaveCount(0);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await register.scrollIntoViewIfNeeded();
+    await expectNoAccessibilityViolations({
+      attachmentName: `archived-role-company-register-${width}-axe`,
+      page,
+      testInfo,
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    // The card hides its overflow, so the page width cannot show an address
+    // that runs past its own column or the card's edge.
+    expect(
+      await register.evaluate((card) => {
+        const cardBox = card.getBoundingClientRect();
+        return [...card.querySelectorAll("*")]
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            return (
+              box.width > 0 &&
+              (element.scrollWidth > element.clientWidth + 1 ||
+                box.left < cardBox.left - 1 ||
+                box.right > cardBox.right + 1)
+            );
+          })
+          .map(
+            (element) =>
+              `${element.tagName.toLowerCase()}: ${element.textContent?.slice(0, 60) ?? ""}`,
+          );
+      }),
+    ).toEqual([]);
+    await testInfo.attach(`archived-role-company-register-${width}`, {
+      body: await register.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  }
 });
 
 test("explains that outreach is still in flight and changes nothing", async ({
@@ -161,6 +233,6 @@ test("explains that outreach is still in flight and changes nothing", async ({
   await dialog.getByRole("button", { name: copy.dialog.cancel }).click();
   await expect(dialog).toHaveCount(0);
   await expect(
-    page.getByText(role.header.status.active, { exact: true }),
+    workspaceMain(page).getByText(role.header.status.active, { exact: true }),
   ).toBeVisible();
 });

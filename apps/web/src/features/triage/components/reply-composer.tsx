@@ -22,7 +22,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 
 import type {
   ReplyDraft,
@@ -156,7 +155,7 @@ function blockedReason(
       return {
         kind: reason,
         mailboxAddress:
-          model.thread.actionRow.replyComposer?.sender?.address ?? null,
+          model.thread.actionRow?.replyComposer?.sender?.address ?? null,
       };
     default:
       return { kind: reason };
@@ -251,7 +250,7 @@ export function ReplyComposer({
   const sendReasonId = useId();
   const { thread } = model;
   const { conversationId } = thread;
-  const composerFacts = thread.actionRow.replyComposer;
+  const composerFacts = thread.actionRow?.replyComposer ?? null;
   const sender = composerFacts?.sender ?? null;
   const senderName =
     sender === null ? null : `${sender.firstName} ${sender.lastName}`;
@@ -289,7 +288,7 @@ export function ReplyComposer({
   // thread or an older reply. Only those that answer the reply a send would
   // answer now are offered; a new draft is asked for only when none does.
   const answerableReplyMessageId =
-    thread.actionRow.replyComposer?.answerableReplyMessageId ?? null;
+    thread.actionRow?.replyComposer?.answerableReplyMessageId ?? null;
   const answerableRef = useRef(answerableReplyMessageId);
   const discardIntent = useRef<Intent | null>(null);
   const requestIntent = useRef<Intent | null>(null);
@@ -719,9 +718,6 @@ export function ReplyComposer({
               bodyProblem === null ? linkHintId : `${linkHintId} ${bodyErrorId}`
             }
             aria-invalid={bodyProblem === null ? undefined : true}
-            className={cn(
-              waiting && "animate-pulse motion-reduce:animate-none",
-            )}
             disabled={pending}
             id={bodyId}
             onChange={(event) => {

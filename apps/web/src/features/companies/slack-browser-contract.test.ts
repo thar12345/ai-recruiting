@@ -29,6 +29,7 @@ describe("Slack browser suite", () => {
       "**/slack-phase2-journey.spec.ts",
       "**/slack-phase3-journey.spec.ts",
       "**/slack-tasks.spec.ts",
+      "**/booking-sync-tasks.spec.ts",
     ]);
     expect(webServer).toMatchObject({
       command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
@@ -45,6 +46,7 @@ describe("Slack browser suite", () => {
       url: "http://127.0.0.1:3102/api/health",
     });
     expect(webServer.env).toMatchObject({
+      HEYREACH_MANUAL_REPLY_ENABLED: "",
       TRIAGE_CLASSIFIER_ENABLED: "",
       TRIAGE_INBOX_ENABLED: "1",
       TRIAGE_REPLY_SEND_ENABLED: "1",
@@ -60,6 +62,7 @@ describe("Slack browser suite", () => {
     expect(production.testIgnore).toContain("**/slack-phase2-journey.spec.ts");
     expect(production.testIgnore).toContain("**/slack-phase3-journey.spec.ts");
     expect(production.testIgnore).toContain("**/slack-tasks.spec.ts");
+    expect(production.testIgnore).toContain("**/booking-sync-tasks.spec.ts");
     expect(triage.testMatch).toBe("**/triage-*.spec.ts");
     const webServer = production.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {

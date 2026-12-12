@@ -146,7 +146,7 @@ Each commit message follows `.github/COMMIT_MESSAGE_TEMPLATE.md` and ends with
 
 0. **Verify the base.** Status is clean on the right branch. The handoff grep
    prints exactly the six stub lines. The facets call is present in
-   `candidate-decision-actions.ts`. No later migration or `186_*` exists yet.
+   `candidate-decision-submission.ts`. No later migration or `186_*` exists yet.
 1. **Commit 1: database.** Migration, pgTAP rewrites, floor copies. Gate:
    `pnpm db:test` and the schema-compatibility tests, inside the stack lock.
 2. **Commit 2: packages and the two readiness stubs.** Gate: package tests,

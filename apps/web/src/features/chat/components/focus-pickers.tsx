@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ChatFocusOptions } from "@/features/chat/chat-focus-options-data";
+import { CompanyFocusPicker } from "@/features/chat/components/company-focus-picker";
 import {
   nextFocus,
   rolesForCompany,
@@ -25,8 +26,10 @@ export type ChatFocusValue = Readonly<{
 const any = "any";
 
 /**
- * The Company and Role a chat is about. Picking a Company limits the Roles to
- * its own, and picking a Role names its Company. "Any" clears either one.
+ * The Company and Role a chat is about. The Company is searched on the server
+ * as the Member types; the Role is picked from the Roles the page loaded.
+ * Picking a Company limits the Roles to its own, and picking a Role names its
+ * Company. "Any" clears either one.
  */
 export function FocusPickers({
   disabled = false,
@@ -40,13 +43,6 @@ export function FocusPickers({
   value: ChatFocusValue;
 }>) {
   const t = useTranslations("Product.Chat.shell.focus");
-  const companyItems = [
-    { label: t("anyCompany"), value: any },
-    ...options.companies.map((company) => ({
-      label: company.name,
-      value: company.companyId,
-    })),
-  ];
   const roleItems = [
     { label: t("anyRole"), value: any },
     ...rolesForCompany(options, value.companyId).map((role) => ({
@@ -67,31 +63,14 @@ export function FocusPickers({
       role="group"
       aria-label={t("groupLabel")}
     >
-      <Select
+      <CompanyFocusPicker
+        companyId={value.companyId}
         disabled={disabled}
-        items={companyItems}
-        value={value.companyId ?? any}
-        onValueChange={(next) =>
-          onChange(
-            nextFocus(options, value, {
-              companyId: next === any ? null : next,
-            }),
-          )
+        onChange={(companyId) =>
+          onChange(nextFocus(options, value, { companyId }))
         }
-      >
-        <SelectTrigger aria-label={t("company")} className="max-w-full min-w-0">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent alignItemWithTrigger={false}>
-          <SelectGroup>
-            {companyItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+        options={options}
+      />
       <Select
         disabled={disabled}
         items={roleItems}
@@ -102,7 +81,10 @@ export function FocusPickers({
           )
         }
       >
-        <SelectTrigger aria-label={t("role")} className="max-w-full min-w-0">
+        <SelectTrigger
+          aria-label={t("role")}
+          className="max-w-full min-w-0 rounded-md"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>

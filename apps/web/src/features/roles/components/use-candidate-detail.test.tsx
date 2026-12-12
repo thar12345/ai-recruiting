@@ -31,6 +31,7 @@ const body = (candidacyId: string, fullName = "Ada Pipeline") =>
     ],
     foundBy: null,
     linkedinOnly: false,
+    origin: "sourcing",
     profile: null,
     score: null,
     stateSince: "2026-09-01T10:00:00.000Z",

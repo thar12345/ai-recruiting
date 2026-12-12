@@ -13,13 +13,15 @@ import {
   type SendingObservationKind,
 } from "./observation-router.ts";
 
-export type InboundObservationRecord = Readonly<{
-  applicationState: "applied" | "not_applicable" | "pending";
-  kind: SendingObservationKind;
-  observationId: string;
-  outcome: "attribution_pending" | "conflict" | "duplicate" | "recorded";
-  sequenceEnrollmentId: string | null;
-}>;
+export type InboundObservationRecord =
+  | Readonly<{ outcome: "ignored" }>
+  | Readonly<{
+      applicationState: "applied" | "not_applicable" | "pending";
+      kind: SendingObservationKind;
+      observationId: string;
+      outcome: "attribution_pending" | "conflict" | "duplicate" | "recorded";
+      sequenceEnrollmentId: string | null;
+    }>;
 
 /**
  * `private.record_reply_content`. `attached` is the only outcome that writes;
@@ -64,6 +66,8 @@ export interface InboundObservationStorePort {
       stepOrdinal: number | null;
     }>,
   ) => Promise<InboundObservationRecord>;
+  /** Also recovers a pending matched reply when locked historical evidence
+   * proves ambiguity. Immutable evidence survives; unrelated mismatches refuse. */
   readonly recordUnattributedInbound: (
     request: Readonly<{
       addressDiffers: boolean;
@@ -111,7 +115,7 @@ export interface InboundObservationStorePort {
 export type InboundObservationReductionResult =
   | Readonly<{
       observationPersisted: boolean;
-      outcome: "applied" | "durably_unresolved";
+      outcome: "applied" | "durably_unresolved" | "ignored";
       reasonCode: string | null;
     }>
   | Readonly<{
@@ -157,7 +161,7 @@ export type InboundObservationReducerPorts = Readonly<{
 async function raiseRefusedObservation(
   alerts: OperatorAlertPort,
   input: InboundObservationReductionInput,
-  observation: InboundObservationRecord,
+  observation: Exclude<InboundObservationRecord, { outcome: "ignored" }>,
   reasonCode: "reply_observation_mismatch" | "reply_owner_conflict",
 ): Promise<void> {
   await alerts.raise({
@@ -278,6 +282,13 @@ export async function reduceInboundObservation(
     source: input.source,
     stepOrdinal: input.envelope.stepOrdinal,
   });
+  if (observation.outcome === "ignored") {
+    return Object.freeze({
+      observationPersisted: false,
+      outcome: "ignored" as const,
+      reasonCode: null,
+    });
+  }
   const observationPersisted = observation.outcome !== "duplicate";
 
   const contentUnavailable =
@@ -324,7 +335,9 @@ export async function reduceInboundObservation(
   const persistedKind =
     observation.outcome === "duplicate" ? observation.kind : recordedKind;
 
-  if (persistedKind === "unattributed_inbound") {
+  const preserveUnattributed = async (
+    recoveryReason?: string,
+  ): Promise<InboundObservationReductionResult> => {
     // An unresolved observation was originally recorded without an attributed
     // owner's address comparison. Keep that persisted meaning if a later retry
     // can resolve an owner; changing this bit would fail the immutable content
@@ -368,10 +381,21 @@ export async function reduceInboundObservation(
     return Object.freeze({
       observationPersisted,
       outcome: "durably_unresolved" as const,
-      reasonCode: attributionConflict
-        ? "sending_identity_conflict"
-        : (route.reasonCode ?? "sending_identity_unmatched"),
+      reasonCode:
+        recoveryReason ??
+        (attributionConflict
+          ? "sending_identity_conflict"
+          : (route.reasonCode ?? "sending_identity_unmatched")),
     });
+  };
+
+  if (
+    persistedKind === "unattributed_inbound" ||
+    (persistedKind === "reply" &&
+      observation.outcome === "duplicate" &&
+      observation.sequenceEnrollmentId === null)
+  ) {
+    return preserveUnattributed();
   }
 
   let match = route.kind === "reply" ? route.match : null;
@@ -399,6 +423,9 @@ export async function reduceInboundObservation(
   }
 
   if (persistedKind !== "reply" || match === null) {
+    if (persistedKind === "reply") {
+      return preserveUnattributed("sending_identity_conflict");
+    }
     return Object.freeze({
       errorCode: "reply_route_invalid",
       observationPersisted,
@@ -439,6 +466,11 @@ export async function reduceInboundObservation(
     return Object.freeze({ ...reduced, observationPersisted });
   }
   if (reduced.outcome === "pending_consumer") {
+    if (reduced.reasonCode === "reply_observation_mismatch") {
+      // Ownership can change after routing. The database recovers only a
+      // proved historical conflict; other evidence mismatches remain pending.
+      return preserveUnattributed("sending_identity_conflict");
+    }
     if (
       reduced.reasonCode === "reply_owner_conflict" &&
       input.source === "reconcile"

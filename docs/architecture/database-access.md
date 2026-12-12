@@ -10,14 +10,14 @@ Group roles are `NOLOGIN`, `NOINHERIT` and `NOBYPASSRLS`, with no passwords.
 `supabase/migrations/20260827114317_create_database_foundations.sql` creates
 them.
 
-| Group role                 | Purpose                                                                                                                                                                                                                                                                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                                                                                                                                                   |
-| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                                                                                                                                       |
-| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                                                                                                                                             |
-| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                                                                                                                                                 |
-| `provena_release_operator` | Non-login. May execute granted sending-authority, send-history-correction, Company Brain regeneration and AI spend read doors (`read_ai_spend_by_member_day`, read-only, read by `scripts/operators/ai-spend.ts`). Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`. |
-| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`.                                                                                                                       |
+| Group role                 | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                                                                                                                                                                                                                     |
+| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                                                                                                                                                                                                         |
+| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                                                                                                                                                                                                                   |
+| `provena_release_operator` | Non-login. May execute granted sending-authority, send-history-correction, Company Brain regeneration, headcount backfill (`private.prepare_market_headcount_backfill`) and AI spend read doors (`read_ai_spend_by_member_day`, read-only, read by `scripts/operators/ai-spend.ts`). Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`. |
+| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`.                                                                                                                                                                                         |
 
 Each runtime connects through its own login role that inherits one group:
 `provena_web_login`, `provena_worker_login`, their `_blue` and `_green` slot
@@ -276,6 +276,12 @@ minimum_runtime_revision)` gets exactly one row per migration. The minimum
   reviewed bridge flag applies. See
   [operations-and-infrastructure.md](operations-and-infrastructure.md).
 
+The active candidate-compensation prompt enables an outbox event that the
+dispatcher registry and estimate worker must both understand. Its schema floor
+covers that runtime contract. A build without the event and worker support is
+incompatible with the schema that activates the prompt. See
+[compensation.md](compensation.md).
+
 ## Migrations and verifiers
 
 New migrations come from `pnpm db:migration:new`
@@ -309,7 +315,12 @@ outcomes, grants and RLS.
 with a disposition: `exported`, `migration-recreated` or `excluded`. It also
 lists Storage buckets. `scripts/backup/classification.ts` requires the list to
 equal the live set of tables and checks backup read policies. `pnpm local:health`
-runs the check. Recovery design is in
+runs the check. An exported table can re-create the rows of a migration-recreated
+one: the insert constraint triggers on `app.autonomous_sourcing_policy_changes`
+and `app.talent_intelligence_policy_changes` write the rows of
+`app.autonomous_sourcing_policy_versions` and
+`app.talent_intelligence_policy_versions` while the restore loads the change rows. The snapshot restore suspends only ordinary insert triggers, and no
+restore passes `--disable-triggers`. Recovery design is in
 [operations-and-infrastructure.md](operations-and-infrastructure.md).
 
 ## Training dataset classification

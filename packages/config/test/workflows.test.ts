@@ -8,6 +8,12 @@ import {
 } from "./fixtures.js";
 
 const workflowsConfigKeys = [
+  "heyReachConnectionEnabled",
+  "heyReachPreparationEnabled",
+  "heyReachInboxEnabled",
+  "heyReachControlsEnabled",
+  "heyReachDeliveryEnabled",
+  "heyReachManualReplyEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -22,6 +28,7 @@ const workflowsConfigKeys = [
   "instantlyWebhookSecret",
   "internalServiceToken",
   "logLevel",
+  "marketRefreshEnabled",
   "otelExporterOtlpTracesEndpoint",
   "otelExporterOtlpHeaders",
   "otelServiceName",
@@ -31,8 +38,10 @@ const workflowsConfigKeys = [
   "sendingReleaseEnabled",
   "slackClientApprovalEnabled",
   "slackCoreMemberUserIds",
+  "talentIntelligenceEnabled",
   "triageClassifierEnabled",
   "triageReplySendEnabled",
+  "autonomousSourcingRolePersonasEnabled",
   "workerDatabaseUrl",
   "workflowsOrigin",
 ].sort();
@@ -65,6 +74,7 @@ describe("workflows environment", () => {
       slackCoreMemberUserIds: [],
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
+      autonomousSourcingRolePersonasEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
@@ -214,6 +224,33 @@ describe("workflows environment", () => {
     ).toThrow(/TRIAGE_REPLY_SEND_ENABLED/u);
   });
 
+  it("defaults the Role personas gate off and accepts only literal one", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv)
+        .autonomousSourcingRolePersonasEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "",
+      }).autonomousSourcingRolePersonasEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: "1",
+    });
+    expect(enabled.autonomousSourcingRolePersonasEnabled).toBe(true);
+    expect(enabled.triageClassifierEnabled).toBe(false);
+    for (const value of ["0", "true", "TRUE", " 1", "1 "]) {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED: value,
+        }),
+      ).toThrow(/AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED/u);
+    }
+  });
+
   it("defaults the Slack client-approval gate off and accepts only literal one with the token", () => {
     expect(
       parseWorkflowsEnv(hostedWorkflowsEnv).slackClientApprovalEnabled,
@@ -322,6 +359,147 @@ describe("workflows environment", () => {
         }),
       ).toThrow(/SLACK_INTERESTED_REPLY_CHANNEL_ID/u);
     }
+  });
+
+  it("reads the cal.com key and OAuth pair, and refuses half a pair or a short key", () => {
+    const key = Buffer.alloc(32, 7).toString("base64");
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).calcomTokenEncryptionKey,
+    ).toBeUndefined();
+    const configured = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      CALCOM_TOKEN_ENCRYPTION_KEY: key,
+      CALCOM_OAUTH_CLIENT_ID: "client",
+      CALCOM_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.calcomTokenEncryptionKey).toBe(key);
+    expect(configured.calcomOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_TOKEN_ENCRYPTION_KEY: "c2hvcnQ=",
+      }),
+    ).toThrow(/CALCOM_TOKEN_ENCRYPTION_KEY/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_TOKEN_ENCRYPTION_KEY: key,
+        CALCOM_OAUTH_CLIENT_ID: "client",
+      }),
+    ).toThrow(/CALCOM_OAUTH_CLIENT_SECRET/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_OAUTH_CLIENT_ID: "client",
+        CALCOM_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALCOM_TOKEN_ENCRYPTION_KEY/u);
+  });
+
+  it("reads the Calendly key and OAuth pair, and refuses half a pair or a malformed key", () => {
+    const key = Buffer.alloc(32, 9).toString("base64");
+    const unset = parseWorkflowsEnv(hostedWorkflowsEnv);
+    expect(unset.calendlyTokenEncryptionKey).toBeUndefined();
+    expect(unset.calendlyOAuth).toBeUndefined();
+    const configured = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+      CALENDLY_OAUTH_CLIENT_ID: "client",
+      CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.calendlyTokenEncryptionKey).toBe(key);
+    expect(configured.calendlyOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    expect(Object.isFrozen(configured.calendlyOAuth)).toBe(true);
+    expect(configured.calcomOAuth).toBeUndefined();
+    for (const malformed of ["c2hvcnQ=", `${key}=`, key.replace("=", "")]) {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          CALENDLY_TOKEN_ENCRYPTION_KEY: malformed,
+        }),
+      ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
+    }
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+        CALENDLY_OAUTH_CLIENT_ID: "client",
+      }),
+    ).toThrow(/CALENDLY_OAUTH_CLIENT_SECRET/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALENDLY_TOKEN_ENCRYPTION_KEY: key,
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_OAUTH_CLIENT_ID/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALENDLY_OAUTH_CLIENT_ID: "client",
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CALCOM_TOKEN_ENCRYPTION_KEY: key,
+        CALENDLY_OAUTH_CLIENT_ID: "client",
+        CALENDLY_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/CALENDLY_TOKEN_ENCRYPTION_KEY/u);
+  });
+
+  it("reads the Google Calendar key and OAuth pair, and refuses half a pair or a short key", () => {
+    const key = Buffer.alloc(32, 9).toString("base64");
+    const unset = parseWorkflowsEnv(hostedWorkflowsEnv);
+    expect(unset.googleCalendarTokenEncryptionKey).toBeUndefined();
+    expect(unset.googleCalendarOAuth).toBeUndefined();
+    const configured = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+      GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+      GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+    });
+    expect(configured.googleCalendarTokenEncryptionKey).toBe(key);
+    expect(configured.googleCalendarOAuth).toEqual({
+      clientId: "client",
+      clientSecret: "secret",
+    });
+    expect(Object.isFrozen(configured.googleCalendarOAuth)).toBe(true);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: "c2hvcnQ=",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY: key,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_OAUTH_CLIENT_ID/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "client",
+        GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "secret",
+      }),
+    ).toThrow(/GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY/u);
   });
 
   it("parses only the exact three distinct internal Slack user IDs", () => {
@@ -643,6 +821,77 @@ describe("workflows environment", () => {
   });
 });
 
+describe("market refresh workflows-only configuration", () => {
+  it("defaults the daily market refresh off and enables only the exact literal", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).marketRefreshEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, MARKET_REFRESH_ENABLED: "" })
+        .marketRefreshEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, MARKET_REFRESH_ENABLED: "1" })
+        .marketRefreshEnabled,
+    ).toBe(true);
+  });
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects non-literal market refresh gate %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          MARKET_REFRESH_ENABLED: value,
+        }),
+      ).toThrow(/MARKET_REFRESH_ENABLED/u);
+    },
+  );
+});
+
+describe("talent intelligence workflows-only configuration", () => {
+  it("defaults the module's paid calls off and enables only the exact literal", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).talentIntelligenceEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TALENT_INTELLIGENCE_ENABLED: "",
+      }).talentIntelligenceEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        TALENT_INTELLIGENCE_ENABLED: "1",
+      }).talentIntelligenceEnabled,
+    ).toBe(true);
+  });
+  it("leaves the market refresh gate where it was", () => {
+    const config = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      TALENT_INTELLIGENCE_ENABLED: "1",
+    });
+    expect(config.marketRefreshEnabled).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        MARKET_REFRESH_ENABLED: "1",
+      }).talentIntelligenceEnabled,
+    ).toBe(false);
+  });
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects non-literal talent intelligence gate %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          TALENT_INTELLIGENCE_ENABLED: value,
+        }),
+      ).toThrow(/TALENT_INTELLIGENCE_ENABLED/u);
+    },
+  );
+});
+
 describe("Crust workflows-only configuration", () => {
   it("defaults paid contact enrichment off and enables only the exact literal", () => {
     expect(parseWorkflowsEnv(hostedWorkflowsEnv).contactEnrichmentEnabled).toBe(
@@ -753,5 +1002,186 @@ describe("Crust workflows-only configuration", () => {
     expect(config.instantlyProviderExecutionEnabled).toBe(false);
     expect(config.triageReplySendEnabled).toBe(false);
     expect(config.slackClientApprovalEnabled).toBe(false);
+  });
+});
+
+describe("MCP OAuth workflows configuration", () => {
+  const allowlist =
+    "https://claude.ai/api/mcp/auth_callback,http://localhost/callback,http://127.0.0.1/callback";
+  const enabledHosted = {
+    ...hostedWorkflowsEnv,
+    MCP_CONNECT_ENABLED: "1",
+    MCP_PUBLIC_ORIGIN: "https://mcp.provena.example",
+    MCP_OAUTH_REDIRECT_ALLOWLIST: allowlist,
+  };
+
+  it("is off and exposes nothing when the gate is unset or blank", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).mcpConnect).toBeUndefined();
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, MCP_CONNECT_ENABLED: "" })
+        .mcpConnect,
+    ).toBeUndefined();
+    expect(
+      "mcpConnect" in
+        parseWorkflowsEnv({ ...hostedWorkflowsEnv, MCP_CONNECT_ENABLED: "" }),
+    ).toBe(false);
+  });
+
+  it("stays off with an origin and allow-list but no gate", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_CONNECT_ENABLED: undefined,
+      }).mcpConnect,
+    ).toBeUndefined();
+  });
+
+  it("turns on at exactly 1 and returns the frozen origin and allow-list", () => {
+    const config = parseWorkflowsEnv(enabledHosted);
+    expect(config.mcpConnect).toStrictEqual({
+      publicOrigin: "https://mcp.provena.example",
+      redirectAllowlist: [
+        "https://claude.ai/api/mcp/auth_callback",
+        "http://localhost/callback",
+        "http://127.0.0.1/callback",
+      ],
+    });
+    expect(Object.isFrozen(config.mcpConnect)).toBe(true);
+    expect(Object.isFrozen(config.mcpConnect?.redirectAllowlist)).toBe(true);
+  });
+
+  it.each(["0", "true", "false", "yes", " ", " 1", "1 ", "01"])(
+    "rejects the non-literal gate %j by name",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({ ...enabledHosted, MCP_CONNECT_ENABLED: value }),
+      ).toThrow(/MCP_CONNECT_ENABLED/u);
+    },
+  );
+
+  it("requires the origin and the allow-list with the gate", () => {
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_PUBLIC_ORIGIN: undefined }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_PUBLIC_ORIGIN: "" }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: undefined,
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_OAUTH_REDIRECT_ALLOWLIST: "" }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+  });
+
+  it.each([
+    ["a path", "https://mcp.provena.example/mcp"],
+    ["a trailing slash", "https://mcp.provena.example/"],
+    ["plain http", "http://mcp.provena.example"],
+    ["loopback when hosted", "https://127.0.0.1"],
+    ["a query", "https://mcp.provena.example?x=1"],
+    ["userinfo", "https://user@mcp.provena.example"],
+    ["no URL", "mcp.provena.example"],
+  ])("rejects the hosted origin with %s", (_label, value) => {
+    expect(() =>
+      parseWorkflowsEnv({ ...enabledHosted, MCP_PUBLIC_ORIGIN: value }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+  });
+
+  it("validates the origin and the allow-list even while the gate is off", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        MCP_PUBLIC_ORIGIN: "http://mcp.provena.example",
+      }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: "https://claude.ai/*",
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+  });
+
+  it("accepts the local connector origin on the workflows port", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        MCP_CONNECT_ENABLED: "1",
+        MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
+        MCP_OAUTH_REDIRECT_ALLOWLIST: allowlist,
+      }).mcpConnect?.publicOrigin,
+    ).toBe("http://127.0.0.1:3001");
+    expect(() =>
+      parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        MCP_CONNECT_ENABLED: "1",
+        MCP_PUBLIC_ORIGIN: "http://127.0.0.1:3999",
+        MCP_OAUTH_REDIRECT_ALLOWLIST: allowlist,
+      }),
+    ).toThrow(/MCP_PUBLIC_ORIGIN/u);
+  });
+
+  it("trims and de-duplicates the allow-list", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST:
+          " https://claude.ai/api/mcp/auth_callback , http://localhost/callback,https://claude.ai/api/mcp/auth_callback",
+      }).mcpConnect?.redirectAllowlist,
+    ).toStrictEqual([
+      "https://claude.ai/api/mcp/auth_callback",
+      "http://localhost/callback",
+    ]);
+  });
+
+  it.each([
+    ["an empty entry", "https://claude.ai/cb,,http://localhost/cb"],
+    ["a trailing comma", "https://claude.ai/cb,"],
+    ["plain http off loopback", "http://claude.ai/cb"],
+    ["a loopback entry with a port", "http://localhost:8080/callback"],
+    ["a loopback entry without a path", "http://localhost"],
+    ["a loopback entry with only a slash", "http://localhost/"],
+    ["a look-alike loopback host", "http://localhost.evil.com/callback"],
+    ["https on loopback with a port-free mismatch", "http://[::2]/callback"],
+    ["a query", "https://claude.ai/cb?x=1"],
+    ["a fragment", "https://claude.ai/cb#x"],
+    ["userinfo", "https://user:pass@claude.ai/cb"],
+    ["a wildcard host", "https://*.claude.ai/cb"],
+    ["a wildcard path", "https://claude.ai/*"],
+    ["a custom scheme", "myapp://callback"],
+    ["a script URL", "javascript:alert(1)"],
+    ["whitespace inside", "https://claude.ai/a b"],
+    ["not a URL", "claude"],
+  ])("rejects an allow-list with %s", (_label, value) => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: value,
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
+  });
+
+  it("accepts twenty entries and rejects twenty-one", () => {
+    const entries = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => `https://c${index}.example.test/cb`,
+      );
+    expect(
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: entries(20).join(","),
+      }).mcpConnect?.redirectAllowlist,
+    ).toHaveLength(20);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...enabledHosted,
+        MCP_OAUTH_REDIRECT_ALLOWLIST: entries(21).join(","),
+      }),
+    ).toThrow(/MCP_OAUTH_REDIRECT_ALLOWLIST/u);
   });
 });

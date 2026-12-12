@@ -1148,9 +1148,112 @@ describe("closed-key projections", () => {
       const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
       expect(() =>
         filterTrainingDatasetDecisionContext(
-          v4({ schemaVersion: 5 }),
+          v4({ schemaVersion: 6 }),
           pseudonymize,
         ),
+      ).toThrow("unrecognized_decision_context");
+    });
+  });
+
+  describe("a v5 decision context (the pack panel and an agent batch)", () => {
+    const proposalId = "00000000-0000-4000-8000-000000000403";
+    const conversationId = "00000000-0000-4000-8000-000000000404";
+    const toolCallId = "00000000-0000-4000-8000-000000000405";
+    const v5 = (patch: Record<string, unknown> = {}) => ({
+      ...(fixtureInput.decisionContexts[2] as Record<string, unknown>),
+      conversationId,
+      proposedActionId: null,
+      schemaVersion: 5,
+      source: "member",
+      toolCallId,
+      view: "pack_panel",
+      ...patch,
+    });
+
+    it("exports the v3 keys with the view kept (pack_panel or agent_batch), pseudonymises the turn and prompt version, and drops the conversation, tool call, source and proposal", () => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      const [, , v3] = fixtureInput.decisionContexts;
+      for (const [input, view] of [
+        [v5(), "pack_panel"],
+        [
+          v5({
+            proposedActionId: proposalId,
+            source: "agent_proposal",
+            view: "agent_batch",
+          }),
+          "agent_batch",
+        ],
+      ] as const) {
+        const filtered = filterTrainingDatasetDecisionContext(
+          input,
+          pseudonymize,
+        );
+        expect(Object.keys(filtered ?? {})).toEqual([
+          "schemaVersion",
+          "view",
+          "turnId",
+          "cardOrdinal",
+          "cardsShown",
+          "band",
+          "promptVersionId",
+          "dwellMs",
+          "dialogOpenMs",
+          "firstReasonCode",
+        ]);
+        expect(filtered).toEqual({
+          ...filterTrainingDatasetDecisionContext(v3, pseudonymize),
+          schemaVersion: 5,
+          view,
+        });
+        expect(filtered).toMatchObject({
+          promptVersionId: pseudonymize(
+            "prompt_version",
+            "00000000-0000-4000-8000-000000000402",
+          ),
+          turnId: pseudonymize("turn", "00000000-0000-4000-8000-000000000401"),
+        });
+        const text = JSON.stringify(filtered);
+        for (const dropped of [
+          "conversationId",
+          "toolCallId",
+          "proposedActionId",
+          "source",
+          "agent_proposal",
+          proposalId,
+          conversationId,
+          toolCallId,
+          "00000000-0000",
+        ]) {
+          expect(text).not.toContain(dropped);
+        }
+      }
+    });
+
+    it.each([
+      ["a missing conversation", { conversationId: undefined }],
+      ["a missing tool call", { toolCallId: undefined }],
+      ["a conversation that is not a uuid", { conversationId: "chat" }],
+      ["a tool call that is not a uuid", { toolCallId: "call" }],
+      ["a null tool call", { toolCallId: null }],
+      ["a missing source", { source: undefined }],
+      ["an unknown source", { source: "agent" }],
+      [
+        "a Member decision that names a proposal",
+        { proposedActionId: proposalId },
+      ],
+      [
+        "a proposal decision without its proposal",
+        { source: "agent_proposal" },
+      ],
+      ["a turn that is not a uuid", { turnId: "not-a-uuid" }],
+    ])("refuses %s", (_label, patch) => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      const input = v5(patch);
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined) delete (input as Record<string, unknown>)[key];
+      }
+      expect(() =>
+        filterTrainingDatasetDecisionContext(input, pseudonymize),
       ).toThrow("unrecognized_decision_context");
     });
   });
@@ -1193,6 +1296,109 @@ describe("closed-key projections", () => {
     expect(filtered?.sourceItemId).toBe(
       pseudonymize("brain_item", "00000000-0000-4000-8000-000000000301"),
     );
+  });
+
+  it("keeps every reason of a multi-reason rejection as codes and pseudonymised ids", () => {
+    const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+    const item = "00000000-0000-4000-8000-000000000301";
+    const version = "00000000-0000-4000-8000-000000000302";
+    const filtered = filterTrainingDatasetStructuredFeedback(
+      {
+        schemaVersion: 2,
+        sourceKind: "standard",
+        sourceCode: "too_senior",
+        sourceCatalogVersion: 1,
+        sourceItemId: null,
+        sourceVersionId: null,
+        sourceStableKey: null,
+        sourceText: "Too senior; Agency only background",
+        note: "A note that names someone",
+        reasons: [
+          {
+            kind: "standard",
+            code: "too_senior",
+            catalogVersion: 1,
+            itemId: null,
+            versionId: null,
+            stableKey: null,
+            text: "Too senior",
+          },
+          {
+            kind: "brain",
+            code: null,
+            catalogVersion: null,
+            itemId: item,
+            versionId: version,
+            stableKey: "agency_only",
+            text: "Agency only background",
+          },
+        ],
+      },
+      pseudonymize,
+    );
+    expect(filtered).toEqual({
+      schemaVersion: 2,
+      sourceKind: "standard",
+      sourceCode: "too_senior",
+      sourceCatalogVersion: 1,
+      sourceItemId: null,
+      sourceVersionId: null,
+      reasons: [
+        {
+          kind: "standard",
+          code: "too_senior",
+          catalogVersion: 1,
+          itemId: null,
+          versionId: null,
+        },
+        {
+          kind: "brain",
+          code: null,
+          catalogVersion: null,
+          itemId: pseudonymize("brain_item", item),
+          versionId: pseudonymize("brain_version", version),
+        },
+      ],
+    });
+    expect(JSON.stringify(filtered)).not.toContain("agency_only");
+    expect(JSON.stringify(filtered)).not.toContain("names someone");
+  });
+
+  it("nulls what is not a code or an id in a rejection's reasons and drops what is not a pick", () => {
+    const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+    expect(
+      filterTrainingDatasetStructuredFeedback(
+        {
+          reasons: [
+            "free text",
+            {
+              kind: "Brain Item",
+              code: "has spaces",
+              catalogVersion: 0,
+              itemId: "not-an-id",
+              versionId: 7,
+            },
+          ],
+        },
+        pseudonymize,
+      ),
+    ).toEqual({
+      reasons: [
+        {
+          kind: null,
+          code: null,
+          catalogVersion: null,
+          itemId: null,
+          versionId: null,
+        },
+      ],
+    });
+    expect(
+      filterTrainingDatasetStructuredFeedback(
+        { reasons: "too_senior" },
+        pseudonymize,
+      ),
+    ).toEqual({ reasons: null });
   });
 
   it("keeps only the judge projection version and settlement hash", () => {

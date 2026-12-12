@@ -16,8 +16,20 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { dismissTaskAction, restoreTaskAction } from "../tasks-actions";
-import type { TaskActionState, TasksPageState } from "../tasks-state";
-import { taskAge, taskDestination, taskReasonKey } from "../tasks-view-model";
+import type {
+  TaskActionState,
+  TaskRowState,
+  TasksPageState,
+} from "../tasks-state";
+import { bookingProviderLabelKeys } from "@/features/booking-sync/booking-sync-view";
+
+import {
+  taskAge,
+  taskBookingProvider,
+  taskDestination,
+  taskReasonKey,
+} from "../tasks-view-model";
+import { LinkedInSenderTaskCard } from "./linkedin-sender-task-card";
 import { TasksRefresher } from "./tasks-refresher";
 
 function TaskRow({
@@ -30,6 +42,7 @@ function TaskRow({
   onSettled: (status: SlackOperatorTask["status"]) => void;
 }>) {
   const t = useTranslations("Product.Tasks");
+  const providers = useTranslations("Product.BookingSync.providers");
   const format = useFormatter();
   const router = useRouter();
   const [pending, startMutation] = useTransition();
@@ -42,6 +55,11 @@ function TaskRow({
   );
   const commandKey = useRef<string | null>(null);
   const candidate = task.candidateName ?? t("unknownCandidate");
+  const bookingProvider = taskBookingProvider(task);
+  const provider =
+    bookingProvider === null
+      ? null
+      : providers(bookingProviderLabelKeys[bookingProvider]);
   const company = task.companyName;
   const reason =
     task.reason === null
@@ -67,10 +85,22 @@ function TaskRow({
                 candidate,
                 reason: t(`reasons.${taskReasonKey(task.reason)}`),
               })
-            : t("sentences.channel", {
-                company,
-                reason: t(`reasons.${taskReasonKey(task.reason)}`),
-              });
+            : task.type === "booking_ambiguous"
+              ? provider === null
+                ? t("sentences.bookingAmbiguousUnnamed", { company })
+                : t("sentences.bookingAmbiguous", { company, provider })
+              : task.type === "candidate_meeting_cancelled"
+                ? t("sentences.meetingCancelled", { company, candidate })
+                : task.type === "booking_connection_unhealthy"
+                  ? provider === null
+                    ? t("sentences.bookingUnhealthyUnnamed", { company })
+                    : t("sentences.bookingUnhealthy", { company, provider })
+                  : task.type === "candidate_not_booked"
+                    ? t("sentences.notBooked", { company, candidate })
+                    : t("sentences.channel", {
+                        company,
+                        reason: t(`reasons.${taskReasonKey(task.reason)}`),
+                      });
   const age = taskAge(task.createdAt, generatedAt);
   const href = taskDestination(task);
   const manager = task.hiringManagerName?.trim().split(/\s+/u)[0];
@@ -226,22 +256,42 @@ function TaskRow({
   );
 }
 
+function SourceTaskRow({
+  row,
+  generatedAt,
+  onSettled,
+}: Readonly<{
+  row: TaskRowState;
+  generatedAt: string;
+  onSettled: (status: TaskRowState["task"]["status"]) => void;
+}>) {
+  return row.source === "slack" ? (
+    <TaskRow task={row.task} generatedAt={generatedAt} onSettled={onSettled} />
+  ) : (
+    <LinkedInSenderTaskCard
+      task={row.task}
+      generatedAt={generatedAt}
+      onSettled={onSettled}
+    />
+  );
+}
+
 export function TasksScreen({ state }: Readonly<{ state: TasksPageState }>) {
   const t = useTranslations("Product.Tasks");
   const router = useRouter();
   const heading = useRef<HTMLSpanElement>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
-  function settled(status: SlackOperatorTask["status"]) {
+  function settled(status: TaskRowState["task"]["status"]) {
     setAnnouncement(t(status === "open" ? "taskDismissed" : "taskRestored"));
     heading.current?.focus();
   }
   const open =
     state.status === "ready"
-      ? state.rows.filter((task) => task.status === "open")
+      ? state.rows.filter((row) => row.task.status === "open")
       : [];
   const dismissed =
     state.status === "ready"
-      ? state.rows.filter((task) => task.status === "dismissed")
+      ? state.rows.filter((row) => row.task.status === "dismissed")
       : [];
   return (
     <section aria-label={t("title")} className="flex min-h-svh flex-col">
@@ -267,13 +317,27 @@ export function TasksScreen({ state }: Readonly<{ state: TasksPageState }>) {
       ) : (
         <div className="space-y-6 p-4 sm:p-6">
           <TasksRefresher />
+          {state.sources.slack === "unavailable" ? (
+            <p role="alert" className="type-body">
+              {t("sourceUnavailable.slack")}
+            </p>
+          ) : null}
+          {state.sources.linkedin === "unavailable" ? (
+            <p role="alert" className="type-body">
+              {t("sourceUnavailable.linkedin")}
+            </p>
+          ) : null}
           {open.length === 0 ? (
             <div className="space-y-2 py-8">
               <h2 className="type-section-title font-semibold">
                 {t("emptyTitle")}
               </h2>
               <p className="type-body text-muted-foreground">
-                {t("emptyDescription")}
+                {state.sources.linkedin === "closed"
+                  ? t("emptyDescription")
+                  : state.sources.slack === "closed"
+                    ? t("emptyDescriptionLinkedIn")
+                    : t("emptyDescriptionWithLinkedIn")}
               </p>
             </div>
           ) : (
@@ -281,10 +345,10 @@ export function TasksScreen({ state }: Readonly<{ state: TasksPageState }>) {
               aria-label={t("openTasks")}
               className="rounded-lg border bg-card"
             >
-              {open.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
+              {open.map((row) => (
+                <SourceTaskRow
+                  key={`${row.source}:${row.task.id}`}
+                  row={row}
                   generatedAt={state.generatedAt}
                   onSettled={settled}
                 />
@@ -302,10 +366,10 @@ export function TasksScreen({ state }: Readonly<{ state: TasksPageState }>) {
                   aria-label={t("dismissed", { count: dismissed.length })}
                   className="mt-2 rounded-lg border bg-card"
                 >
-                  {dismissed.map((task) => (
-                    <TaskRow
-                      key={task.id}
-                      task={task}
+                  {dismissed.map((row) => (
+                    <SourceTaskRow
+                      key={`${row.source}:${row.task.id}`}
+                      row={row}
                       generatedAt={state.generatedAt}
                       onSettled={settled}
                     />

@@ -194,7 +194,8 @@ function executor(failure?: unknown) {
     }
     if (poisoned) throw { code: "25P02" };
     if (text.startsWith("savepoint") || text.startsWith("release")) return [];
-    if (text.includes("private.load_campaign_members(")) return baseRows;
+    if (text.includes("private.load_campaign_members_with_linkedin("))
+      return baseRows;
     if (text.includes("private.load_campaign_publication_batches("))
       return [{ outcome: "loaded", row: null }];
     if (text.includes("private.load_enrichment_member_facets(")) {
@@ -291,7 +292,9 @@ describe("composition with Publish's existing read owner", () => {
       expect(first.calls).toContain("rollback to savepoint publication_read");
       for (const calls of [first.calls, second.calls])
         expect(
-          calls.some((call) => call.includes("private.load_campaign_members(")),
+          calls.some((call) =>
+            call.includes("private.load_campaign_members_with_linkedin("),
+          ),
         ).toBe(true);
     },
   );

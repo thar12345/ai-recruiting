@@ -13,7 +13,7 @@ import { findPersonalDataMatches } from "@provena/domain";
 
 import {
   FakeAgentToolPorts,
-  FakeToolProposals,
+  FakeJobDescriptionResolver,
   agentSourcingFakeIds,
   agentToolContext,
   agentToolFakeIds as ids,
@@ -22,8 +22,9 @@ import {
   syntheticPersonalDataValues,
   testUuid,
   type AgentToolFakeCandidate,
+  type AgentToolFakeJobDescriptionPage,
   type AgentToolFakeOptions,
-  type AgentToolFakeProposalScenario,
+  type AgentToolFakeRole,
   type AgentToolFakeRun,
 } from "../src/index.js";
 
@@ -43,12 +44,24 @@ function setup(
   scope: ToolContext["scope"] = { companyId: null, roleId: null },
 ) {
   const ports = new FakeAgentToolPorts(options);
-  return { context: agentToolContext({ ports, scope }), ports };
+  // The brief tool records only an answer a Member's message of the turn gave.
+  return {
+    context: agentToolContext({
+      memberMessage: "Any location works.",
+      ports,
+      scope,
+    }),
+    ports,
+  };
 }
 
 const none = Object.freeze({});
 const search = Object.freeze({ limit: 10, query: "" });
 const forCompany = (companyId: string) => ({ companyId });
+const brainOf = (companyId: string, section: string | null = null) => ({
+  companyId,
+  section,
+});
 const forRole = (roleId: string) => ({ roleId });
 const rolesIn = (companyId: string | null, status: string | null = null) => ({
   companyId,
@@ -305,6 +318,14 @@ describe("agent read tools over the fake ports", () => {
 });
 
 const inRole = { companyId: ids.companyA, roleId: ids.roleA1 };
+const inCompany = { companyId: ids.companyA, roleId: null };
+const pastedDraft = {
+  jobDescription: {
+    kind: "pasted_text",
+    text: "Build and run our payments platform.",
+  },
+  title: "Payments Engineer",
+};
 const briefOf = (part: string | null) => ({ part, roleId: ids.roleA1 });
 const packOf = (packId: string) => ({ packId });
 const candidateOf = (candidateId: string) => ({
@@ -314,6 +335,42 @@ const candidateOf = (candidateId: string) => ({
 const firstCandidate = defaultAgentToolFakeRuns[0]?.candidates[0];
 const nearMissCandidate = defaultAgentToolFakeRuns[0]?.candidates[2];
 
+/** A brief change that answers location "any", as the model sends it: every other field null. */
+const anyLocationChange = Object.freeze({
+  answer: {
+    any: true,
+    companies: null,
+    countryCodes: null,
+    currency: null,
+    degreeLevels: null,
+    description: null,
+    fields: null,
+    fundingStages: null,
+    highGrowth: null,
+    industries: null,
+    leadsTeam: null,
+    levels: null,
+    max: null,
+    maxYears: null,
+    min: null,
+    minTotalRaisedUsd: null,
+    minYears: null,
+    mustHaves: null,
+    note: null,
+    places: null,
+    quantifier: null,
+    relocationOk: null,
+    schools: null,
+    workMode: null,
+  },
+  educationRequiredBy: null,
+  item: "location",
+  origin: "member",
+  roleBrainCitations: null,
+  roleBrainOrdinal: null,
+  status: "answered",
+});
+
 describe("agent read tool results against the contract schemas", () => {
   const noFocus = { companyId: null, roleId: null } as const;
   const okCalls: readonly (readonly [string, unknown, ToolContext["scope"]])[] =
@@ -321,6 +378,14 @@ describe("agent read tool results against the contract schemas", () => {
       ["whoami", none, noFocus],
       ["companies_search", search, noFocus],
       ["companies_get", forCompany(ids.companyA), noFocus],
+      ["companies_get_brain", brainOf(ids.companyA), noFocus],
+      ["companies_get_brain", brainOf(ids.companyA, "competitor"), noFocus],
+      ["companies_get_brain", brainOf(ids.companyB), noFocus],
+      [
+        "company_lookup",
+        { numResults: 5, query: "payments infrastructure startups" },
+        noFocus,
+      ],
       ["roles_list", rolesIn(null), noFocus],
       ["roles_list", rolesIn(ids.companyA), noFocus],
       ["roles_list", rolesIn(ids.companyA, "draft"), noFocus],
@@ -330,17 +395,61 @@ describe("agent read tool results against the contract schemas", () => {
       ["roles_get_brief", briefOf("role_brain"), inRole],
       ["roles_get_brief", briefOf("job_description"), inRole],
       ["roles_get_brief", { part: null, roleId: ids.roleA2 }, noFocus],
+      ["roles_request_transcript", forRole(ids.roleA1), inRole],
       ["sourcing_list_packs", none, inRole],
       ["sourcing_get_pack", packOf(agentSourcingFakeIds.packCompleted), inRole],
+      [
+        "sourcing_explain_run",
+        packOf(agentSourcingFakeIds.packCompleted),
+        inRole,
+      ],
+      ["sourcing_get_brief", forRole(ids.roleA1), inRole],
       [
         "candidate_get_profile",
         candidateOf(firstCandidate?.resultId ?? ""),
         inRole,
       ],
+      ["roles_list_open", none, inCompany],
+      ["roles_create_draft", pastedDraft, inCompany],
       ["focus_set", { companyId: ids.companyA, roleId: ids.roleA1 }, noFocus],
       ["focus_set", { companyId: null, roleId: null }, noFocus],
       ["conversation_rename", { title: "Northwind staff engineer" }, noFocus],
-      ["sourcing_run_search", { roleId: ids.roleA1, threadId: null }, inRole],
+      [
+        "sourcing_update_brief",
+        {
+          changes: [anyLocationChange],
+          expectedVersion: 0,
+          roleId: ids.roleA1,
+        },
+        inRole,
+      ],
+      [
+        "sourcing_ask_question",
+        {
+          questions: [
+            {
+              itemKey: "location",
+              options: [
+                {
+                  answerJson: JSON.stringify({ any: true }),
+                  label: "Anywhere",
+                  providerCompanyId: null,
+                  recommended: true,
+                },
+              ],
+              quantifier: null,
+              recommendedFrom: {
+                roleBrainOrdinal: null,
+                section: null,
+                source: "agent",
+              },
+              text: "Where should the person be based?",
+            },
+          ],
+          roleId: ids.roleA1,
+        },
+        inRole,
+      ],
     ];
 
   it.each(okCalls)(
@@ -353,9 +462,7 @@ describe("agent read tool results against the contract schemas", () => {
 
       const outcome = await call(name, context, input);
 
-      expect(outcome.result.status).toBe(
-        name === "sourcing_run_search" ? "proposed" : "ok",
-      );
+      expect(outcome.result.status).toBe("ok");
       expect(tool).toBeDefined();
       if (
         tool === undefined ||
@@ -370,9 +477,27 @@ describe("agent read tool results against the contract schemas", () => {
   );
 
   it("covers every tool in the catalogue", () => {
-    expect(new Set(okCalls.map(([name]) => name))).toEqual(
-      new Set(agentToolCatalogue.map((tool) => tool.name)),
-    );
+    // sourcing_propose_search and sourcing_find_more need a ready brief and
+    // their own refusals, and sourcing_get_feedback a search with decisions;
+    // their data is parsed against the contract in their own test files.
+    // sourcing_propose_decisions proposes people of a pack and has its own
+    // selection and refusals, in agent-sourcing-propose-decisions-tool.test.ts.
+    // roles_propose_activation and roles_propose_archive propose a Role status
+    // change and have their own refusals, in agent-roles-propose-*-tool.test.ts.
+    // companies_create proposes a Company and has its own domain, name and
+    // refusal cases, in agent-companies-create-tool.test.ts.
+    expect(
+      new Set([
+        ...okCalls.map(([name]) => name),
+        "companies_create",
+        "sourcing_find_more",
+        "sourcing_get_feedback",
+        "sourcing_propose_search",
+        "sourcing_propose_decisions",
+        "roles_propose_activation",
+        "roles_propose_archive",
+      ]),
+    ).toEqual(new Set(agentToolCatalogue.map((tool) => tool.name)));
   });
 });
 
@@ -381,6 +506,7 @@ describe("agent read tool refusals", () => {
     ["whoami", none],
     ["companies_search", search],
     ["companies_get", forCompany(ids.companyA)],
+    ["companies_get_brain", brainOf(ids.companyA)],
     ["roles_list", rolesIn(null)],
     ["roles_list", rolesIn(ids.companyA)],
     ["roles_get", forRole(ids.roleA1)],
@@ -415,6 +541,7 @@ describe("agent read tool refusals", () => {
 
     for (const [name, input] of [
       ["companies_get", forCompany(ids.companyB)],
+      ["companies_get_brain", brainOf(ids.companyB)],
       ["roles_list", rolesIn(ids.companyB)],
     ] as const) {
       const outcome = await call(name, context, input);
@@ -479,6 +606,12 @@ describe("agent read tool refusals", () => {
             "company_forbidden",
           ],
           [
+            "companies_get_brain",
+            brainOf(ids.companyA),
+            "loadCompanyBrain",
+            "company_forbidden",
+          ],
+          [
             "roles_get",
             forRole(ids.roleA1),
             "loadRoleIdentity",
@@ -511,6 +644,18 @@ describe("agent read tool refusals", () => {
         "companies_get",
         forCompany(ids.companyA),
         "loadCompanyRoles",
+        "company_not_found",
+      ],
+      [
+        "companies_get_brain",
+        brainOf(ids.companyA),
+        "loadCompanyIdentityById",
+        "company_not_found",
+      ],
+      [
+        "companies_get_brain",
+        brainOf(ids.companyA),
+        "loadCompanyBrain",
         "company_not_found",
       ],
       [
@@ -602,6 +747,17 @@ describe("agent read tool refusals", () => {
 
 describe("agent read tools and personal data", () => {
   const seeded: AgentToolFakeOptions = {
+    companyBrains: [
+      {
+        companyId: ids.companyA,
+        items: [
+          {
+            section: "what_they_do",
+            text: `Contact ${syntheticPersonalData.emailAddress} or ${syntheticPersonalData.phoneNumber} at ${syntheticPersonalData.linkedInUrl}`,
+          },
+        ],
+      },
+    ],
     roles: [
       {
         assignee: {
@@ -636,6 +792,7 @@ describe("agent read tools and personal data", () => {
       ["whoami", none],
       ["companies_search", search],
       ["companies_get", forCompany(ids.companyA)],
+      ["companies_get_brain", brainOf(ids.companyA)],
       ["roles_list", rolesIn(null)],
       ["roles_list", rolesIn(ids.companyA)],
       ["roles_get", forRole(ids.roleA1)],
@@ -660,6 +817,7 @@ describe("agent read tools and personal data", () => {
   it("carries none of it in a failed run either", async () => {
     for (const method of [
       "loadActingMember",
+      "loadCompanyBrain",
       "loadCompanyIdentityById",
       "loadRoleDashboard",
       "loadRoleIdentity",
@@ -674,6 +832,7 @@ describe("agent read tools and personal data", () => {
         call("whoami", context, none),
         call("companies_search", context, search),
         call("companies_get", context, forCompany(ids.companyA)),
+        call("companies_get_brain", context, brainOf(ids.companyA)),
         call("roles_list", context, rolesIn(null)),
         call("roles_get", context, forRole(ids.roleA1)),
       ]);
@@ -1078,255 +1237,6 @@ describe("agent conversation tools over the fake ports", () => {
   });
 });
 
-describe("sourcing_run_search over the fake ports", () => {
-  const focus = { companyId: ids.companyA, roleId: ids.roleA1 };
-  const request = { roleId: ids.roleA1, threadId: null };
-
-  function propose(
-    options: AgentToolFakeOptions = {},
-    scenario: AgentToolFakeProposalScenario = "created",
-    input: unknown = request,
-    gates: readonly RuntimeGate[] = runtimeGates,
-    scope: ToolContext["scope"] = focus,
-  ) {
-    const ports = new FakeAgentToolPorts(options);
-    const proposals = new FakeToolProposals(scenario);
-    const context = agentToolContext({ ports, proposals, scope });
-    return {
-      outcome: call("sourcing_run_search", context, input, gates),
-      ports,
-      proposals,
-    };
-  }
-
-  it("proposes the saved, approved search with the exact content the card shows", async () => {
-    const { outcome, proposals } = propose();
-
-    const run = await outcome;
-
-    expect(run.result).toEqual({
-      data: {
-        companyName: "Northwind Synthetic",
-        costCapMicroUsd: 2_500_000,
-        expiresAt: "2026-11-13T12:30:00.000Z",
-        proposalId: testUuid(9601),
-        requestedMatchCount: 50,
-        roleId: ids.roleA1,
-        roleTitle: "Staff Engineer",
-        thread: { number: 2, title: "Synthetic search" },
-        versionNumber: 4,
-      },
-      proposalId: testUuid(9601),
-      status: "proposed",
-    });
-    expect(run.model).toEqual({
-      proposalId: testUuid(9601),
-      status: "proposed",
-    });
-    expect(proposals.created).toEqual([
-      {
-        bindings: [
-          { resourceId: ids.roleA1, resourceType: "role" },
-          {
-            lockVersion: "3",
-            resourceId: ids.strategyVersionId,
-            resourceType: "strategy_version",
-          },
-        ],
-        display: {
-          companyName: "Northwind Synthetic",
-          costCapMicroUsd: 2_500_000,
-          requestedMatchCount: 50,
-          roleId: ids.roleA1,
-          roleTitle: "Staff Engineer",
-          thread: { number: 2, title: "Synthetic search" },
-          versionNumber: 4,
-        },
-        payload: {
-          batchSize: 100,
-          costCapMicroUsd: 2_500_000,
-          expectedLockVersion: "3",
-          requestedMatchCount: 50,
-          roleId: ids.roleA1,
-          source: "exa_search",
-          strategyId: ids.strategyId,
-          versionId: ids.strategyVersionId,
-        },
-        tier: "spend",
-      },
-    ]);
-    expect(run.subjectPersonIds).toEqual([]);
-  });
-
-  it("names a thread of its own when asked", async () => {
-    const { outcome, proposals } = propose({}, "created", {
-      roleId: ids.roleA1,
-      threadId: ids.strategyId,
-    });
-    expect((await outcome).result.status).toBe("proposed");
-    expect(proposals.created).toHaveLength(1);
-  });
-
-  it("is refused with gate_closed, and proposes nothing, while the exa_search gate is closed", async () => {
-    const { outcome, ports, proposals } = propose({}, "created", request, []);
-    expect((await outcome).result).toEqual({
-      code: "gate_closed",
-      reason: "exa_search",
-      status: "refused",
-    });
-    expect(ports.calls).toEqual([]);
-    expect(proposals.created).toEqual([]);
-  });
-
-  it.each([
-    [
-      "a Role that is not active",
-      { roleId: ids.roleA2, threadId: null },
-      {},
-      "role_not_active",
-    ],
-    [
-      "a version that is not approved",
-      request,
-      { workspace: { approved: false } },
-      "search_not_approved",
-    ],
-    [
-      "a version without the Exa plan",
-      request,
-      { workspace: { planned: false } },
-      "plan_missing",
-    ],
-    [
-      "a search already running",
-      request,
-      { workspace: { activeRun: true } },
-      "run_active",
-    ],
-    [
-      "an archived thread",
-      request,
-      { workspace: { archived: true } },
-      "thread_archived",
-    ],
-    [
-      "a Role Brain that is not approved",
-      request,
-      { workspace: { roleBrainApproved: false } },
-      "role_brain_not_approved",
-    ],
-  ] as const)(
-    "refuses %s as a state conflict, and proposes nothing",
-    async (_name, input, options, reason) => {
-      const { outcome, proposals } = propose(
-        options as AgentToolFakeOptions,
-        "created",
-        input,
-        runtimeGates,
-        { companyId: ids.companyA, roleId: input.roleId },
-      );
-      const run = await outcome;
-      expect(run.result).toEqual({
-        code: "state_conflict",
-        reason,
-        status: "refused",
-      });
-      expect(run.model).toEqual({
-        code: "state_conflict",
-        reason,
-        status: "refused",
-      });
-      expect(proposals.created).toEqual([]);
-    },
-  );
-
-  it("refuses a Role outside the focus before any port is called", async () => {
-    const { outcome, ports, proposals } = propose({}, "created", {
-      roleId: ids.roleA2,
-      threadId: null,
-    });
-    // roleA2 is not the focused Role.
-    expect((await outcome).result).toEqual({
-      code: "scope_mismatch",
-      reason: "role_outside_focus",
-      status: "refused",
-    });
-    expect(ports.calls).toEqual([]);
-    expect(proposals.created).toEqual([]);
-  });
-
-  it("refuses a missing Role, a missing thread and a forbidden actor", async () => {
-    const missingRole = propose({ roles: [] });
-    expect((await missingRole.outcome).result).toMatchObject({
-      code: "not_found",
-      status: "refused",
-    });
-    const missingThread = propose({}, "created", {
-      roleId: ids.roleA1,
-      threadId: testUuid(9999),
-    });
-    expect((await missingThread.outcome).result).toMatchObject({
-      code: "not_found",
-      status: "refused",
-    });
-    const forbidden = propose({
-      scenarios: { loadSourcingWorkspace: "actor_forbidden" },
-    });
-    expect((await forbidden.outcome).result).toMatchObject({
-      code: "actor_forbidden",
-      status: "refused",
-    });
-    for (const fixture of [missingRole, missingThread, forbidden]) {
-      expect(fixture.proposals.created).toEqual([]);
-    }
-  });
-
-  it.each([
-    ["actor_forbidden", { code: "actor_forbidden", status: "refused" }],
-    [
-      "idempotency_conflict",
-      { code: "idempotency_conflict", status: "refused" },
-    ],
-    ["invalid_request", { code: "invalid_input", status: "refused" }],
-    ["not_found", { code: "not_found", status: "refused" }],
-    ["stale", { retryable: false, status: "unavailable" }],
-  ] as const)(
-    "turns a %s answer of the proposal port into a closed result",
-    async (scenario, expected) => {
-      const { outcome } = propose({}, scenario);
-      expect((await outcome).result).toMatchObject({
-        ...expected,
-        reason: scenario,
-      });
-    },
-  );
-
-  it("answers a repeated proposal for the same call with the same card", async () => {
-    const { outcome } = propose({}, "replayed");
-    expect((await outcome).result).toMatchObject({
-      proposalId: testUuid(9601),
-      status: "proposed",
-    });
-  });
-
-  it("turns a thrown error into tool_failed without its message", async () => {
-    const thrown = propose({}, "throws");
-    expect((await thrown.outcome).result).toEqual({
-      reason: "tool_failed",
-      retryable: false,
-      status: "unavailable",
-    });
-    const portThrown = propose({
-      scenarios: { loadSourcingWorkspace: "throws" },
-      thrownMessage: syntheticPersonalData.messageBody,
-    });
-    const run = await portThrown.outcome;
-    expect(JSON.stringify(run)).not.toContain(
-      syntheticPersonalData.messageBody,
-    );
-  });
-});
-
 const utf8Bytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value)).length;
 const completedPack = agentSourcingFakeIds.packCompleted;
@@ -1350,10 +1260,15 @@ describe("roles_get_brief", () => {
         itemCount: 2,
         items: [
           {
+            ordinal: 0,
             section: "what_they_do",
             text: "Builds payments tools for finance teams.",
           },
-          { section: "selling_point", text: "Series B with strong growth." },
+          {
+            ordinal: 0,
+            section: "selling_point",
+            text: "Series B with strong growth.",
+          },
         ],
         truncated: false,
         versionNumber: 1,
@@ -1368,8 +1283,16 @@ describe("roles_get_brief", () => {
       roleBrain: {
         itemCount: 2,
         items: [
-          { section: "must_have", text: "Led a payments or ledger team." },
-          { section: "anti_pattern", text: "Agency recruiters only." },
+          {
+            ordinal: 0,
+            section: "must_have",
+            text: "Led a payments or ledger team.",
+          },
+          {
+            ordinal: 0,
+            section: "anti_pattern",
+            text: "Agency recruiters only.",
+          },
         ],
         state: "approved",
         truncated: false,
@@ -1379,6 +1302,48 @@ describe("roles_get_brief", () => {
       status: "active",
       title: "Staff Engineer",
     });
+  });
+
+  it("numbers each Role Brain item within its section, as the door does, and projects the ordinal", async () => {
+    const { context } = setup({
+      briefs: [
+        {
+          companyBrainItems: [],
+          jobDescriptionText: null,
+          roleBrainItems: [
+            { section: "must_have", text: "First must-have." },
+            { section: "location_rule", text: "Based in Germany." },
+            { section: "must_have", text: "Second must-have." },
+            { section: "location_rule", text: "Open to the EU." },
+            { section: "salary_band", text: "EUR 90k to 120k." },
+          ],
+          roleBrainState: "approved",
+          roleId: ids.roleA1,
+        },
+      ],
+    });
+
+    const outcome = await call("roles_get_brief", context, briefOf(null));
+
+    expect(
+      (
+        outcome.model as {
+          roleBrain: { items: { ordinal: number; section: string }[] };
+        }
+      ).roleBrain.items.map(({ ordinal, section }) => [section, ordinal]),
+    ).toEqual([
+      ["must_have", 0],
+      ["location_rule", 0],
+      ["must_have", 1],
+      ["location_rule", 1],
+      ["salary_band", 0],
+    ]);
+    if (outcome.result.status !== "ok") throw new Error("Expected ok.");
+    expect(
+      toolResultDataSchemas.role_brief
+        .parse(outcome.result.data)
+        .roleBrain.items.map((item) => item.ordinal),
+    ).toEqual([0, 0, 1, 1, 0]);
   });
 
   it("gives one source the room when a part is named and counts the others", async () => {
@@ -2381,5 +2346,633 @@ describe("the sourcing tools at their worst case", () => {
       truncated: true,
     });
     expect(outcome.subjectPersonIds).toHaveLength(100);
+  });
+});
+
+describe("roles_list_open", () => {
+  const roleOf = (
+    seed: number,
+    status: AgentToolFakeRole["status"],
+    companyId: string = ids.companyA,
+  ): AgentToolFakeRole => ({
+    assignee: null,
+    companyId,
+    createdAt: new Date("2026-11-01T00:00:00.000Z"),
+    roleId: testUuid(8000 + seed),
+    setup: {
+      hiringManagerEmail: null,
+      hiringManagerName: null,
+      jobDescription: null,
+      schedulingUrl: null,
+      slackChannelConfigured: false,
+      weeklyApprovalTarget: 3,
+    },
+    status,
+    title: `Role ${String(seed)}`,
+  });
+
+  it("lists the focused Company's draft, active and paused Roles and no archived one", async () => {
+    const { context, ports } = setup(
+      {
+        roles: [
+          roleOf(1, "active"),
+          roleOf(2, "draft"),
+          roleOf(3, "paused"),
+          roleOf(4, "archived"),
+          roleOf(5, "active", ids.companyB),
+        ],
+      },
+      inCompany,
+    );
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(ports.calls).toEqual([
+      "loadCompanyIdentityById",
+      "loadCompanyRoles",
+    ]);
+    expect(outcome.result).toEqual({
+      data: {
+        company: {
+          companyId: ids.companyA,
+          name: "Northwind Synthetic",
+          slug: "northwind-synthetic",
+        },
+        roles: [
+          { roleId: testUuid(8001), status: "active", title: "Role 1" },
+          { roleId: testUuid(8002), status: "draft", title: "Role 2" },
+          { roleId: testUuid(8003), status: "paused", title: "Role 3" },
+        ],
+        total: 3,
+      },
+      replayed: false,
+      status: "ok",
+    });
+    expect(outcome.model).toMatchObject({
+      company: { companyId: ids.companyA, name: "Northwind Synthetic" },
+      total: 3,
+      truncated: false,
+    });
+    expect(outcome.focus).toBeNull();
+  });
+
+  it("shows at most 50 Roles on screen and 15 to the model, and says so", async () => {
+    const roles = Array.from({ length: 60 }, (_, index) =>
+      roleOf(index + 1, "active"),
+    );
+    const { context } = setup({ roles }, inCompany);
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toMatchObject({
+      data: { total: 60 },
+      status: "ok",
+    });
+    const data =
+      outcome.result.status === "ok"
+        ? toolResultDataSchemas.role_choice.parse(outcome.result.data)
+        : null;
+    expect(data?.roles).toHaveLength(50);
+    expect(outcome.model).toMatchObject({ total: 60, truncated: true });
+    expect((outcome.model as { roles: unknown[] }).roles).toHaveLength(15);
+    expect(JSON.stringify(outcome.model).length).toBeLessThan(4096);
+  });
+
+  it("shows an empty list when the Company has no open Role", async () => {
+    const { context } = setup({ roles: [roleOf(1, "archived")] }, inCompany);
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toMatchObject({
+      data: { roles: [], total: 0 },
+      status: "ok",
+    });
+  });
+
+  it("refuses with no Company in focus before any port is called", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toEqual({
+      code: "scope_mismatch",
+      reason: "company_focus_required",
+      status: "refused",
+    });
+    expect(ports.calls).toEqual([]);
+  });
+
+  it.each([
+    [
+      "loadCompanyIdentityById",
+      "actor_forbidden",
+      "actor_forbidden",
+      "company_forbidden",
+    ],
+    [
+      "loadCompanyRoles",
+      "actor_forbidden",
+      "actor_forbidden",
+      "company_forbidden",
+    ],
+    ["loadCompanyIdentityById", "not_found", "not_found", "company_not_found"],
+    ["loadCompanyRoles", "not_found", "not_found", "company_not_found"],
+  ] as const)(
+    "maps a %s %s read to a refusal",
+    async (method, scenario, code, reason) => {
+      const { context } = setup(
+        { scenarios: { [method]: scenario } },
+        inCompany,
+      );
+
+      const outcome = await call("roles_list_open", context, none);
+
+      expect(outcome.result).toEqual({ code, reason, status: "refused" });
+    },
+  );
+
+  it("turns a port that throws into tool_failed without its message", async () => {
+    const { context } = setup(
+      {
+        scenarios: { loadCompanyRoles: "throws" },
+        thrownMessage: syntheticPersonalData.messageBody,
+      },
+      inCompany,
+    );
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toEqual({
+      reason: "tool_failed",
+      retryable: false,
+      status: "unavailable",
+    });
+    expect(JSON.stringify(outcome)).not.toContain(
+      syntheticPersonalData.messageBody,
+    );
+  });
+});
+
+describe("roles_create_draft", () => {
+  const jobUrl = "https://jobs.example.test/payments-engineer";
+  const jobText = "Own payments reliability for a growing platform.";
+  const urlDraft = {
+    jobDescription: { kind: "url", url: jobUrl },
+    title: "Payments Engineer",
+  };
+  const intakeSequence = [
+    "preflightDraftRole",
+    "createDraftRole",
+    "loadRoleIdentity",
+    "loadAgentConversationHead",
+    "setAgentConversationFocus",
+  ];
+
+  function draftSetup(
+    options: AgentToolFakeOptions = {},
+    pages: Readonly<Record<string, AgentToolFakeJobDescriptionPage>> = {
+      [jobUrl]: { text: jobText },
+    },
+  ) {
+    const ports = new FakeAgentToolPorts({
+      conversation: { companyId: ids.companyA },
+      ...options,
+    });
+    const resolver = new FakeJobDescriptionResolver(pages, ports);
+    return {
+      context: agentToolContext({
+        jobDescriptions: resolver,
+        ports,
+        scope: inCompany,
+      }),
+      ports,
+      resolver,
+    };
+  }
+
+  it("creates a draft Role from pasted text and focuses it", async () => {
+    const { context, ports, resolver } = draftSetup();
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    const roleId = ports.draftCreations[0]?.roleId ?? "";
+    expect(ports.calls).toEqual(intakeSequence);
+    expect(resolver.calls).toEqual([]);
+    expect(ports.draftCreations).toEqual([
+      {
+        companyId: ids.companyA,
+        idempotencyKey: ids.toolCallId,
+        jobDescription: {
+          kind: "pasted_text",
+          text: pastedDraft.jobDescription.text,
+        },
+        roleId,
+        title: "Payments Engineer",
+        weeklyApprovalTarget: 3,
+      },
+    ]);
+    expect(outcome.result).toEqual({
+      data: {
+        company: {
+          companyId: ids.companyA,
+          name: "Northwind Synthetic",
+          slug: "northwind-synthetic",
+        },
+        focus: { companyId: ids.companyA, roleId },
+        focusMoved: true,
+        jobDescription: {
+          sourceKind: "pasted_text",
+          versionId: expect.any(String) as string,
+        },
+        roleId,
+        status: "draft",
+        title: "Payments Engineer",
+      },
+      replayed: false,
+      status: "ok",
+    });
+    expect(ports.focusWrites).toEqual([
+      { companyId: ids.companyA, roleId, source: "agent" },
+    ]);
+    expect(outcome.focus).toEqual({ companyId: ids.companyA, roleId });
+    expect(outcome.model).toMatchObject({
+      focusMoved: true,
+      jobDescriptionSourceKind: "pasted_text",
+      roleId,
+      status: "draft",
+      title: "Payments Engineer",
+    });
+  });
+
+  it("reads a link between the preflight and the create, and stores what it read", async () => {
+    const { context, ports, resolver } = draftSetup();
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result.status).toBe("ok");
+    expect(resolver.calls).toHaveLength(1);
+    expect(resolver.calls[0]).toMatchObject({
+      portCallsBefore: ["preflightDraftRole"],
+      sourceUrl: jobUrl,
+    });
+    expect(ports.calls).toEqual(intakeSequence);
+    expect(ports.draftCreations[0]?.jobDescription).toMatchObject({
+      extractedText: jobText,
+      kind: "url",
+      sourceUrl: jobUrl,
+    });
+    expect(outcome.result).toMatchObject({
+      data: { jobDescription: { sourceKind: "url" } },
+    });
+  });
+
+  it("hands a Notion link to the resolver as its normalised href and stores what it read", async () => {
+    const notionHref =
+      "https://acme-synthetic.notion.site/Payments-Engineer-11111111222243338444555555555555?pvs=4#about";
+    const { context, ports, resolver } = draftSetup(
+      {},
+      { [notionHref]: { text: jobText } },
+    );
+
+    const outcome = await call("roles_create_draft", context, {
+      jobDescription: {
+        kind: "url",
+        url: "https://ACME-Synthetic.notion.site/Payments-Engineer-11111111222243338444555555555555?pvs=4#about",
+      },
+      title: "Payments Engineer",
+    });
+
+    expect(outcome.result.status).toBe("ok");
+    expect(resolver.calls).toHaveLength(1);
+    expect(resolver.calls[0]?.sourceUrl).toBe(notionHref);
+    expect(ports.draftCreations[0]?.jobDescription).toMatchObject({
+      extractedText: jobText,
+      kind: "url",
+      sourceUrl: notionHref,
+    });
+    expect(outcome.result).toMatchObject({
+      data: { jobDescription: { sourceKind: "url" } },
+    });
+  });
+
+  it.each([
+    "invalid_url",
+    "blocked_destination",
+    "redirect_limit",
+    "http_status",
+    "too_large",
+    "unsupported_mime",
+    "login_required",
+    "empty",
+    "extraction_failed",
+  ] as const)(
+    "refuses a link that fails with %s and writes nothing",
+    async (error) => {
+      const { context, ports } = draftSetup({}, { [jobUrl]: { error } });
+
+      const outcome = await call("roles_create_draft", context, urlDraft);
+
+      expect(outcome.result).toEqual({
+        code: "invalid_input",
+        reason: error,
+        status: "refused",
+      });
+      expect(outcome.focus).toBeNull();
+      expect(ports.calls).toEqual(["preflightDraftRole"]);
+      expect(ports.draftCreations).toEqual([]);
+      expect(ports.focusWrites).toEqual([]);
+      expect(ports.conversation.roleId).toBeNull();
+    },
+  );
+
+  it("answers a link that times out as unavailable and retryable", async () => {
+    const { context, ports } = draftSetup(
+      {},
+      { [jobUrl]: { error: "timeout" } },
+    );
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result).toEqual({
+      reason: "timeout",
+      retryable: true,
+      status: "unavailable",
+    });
+    expect(outcome.model).toEqual({
+      reason: "timeout",
+      retryable: true,
+      status: "unavailable",
+    });
+    expect(ports.draftCreations).toEqual([]);
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it("refuses a link whose resolver fails outright instead of guessing a Role", async () => {
+    const { context, ports } = draftSetup({}, { [jobUrl]: "throws" });
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result).toMatchObject({
+      code: "invalid_input",
+      reason: "extraction_failed",
+      status: "refused",
+    });
+    expect(ports.draftCreations).toEqual([]);
+  });
+
+  it("replays one call id as the same Role, with no second Role and the focus kept", async () => {
+    const { context, ports, resolver } = draftSetup();
+
+    const first = await call("roles_create_draft", context, urlDraft);
+    const second = await call("roles_create_draft", context, urlDraft);
+
+    expect(ports.draftCreations).toHaveLength(1);
+    expect(resolver.calls).toHaveLength(1);
+    expect(first.result).toMatchObject({ replayed: false, status: "ok" });
+    expect(second.result).toMatchObject({
+      data: { focusMoved: true, roleId: ports.draftCreations[0]?.roleId },
+      replayed: true,
+      status: "ok",
+    });
+    expect(ports.focusWrites).toHaveLength(1);
+  });
+
+  it("reports the focus the Member kept when the conversation changed first", async () => {
+    const { context, ports } = draftSetup({
+      scenarios: { setAgentConversationFocus: "conflict" },
+    });
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    const roleId = ports.draftCreations[0]?.roleId ?? "";
+    expect(outcome.result).toMatchObject({
+      data: {
+        focus: { companyId: ids.companyA, roleId: null },
+        focusMoved: false,
+        roleId,
+      },
+      status: "ok",
+    });
+    expect(outcome.focus).toEqual({ companyId: ids.companyA, roleId: null });
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it("keeps the new Role visible when the conversation cannot be read afterwards", async () => {
+    const { context, ports } = draftSetup({
+      scenarios: { loadAgentConversationHead: "not_found" },
+    });
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    expect(outcome.result).toMatchObject({
+      data: { focus: inCompany, focusMoved: false },
+      status: "ok",
+    });
+    expect(ports.draftCreations).toHaveLength(1);
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it.each([
+    ["company_inactive", "state_conflict", "role_intake_company_inactive"],
+    ["actor_forbidden", "actor_forbidden", "role_intake_forbidden"],
+    ["not_found", "not_found", "role_intake_company_not_found"],
+    [
+      "idempotency_conflict",
+      "idempotency_conflict",
+      "role_intake_idempotency_conflict",
+    ],
+    ["invalid_request", "invalid_input", "role_intake_invalid_request"],
+  ] as const)(
+    "maps a %s preflight to a refusal and writes nothing",
+    async (scenario, code, reason) => {
+      const { context, ports, resolver } = draftSetup({
+        scenarios: { preflightDraftRole: scenario },
+      });
+
+      const outcome = await call("roles_create_draft", context, urlDraft);
+
+      expect(outcome.result).toEqual({ code, reason, status: "refused" });
+      expect(outcome.focus).toBeNull();
+      expect(ports.calls).toEqual(["preflightDraftRole"]);
+      expect(resolver.calls).toEqual([]);
+    },
+  );
+
+  it("maps a refusal from the create door after a link was read", async () => {
+    const { context, ports } = draftSetup({
+      scenarios: { createDraftRole: "company_inactive" },
+    });
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result).toEqual({
+      code: "state_conflict",
+      reason: "role_intake_company_inactive",
+      status: "refused",
+    });
+    expect(ports.calls).toEqual(["preflightDraftRole", "createDraftRole"]);
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it.each([
+    ["a blank title", { ...pastedDraft, title: "   " }, "invalid_input"],
+    [
+      "a title that is too long",
+      { ...pastedDraft, title: "T".repeat(201) },
+      "invalid_input",
+    ],
+    [
+      "blank pasted text",
+      { ...pastedDraft, jobDescription: { kind: "pasted_text", text: " \n " } },
+      "invalid_input",
+    ],
+    [
+      "pasted text that is too long",
+      {
+        ...pastedDraft,
+        jobDescription: { kind: "pasted_text", text: "x".repeat(8_001) },
+      },
+      "invalid_input",
+    ],
+    [
+      "pasted text that is short in characters but too large in bytes",
+      {
+        ...pastedDraft,
+        jobDescription: { kind: "pasted_text", text: "字".repeat(7_000) },
+      },
+      "job_description_too_long",
+    ],
+    [
+      "a blank link",
+      { ...urlDraft, jobDescription: { kind: "url", url: "  " } },
+      "invalid_input",
+    ],
+    [
+      "a link that is not https",
+      {
+        ...urlDraft,
+        jobDescription: { kind: "url", url: "http://jobs.example.test/a" },
+      },
+      "invalid_role_job_description_url",
+    ],
+    [
+      "a link with no description kind",
+      { ...urlDraft, jobDescription: { kind: "file", url: jobUrl } },
+      "invalid_input",
+    ],
+  ] as const)(
+    "refuses %s before any port is called",
+    async (_label, input, reason) => {
+      const { context, ports, resolver } = draftSetup();
+
+      const outcome = await call("roles_create_draft", context, input);
+
+      expect(outcome.result).toEqual({
+        code: "invalid_input",
+        reason,
+        status: "refused",
+      });
+      expect(ports.calls).toEqual([]);
+      expect(resolver.calls).toEqual([]);
+    },
+  );
+
+  it("refuses with no Company in focus before any port is called", async () => {
+    const ports = new FakeAgentToolPorts();
+    const context = agentToolContext({ ports });
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    expect(outcome.result).toEqual({
+      code: "scope_mismatch",
+      reason: "company_focus_required",
+      status: "refused",
+    });
+    expect(ports.calls).toEqual([]);
+  });
+
+  it("turns a port that throws into tool_failed without its message", async () => {
+    for (const method of [
+      "preflightDraftRole",
+      "createDraftRole",
+      "loadRoleIdentity",
+      "loadAgentConversationHead",
+      "setAgentConversationFocus",
+    ] as const) {
+      const { context } = draftSetup({
+        scenarios: { [method]: "throws" },
+        thrownMessage: syntheticPersonalData.messageBody,
+      });
+
+      const outcome = await call("roles_create_draft", context, pastedDraft);
+
+      expect(outcome.result, method).toEqual({
+        reason: "tool_failed",
+        retryable: false,
+        status: "unavailable",
+      });
+      expect(outcome.focus).toBeNull();
+      expect(JSON.stringify(outcome), method).not.toContain(
+        syntheticPersonalData.messageBody,
+      );
+    }
+  });
+
+  it("carries no job description text or personal data in the result or the model output", async () => {
+    const secret = `Contact ${syntheticPersonalData.emailAddress} or ${syntheticPersonalData.phoneNumber}. ${syntheticPersonalData.messageBody}`;
+    for (const [input, pages] of [
+      [
+        {
+          jobDescription: { kind: "pasted_text", text: secret },
+          title: "Payments Engineer",
+        },
+        {},
+      ],
+      [urlDraft, { [jobUrl]: { text: secret } }],
+    ] as const) {
+      const { context } = draftSetup({}, pages);
+
+      const outcome = await call("roles_create_draft", context, input);
+
+      expect(outcome.result.status).toBe("ok");
+      const serialized = JSON.stringify(outcome);
+      for (const value of syntheticPersonalDataValues) {
+        expect(serialized).not.toContain(value);
+      }
+      expect(serialized).not.toContain("Contact");
+      expect(findPersonalDataMatches(JSON.stringify(outcome.model))).toEqual(
+        [],
+      );
+      expect(JSON.stringify(outcome.model).length).toBeLessThan(4096);
+    }
+  });
+
+  it("cuts a long Role title and Company name for the model and keeps them whole for the card", async () => {
+    const longName = `${"Northwind ".repeat(12)}Synthetic`;
+    const longTitle = `${"Payments ".repeat(20)}Engineer`;
+    const { context } = draftSetup({
+      companies: [
+        {
+          companyId: ids.companyA,
+          logoVersion: null,
+          name: longName,
+          primaryDomain: null,
+          slug: "northwind-synthetic",
+        },
+      ],
+    });
+
+    const outcome = await call("roles_create_draft", context, {
+      ...pastedDraft,
+      title: longTitle,
+    });
+
+    expect(outcome.result).toMatchObject({
+      data: { company: { name: longName }, title: longTitle },
+    });
+    expect(outcome.model).toMatchObject({
+      company: { name: expect.stringMatching(/…$/u) },
+      title: expect.stringMatching(/…$/u),
+    });
   });
 });

@@ -65,9 +65,8 @@ A spec file belongs to exactly one suite. Production lists the others' specs in 
 | `production` | `playwright.config.ts`                 | `e2e/auth.spec.ts` (two titles)          | Auth and keyboard access       |
 | `production` | `playwright.config.ts`                 | `e2e/roles-dashboard.spec.ts`            | Persisted Role                 |
 | `production` | `playwright.config.ts`                 | `e2e/company-suppression.spec.ts`        | Suppression                    |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-chat.spec.ts`              | Sourcing chat                  |
+| `production` | `playwright.config.ts`                 | `e2e/chat-sourcing-rollout.spec.ts`      | Sourcing landing               |
 | `production` | `playwright.config.ts`                 | `e2e/chat-turn.spec.ts`                  | Agent chat                     |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-threads.spec.ts`           | Sourcing chats                 |
 | `production` | `playwright.config.ts`                 | `e2e/outreach-publish.spec.ts`           | Publish eligibility            |
 | `gates`      | `playwright.sending-release.config.ts` | `e2e/campaign-release-admission.spec.ts` | Provider-free launch admission |
 | `gates`      | `playwright.triage.config.ts`          | `e2e/triage-inbox.spec.ts`               | Persisted Triage action        |
@@ -78,4 +77,5 @@ The titles themselves live in `scripts/ci-browser-smoke.sh`. Read the file for t
 
 - Renaming a smoke test breaks CI: `run_selected` lists the selection first and exits 1 with `Empty smoke selection: <label>` when `Total: 0`. `scripts/infrastructure/ci-workflow.test.ts` pins that behaviour ("an empty browser smoke selection fails before executing tests"). Change the title and the script together.
 - The three Slack journey specs (`slack-phase1/2/3-journey.spec.ts`) call `test.skip` unless `providerFreeGithubCi()` is true (`CI=true` and `GITHUB_ACTIONS=true`). Locally they report skipped, not passed. Their evidence is GitHub's nightly run.
-- `test:e2e` and `test:e2e:ci` order the suites differently. `test:e2e:ci` builds once, runs `playwright test`, then publish, sending-release, slack, triage, triage-reply-gate-off and dev. Both are in `apps/web/package.json`.
+- `test:e2e` and `test:e2e:ci` order the suites differently. `test:e2e:ci` builds once and invokes `test:e2e:ci:production`, then `test:e2e:ci:gates`. Production runs `playwright.config.ts`; gates runs publish, sending-release, Slack, Triage, triage-reply-gate-off, chat-everyone and development in that order. Both groups are in `apps/web/package.json` and reuse the build.
+- Nightly Regression invokes the root `test:e2e:ci:production` and `test:e2e:ci:gates` wrappers on separate runners and databases. Each wrapper checks ports and zero active Members, then builds once with `build:test`. The matrix allows two concurrent jobs, keeps the 75-minute limit per job and uses `fail-fast: false`. Reports and raw results are uploaded as `regression-browser-<lane>-<run_attempt>`. Do not run the groups concurrently against a shared local stack; use `pnpm test:e2e:ci` for the full sequential run.

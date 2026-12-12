@@ -13,6 +13,7 @@ import {
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
+import { PackOpenButton } from "@/features/chat/components/pack-open-button";
 import type {
   JobEnd,
   JobStatusModel,
@@ -92,7 +93,9 @@ function EndAlert({ end, text }: Readonly<{ end: JobEnd; text: string }>) {
   return (
     <Alert role={undefined} variant={variant}>
       <Icon aria-hidden="true" />
-      <AlertDescription>{text}</AlertDescription>
+      <AlertDescription>
+        <span className="type-reading">{text}</span>
+      </AlertDescription>
     </Alert>
   );
 }
@@ -131,7 +134,7 @@ export function JobStatusCardView({
       role="group"
       size="sm"
     >
-      <p className="type-card-title font-semibold" id={headingId}>
+      <p className="type-reading font-semibold" id={headingId}>
         {model.runNumber === null
           ? t("heading")
           : t("headingNumbered", { number: model.runNumber })}
@@ -144,7 +147,7 @@ export function JobStatusCardView({
           {model.steps.map((step) => (
             <li
               className={cn(
-                "flex min-w-0 items-center gap-2 type-body",
+                "flex min-w-0 items-center gap-2 type-reading",
                 step.status === "waiting" && waitingStepStyle,
               )}
               key={step.key}
@@ -159,7 +162,7 @@ export function JobStatusCardView({
         <EndAlert end={model.end} text={ended} />
       )}
       {model.spend === null ? null : (
-        <p className="type-caption text-muted-foreground">
+        <p className="type-reading text-muted-foreground">
           {model.spend.capMicroUsd === null
             ? t("spendUncapped", {
                 spent: model.spend.costMicroUsd / microUsdPerDollar,
@@ -171,14 +174,22 @@ export function JobStatusCardView({
         </p>
       )}
       {halted && model.end === null ? (
-        <p className="type-caption text-muted-foreground">{t("halted")}</p>
+        <p className="type-reading text-muted-foreground">{t("halted")}</p>
       ) : null}
+      {model.opener === null || model.end?.kind !== "done" ? null : (
+        <PackOpenButton
+          label={t("openPack")}
+          matches={model.end.matchCount}
+          nearMisses={model.end.nearMissCount}
+          opener={model.opener}
+        />
+      )}
       {model.roleHref === null ? null : (
         <Link
-          className="w-fit rounded-sm type-control text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="w-fit rounded-sm type-reading text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           href={model.roleHref}
         >
-          {t("openSourcing")}
+          {t("openCandidates")}
         </Link>
       )}
     </Card>

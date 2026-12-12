@@ -131,16 +131,15 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 async function confirmSearch(page: Page, seeded: ProposalFixture) {
   await page.goto(`/chat/${seeded.chatId}`);
   const confirm = page
-    .getByRole("group", { name: proposal.heading })
-    .getByRole("button", { exact: true, name: proposal.confirm });
+    .getByRole("group", { name: proposal.sourcingSearch.heading })
+    .getByRole("button", {
+      exact: true,
+      name: proposal.sourcingSearch.approve,
+    });
   await expect(confirm).toBeVisible();
   await expectHydrated(confirm);
   await confirm.click();
 }
-
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
 
 test.describe("a search confirmed from a chat", () => {
   for (const viewport of viewports) {
@@ -197,19 +196,20 @@ test.describe("a search confirmed from a chat", () => {
         { timeout: 15_000 },
       );
 
+      // Raw search totals without reviewable rows are not pack counts.
       await moveRun(chat, runId, {
         matchCount: 7,
         nearMissCount: 2,
         scannedCount: 40,
         status: "completed",
       });
-      await expectEnded(statusCard(page, 1), doneLine(7), 15_000);
+      await expectEnded(statusCard(page, 1), doneLine(0), 15_000);
       await expect(
         statusCard(page, 1).getByRole("list", { name: job.stepsLabel }),
       ).toHaveCount(0);
       await expect(
-        statusCard(page, 1).getByRole("link", { name: job.openSourcing }),
-      ).toHaveAttribute("href", `/roles/${seeded.roleId}/sourcing`);
+        statusCard(page, 1).getByRole("link", { name: job.openCandidates }),
+      ).toHaveAttribute("href", `/roles/${seeded.roleId}/candidates`);
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-job-done-${viewport.name}-axe`,
@@ -232,7 +232,7 @@ test.describe("a search confirmed from a chat", () => {
 
       // A reload resumes from the database with the same card, and no polling.
       await page.reload();
-      await expectEnded(statusCard(page, 1), doneLine(7));
+      await expectEnded(statusCard(page, 1), doneLine(0));
     });
   }
 
@@ -296,6 +296,22 @@ test.describe("a search confirmed from a chat", () => {
       sidebarCopy.unread,
     );
     expect(await readChatUnread(chat, seeded.chatId)).toBe(false);
+
+    // The finished search's status card opens its pack in the side panel.
+    const openPack = statusCard(back, 1).getByRole("button", {
+      name: job.openPack,
+    });
+    await expectHydrated(openPack);
+    await openPack.click();
+    const packPanel = back.getByRole("complementary", {
+      name: /^Run \d+ candidates$/u,
+    });
+    // At 1280 px the panel is narrow, so it shows the chosen candidate.
+    await expect(
+      packPanel.getByRole("heading", { level: 3, name: /^Atlas \d$/u }),
+    ).toBeVisible();
+    await packPanel.getByRole("button", { name: "Close" }).click();
+    await expect(packPanel).toHaveCount(0);
 
     await back.getByRole("link", { name: sidebarCopy.newChat }).click();
     await expect(
@@ -404,11 +420,15 @@ test.describe("a search confirmed from a chat", () => {
     await expect(
       waitingRegion(page).getByRole("link", { name: /repl/u }),
     ).toHaveCount(0);
+    const more = page.getByRole("button", { name: sidebarCopy.moreLabel });
+    await expectHydrated(more);
+    await more.click();
+    const navigation = page.getByRole("navigation", {
+      name: sidebarCopy.moreNavigationLabel,
+    });
+    await expect(navigation).toBeVisible();
     await expect(
-      page.getByRole("link", {
-        exact: true,
-        name: englishMessages.Product.Shell.triage,
-      }),
+      navigation.getByRole("link", { name: /^Triage\b/u }),
     ).toHaveCount(0);
   });
 });

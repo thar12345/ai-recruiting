@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
 import { ArchiveIcon, InfoIcon, PanelRightIcon } from "lucide-react";
 
 import { DocumentTitle } from "@/components/document-title";
@@ -9,22 +10,37 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ChatFocusOptions } from "@/features/chat/chat-focus-options-data";
+import { chatDetailsQueryKey } from "@/features/chat/chat-shell-view-model";
 import { ChatDetailsPanel } from "@/features/chat/components/chat-details-panel";
 import { Composer } from "@/features/chat/components/composer";
 import { ConversationActionOutcome } from "@/features/chat/components/conversation-action-outcome";
 import { FailedTurnNotice } from "@/features/chat/components/failed-turn-notice";
-import { ChatPartView } from "@/features/chat/components/tool-result";
+import { PackPanel } from "@/features/chat/components/pack-panel";
+import { TurnBlocks } from "@/features/chat/components/turn-cards";
 import { TurnNotice } from "@/features/chat/components/turn-notice";
 import { idleConversationAction } from "@/features/chat/conversation-action-state";
 import { restoreConversationAction } from "@/features/chat/conversation-actions";
-import type { ConversationBlock } from "@/features/chat/conversation-blocks";
+import {
+  turnCards,
+  type TurnCards,
+} from "@/features/chat/conversation-card-visibility";
+import {
+  PackPanelHostProvider,
+  toolCallTurns,
+  usePackPanelHost,
+} from "@/features/chat/pack-panel-host";
+import type { CandidateDecisionActor } from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import type {
   ConversationTurnView,
   ConversationView as ConversationViewModel,
 } from "@/features/chat/conversation-view-model";
+import { RoleTranscriptProvider } from "@/features/chat/role-transcript-context";
+import { searchProposalStandings } from "@/features/chat/search-proposal-standing";
+import { SearchProposalStandingProvider } from "@/features/chat/search-proposal-standing-context";
 import { useChatRuntime } from "@/features/chat/runtime/chat-runtime-provider";
 import type { LiveTurn } from "@/features/chat/runtime/live-turn";
 import { RunningTurnPoller } from "@/features/chat/runtime/running-turn-poller";
+import { cn } from "@/lib/utils";
 
 type DrawnTurn = ConversationTurnView;
 
@@ -55,28 +71,10 @@ function MemberMessage({ text }: Readonly<{ text: string }>) {
   return (
     <div className="ml-auto flex max-w-[85%] min-w-0 flex-col gap-1">
       <p className="sr-only">{t("you")}</p>
-      <p className="rounded-xl bg-muted px-3 py-2 type-body break-words whitespace-pre-wrap">
+      <p className="rounded-2xl bg-muted px-4 py-3 type-reading break-words whitespace-pre-wrap">
         {text}
       </p>
     </div>
-  );
-}
-
-function Block({
-  block,
-  onSend,
-  sendDisabled,
-}: Readonly<{
-  block: ConversationBlock;
-  onSend: (message: string) => void;
-  sendDisabled: boolean;
-}>) {
-  return (
-    <ChatPartView
-      onSend={onSend}
-      part={block.part}
-      sendDisabled={sendDisabled}
-    />
   );
 }
 
@@ -117,26 +115,112 @@ function ArchivedBanner({ view }: Readonly<{ view: ConversationViewModel }>) {
 /**
  * One chat: its header with the focus it is about, the transcript, and the
  * composer. A teammate who opened a shared chat reads it with no composer, no
- * details and no Retry or Stop.
+ * details, no Retry or Stop and no pack panel. The owner's pack panel docks
+ * beside the chat from `xl`, and the chat stays usable next to it.
  */
 export function ConversationView({
   focusOptions,
   messageMaximumCharacters,
+  packReviewer = null,
   view,
 }: Readonly<{
   focusOptions: ChatFocusOptions | null;
   messageMaximumCharacters: number;
+  /** Who decisions made in the pack panel are shown as made by; null offers no panel. */
+  packReviewer?: CandidateDecisionActor | null;
   view: ConversationViewModel;
 }>) {
+  const turnOf = useMemo(() => toolCallTurns(view.turns), [view.turns]);
+  const content = (
+    <ConversationBody
+      focusOptions={focusOptions}
+      messageMaximumCharacters={messageMaximumCharacters}
+      packReviewer={view.isOwner ? packReviewer : null}
+      view={view}
+    />
+  );
+  return view.isOwner && packReviewer !== null ? (
+    <PackPanelHostProvider conversationId={view.id} turnOf={turnOf}>
+      {content}
+    </PackPanelHostProvider>
+  ) : (
+    content
+  );
+}
+
+/**
+ * What a transcript card in this chat can do: only the owner of a live chat
+ * submits, and the Member's last message, the live one included, is offered as
+ * the text to start from. The card copies it into its own box and sends nothing.
+ * A search proposal also learns which later proposal for its Role replaced it.
+ */
+function ConversationBody(
+  props: Readonly<{
+    focusOptions: ChatFocusOptions | null;
+    messageMaximumCharacters: number;
+    packReviewer: CandidateDecisionActor | null;
+    view: ConversationViewModel;
+  }>,
+) {
+  const { messageMaximumCharacters, view } = props;
+  const runtime = useChatRuntime();
+  const { live } = runtime.forConversation(view.id);
+  const turns = useMemo(() => drawnTurns(view, live), [live, view]);
+  const standings = useMemo(() => searchProposalStandings(turns), [turns]);
+  const latestMemberText =
+    turns
+      .map((turn) => turn.memberText)
+      .filter((text): text is string => text !== null)
+      .at(-1) ?? null;
+  const access = !view.isOwner
+    ? "not_owner"
+    : view.archived
+      ? "archived"
+      : "owner";
+  return (
+    <RoleTranscriptProvider
+      value={{ access, conversationId: view.id, latestMemberText }}
+    >
+      <SearchProposalStandingProvider
+        value={{ messageMaximumCharacters, standings }}
+      >
+        <ConversationBodyContent {...props} />
+      </SearchProposalStandingProvider>
+    </RoleTranscriptProvider>
+  );
+}
+
+function ConversationBodyContent({
+  focusOptions,
+  messageMaximumCharacters,
+  packReviewer,
+  view,
+}: Readonly<{
+  focusOptions: ChatFocusOptions | null;
+  messageMaximumCharacters: number;
+  packReviewer: CandidateDecisionActor | null;
+  view: ConversationViewModel;
+}>) {
+  const packHost = usePackPanelHost();
+  const packOpen = packHost?.location != null;
   const t = useTranslations("Product.Chat.shell");
   const runtime = useChatRuntime();
   const [message, setMessage] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const requestedSection = useSearchParams()?.get(chatDetailsQueryKey);
+  const detailsSection =
+    requestedSection === "rename" || requestedSection === "archive"
+      ? requestedSection
+      : undefined;
   const detailsButton = useRef<HTMLButtonElement>(null);
   const end = useRef<HTMLDivElement>(null);
 
   const { live, notice, outgoing, pending } = runtime.forConversation(view.id);
   const turns = drawnTurns(view, live);
+  const standings = searchProposalStandings(turns);
+  const cards = turnCards(turns, standings);
+  const cardsOf = (turn: DrawnTurn): TurnCards =>
+    cards.get(turn.turnId) ?? { checked: [], shown: [], workingStep: null };
   const liveRunning = live !== null && live.status === "running";
   const storedRunning = !liveRunning && view.latestTurn?.status === "running";
   const running = pending || liveRunning || storedRunning;
@@ -194,18 +278,27 @@ export function ConversationView({
   const canReply = view.isOwner && !view.archived;
   const sendDisabled = !canReply || running;
 
+  function changeDetailsOpen(open: boolean) {
+    if (!open && detailsSection !== undefined) {
+      const url = new URL(location.href);
+      url.searchParams.delete(chatDetailsQueryKey);
+      history.replaceState(null, "", url);
+    }
+    setDetailsOpen(open);
+  }
+
   return (
     <div className="flex h-[calc(100svh-3rem)] min-h-0 flex-col md:h-svh">
       <DocumentTitle>{t("conversationDocumentTitle", { title })}</DocumentTitle>
       <RunningTurnPoller active={storedRunning && !pending} />
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-3 sm:px-6">
-        <h1 className="min-w-0 font-heading type-page-title font-bold tracking-page-title break-words">
+        <h1 className="min-w-0 font-display type-page-title font-normal tracking-page-title break-words">
           {title}
         </h1>
         {view.focus.companyId === null ? null : (
           <ul className="flex min-w-0 flex-wrap gap-1.5">
             <li>
-              <Badge variant="secondary">
+              <Badge size="lg" variant="secondary">
                 {t("focus.companyLabel", {
                   name: view.focus.companyName ?? t("focus.companyUnnamed"),
                 })}
@@ -213,7 +306,7 @@ export function ConversationView({
             </li>
             {view.focus.roleId === null ? null : (
               <li>
-                <Badge variant="secondary">
+                <Badge size="lg" variant="secondary">
                   {t("focus.roleLabel", {
                     name: view.focus.roleName ?? t("focus.roleUnnamed"),
                   })}
@@ -235,120 +328,150 @@ export function ConversationView({
           </Button>
         ) : null}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-0 flex-1">
         <div
-          aria-label={t("conversation.logLabel")}
-          className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6"
-          role="log"
-        >
-          {!view.isOwner ? (
-            <Alert role="status" variant="info">
-              <InfoIcon aria-hidden="true" />
-              <AlertDescription>{t("conversation.readOnly")}</AlertDescription>
-            </Alert>
-          ) : null}
-          {view.hasMore ? (
-            <p className="type-caption text-muted-foreground" role="status">
-              {t("conversation.olderNotice", { count: 200 })}
-            </p>
-          ) : null}
-          {turns.map((turn) => {
-            const turnRunning = turn.status === "running";
-            const isLatest = turn.turnId === latestTurnId;
-            return (
-              <article
-                className="flex min-w-0 flex-col gap-3"
-                key={turn.turnId}
-              >
-                {turn.memberText === null ? null : (
-                  <MemberMessage text={turn.memberText} />
-                )}
-                <div className="flex min-w-0 flex-col gap-3">
-                  {turn.blocks.map((block) => (
-                    <Block
-                      block={block}
-                      key={block.key}
-                      onSend={send}
-                      sendDisabled={sendDisabled}
-                    />
-                  ))}
-                  {turnRunning ? (
-                    <p
-                      className="type-caption text-muted-foreground"
-                      role="status"
-                    >
-                      {t("conversation.working")}
-                    </p>
-                  ) : null}
-                  {turn.status === "cancelled" ? (
-                    <TurnNotice kind="stopped" />
-                  ) : null}
-                  {turn.status === "interrupted" && !turn.retried ? (
-                    canReply && isLatest ? (
-                      <TurnNotice
-                        kind="interrupted"
-                        onRetry={() => retry(turn.turnId)}
-                        retrying={pending}
-                      />
-                    ) : (
-                      <p className="type-caption text-muted-foreground">
-                        {t("conversation.readOnlyInterrupted")}
-                      </p>
-                    )
-                  ) : null}
-                  {turn.status === "failed" && !turn.retried ? (
-                    <FailedTurnNotice
-                      errorCode={turn.errorCode}
-                      onRetry={
-                        canReply && isLatest ? () => retry(turn.turnId) : null
-                      }
-                      retrying={pending}
-                    />
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
-          {outgoing === null ? null : (
-            <div className="flex min-w-0 flex-col gap-3">
-              <MemberMessage text={outgoing.message} />
-              <p className="type-caption text-muted-foreground" role="status">
-                {t("conversation.sending")}
-              </p>
-            </div>
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col",
+            packOpen && "xl:max-w-[32.5rem] xl:flex-none xl:basis-[32.5rem]",
           )}
-          <div ref={end} />
-        </div>
-      </div>
-      <div className="border-t bg-background px-4 py-3 sm:px-6">
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-3">
-          {view.archived ? <ArchivedBanner view={view} /> : null}
-          {canReply ? (
-            <Composer
-              maxLength={messageMaximumCharacters}
-              notice={notice}
-              onSend={() => {
-                const text = message;
-                setMessage("");
-                send(text);
-              }}
-              onStop={() => {
-                if (stopTarget !== null) void runtime.stop(view.id, stopTarget);
-              }}
-              onValueChange={setMessage}
-              running={running}
-              stopDisabled={stopTarget === null}
-              value={message}
-            />
+        >
+          <div
+            aria-label={t("conversation.scrollLabel")}
+            className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            role="group"
+            tabIndex={0}
+          >
+            <div
+              aria-label={t("conversation.logLabel")}
+              className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-9 px-4 py-7 sm:gap-11 sm:px-6 sm:py-8"
+              role="log"
+            >
+              {!view.isOwner ? (
+                <Alert role="status" variant="info">
+                  <InfoIcon aria-hidden="true" />
+                  <AlertDescription>
+                    {t("conversation.readOnly")}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {view.hasMore ? (
+                <p className="type-caption text-muted-foreground" role="status">
+                  {t("conversation.olderNotice", { count: 200 })}
+                </p>
+              ) : null}
+              {turns.map((turn) => {
+                const turnRunning = turn.status === "running";
+                const isLatest = turn.turnId === latestTurnId;
+                const turnCardsOf = cardsOf(turn);
+                return (
+                  <article
+                    className="flex min-w-0 flex-col gap-5 sm:gap-6"
+                    key={turn.turnId}
+                  >
+                    {turn.memberText === null ? null : (
+                      <MemberMessage text={turn.memberText} />
+                    )}
+                    <div className="flex min-w-0 flex-col gap-5">
+                      <TurnBlocks
+                        cards={turnCardsOf}
+                        onSend={send}
+                        running={turnRunning}
+                        sendDisabled={sendDisabled}
+                      />
+                      {turnRunning ? (
+                        <p
+                          className="type-caption text-muted-foreground"
+                          role="status"
+                        >
+                          {turnCardsOf.workingStep === null
+                            ? t("conversation.working")
+                            : t(`conversation.step.${turnCardsOf.workingStep}`)}
+                        </p>
+                      ) : null}
+                      {turn.status === "cancelled" ? (
+                        <TurnNotice kind="stopped" />
+                      ) : null}
+                      {turn.status === "interrupted" && !turn.retried ? (
+                        canReply && isLatest ? (
+                          <TurnNotice
+                            kind="interrupted"
+                            onRetry={() => retry(turn.turnId)}
+                            retrying={pending}
+                          />
+                        ) : (
+                          <p className="type-caption text-muted-foreground">
+                            {t("conversation.readOnlyInterrupted")}
+                          </p>
+                        )
+                      ) : null}
+                      {turn.status === "failed" && !turn.retried ? (
+                        <FailedTurnNotice
+                          errorCode={turn.errorCode}
+                          onRetry={
+                            canReply && isLatest
+                              ? () => retry(turn.turnId)
+                              : null
+                          }
+                          retrying={pending}
+                        />
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+              {outgoing === null ? null : (
+                <div className="flex min-w-0 flex-col gap-3">
+                  <MemberMessage text={outgoing.message} />
+                  <p
+                    className="type-caption text-muted-foreground"
+                    role="status"
+                  >
+                    {t("conversation.sending")}
+                  </p>
+                </div>
+              )}
+              <div ref={end} />
+            </div>
+          </div>
+          {view.archived || canReply ? (
+            <div className="bg-background pt-2 pb-4 sm:pt-3 sm:pb-6">
+              <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-3 px-4 sm:px-6">
+                {view.archived ? <ArchivedBanner view={view} /> : null}
+                {canReply ? (
+                  <Composer
+                    layout="thread"
+                    maxLength={messageMaximumCharacters}
+                    notice={notice}
+                    onSend={() => {
+                      const text = message;
+                      setMessage("");
+                      send(text);
+                    }}
+                    onStop={() => {
+                      if (stopTarget !== null)
+                        void runtime.stop(view.id, stopTarget);
+                    }}
+                    onValueChange={setMessage}
+                    running={running}
+                    stopDisabled={stopTarget === null}
+                    value={message}
+                  />
+                ) : null}
+              </div>
+            </div>
           ) : null}
         </div>
+        {packOpen && packReviewer !== null ? (
+          <PackPanel actor={packReviewer} conversationId={view.id} />
+        ) : null}
       </div>
       {view.isOwner ? (
         <ChatDetailsPanel
           finalFocus={detailsButton}
-          onOpenChange={setDetailsOpen}
-          open={detailsOpen}
+          onOpenChange={changeDetailsOpen}
+          open={detailsOpen || detailsSection !== undefined}
           options={focusOptions}
+          section={detailsSection}
           view={view}
         />
       ) : null}

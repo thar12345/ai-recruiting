@@ -21,6 +21,51 @@ function step(name: string, nextName: string): string {
   return workflow.slice(start, end);
 }
 
+test("LinkedIn staging release requires a same-commit snapshot and maintenance routing", () => {
+  assert.match(workflow, /linkedin_staging_bridge:[\s\S]*?default: false/u);
+  const preflight = step(
+    "Prepare reviewed staging contract bridge",
+    "Select staging serving deployments",
+  );
+  assert.match(preflight, /TARGET_SCHEMA_HEAD\}" = "20261129093717"/u);
+  assert.match(
+    preflight,
+    /TARGET_SCHEMA_MINIMUM_RUNTIME\}" = "20261127081500"/u,
+  );
+  assert.match(
+    preflight,
+    /RESTORE_EVIDENCE[\s\S]*[.]head_sha == \$sha and [.]head_branch == "main"/u,
+  );
+  assert.match(
+    preflight,
+    /[.]name == "Snapshot staging maintenance"[\s\S]*[.]expired == false/u,
+  );
+  assert.match(
+    preflight,
+    /[.]data[.]isArchived == true[\s\S]*--verify-\$\{REVIEWED_BRIDGE_MODE\}-bridge/u,
+  );
+  assert.match(
+    preflight,
+    /PREVIOUS_WEB_DEPLOYMENT_ID\}" = "\$\{VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID\}"/u,
+  );
+  assert.match(
+    preflight,
+    /PREVIOUS_WORKFLOW_DEPLOYMENT_ID\}" = "\$\{VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID\}"/u,
+  );
+  const apply = step(
+    "Provision hosted database",
+    "Recheck serving web deployment after migration",
+  );
+  assert.match(
+    apply,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then[\s\S]*elif \[\[ "\$\{LINKEDIN_STAGING_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyStagingMaintenance[\s\S]+pnpm db:hosted:provision -- staging --apply-\$\{REVIEWED_BRIDGE_MODE\}-bridge/u,
+  );
+  assert.match(
+    workflow,
+    /name: Wait for staging operator unarchive\s+if: \$\{\{ inputs.resume_archived_workflows \|\| \(inputs.linkedin_staging_bridge \|\| inputs[.]runtime_staging_bridge\) \}\}/u,
+  );
+});
+
 function vercelCurlCommands(): string[] {
   const lines = workflow.split("\n");
   const commands: string[] = [];
@@ -404,8 +449,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 65/u);
-  assert.match(canonical, /[.]function_count == 65/u);
+  assert.match(candidate, /[.]function_count == 132/u);
+  assert.match(canonical, /[.]function_count == 132/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -596,18 +641,20 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
       source,
       /SLACK_CLIENT_APPROVAL_ENABLED: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED \}\}/u,
     );
-    // Workflows also needs the token for the internal interested-reply
-    // alert, which is not client approval; web never does.
+    // Workflows also needs the token for the internal interested-reply and
+    // booking alerts, which are not client approval; web never does.
     if (name.startsWith("Deploy staging web")) {
       assert.match(
         source,
         /SLACK_BOT_TOKEN: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets[.]SLACK_BOT_TOKEN \|\| '' \}\}/u,
       );
       assert.doesNotMatch(source, /SLACK_INTERESTED_REPLY_CHANNEL_ID/u);
+      assert.doesNotMatch(source, /SLACK_BOOKING_ALERT_CHANNEL_ID/u);
+      assert.doesNotMatch(source, /SLACK_SEARCH_REQUEST_CHANNEL_ID/u);
     } else {
       assert.match(
         source,
-        /SLACK_BOT_TOKEN: \$\{\{ \(vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' \|\| vars[.]SLACK_INTERESTED_REPLY_CHANNEL_ID != ''\) && secrets[.]SLACK_BOT_TOKEN \|\| '' \}\}/u,
+        /SLACK_BOT_TOKEN: \$\{\{ \(vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' \|\| vars[.]SLACK_INTERESTED_REPLY_CHANNEL_ID != '' \|\| vars[.]SLACK_BOOKING_ALERT_CHANNEL_ID != '' \|\| vars[.]SLACK_SEARCH_REQUEST_CHANNEL_ID != ''\) && secrets[.]SLACK_BOT_TOKEN \|\| '' \}\}/u,
       );
       assert.match(
         source,
@@ -697,7 +744,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.match(
     provision,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{LINKEDIN_STAGING_BRIDGE\}" == "true" \]\]; then\n[\s\S]+?verifyStagingMaintenance[\s\S]+?\n\s+pnpm db:hosted:provision -- staging --apply-\$\{REVIEWED_BRIDGE_MODE\}-bridge\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
   );
 });
 
@@ -765,7 +812,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     bridge,
-    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
+    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| \(inputs[.]linkedin_staging_bridge \|\| inputs[.]runtime_staging_bridge\) \}\}/u,
   );
   assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
   assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
@@ -796,7 +843,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     selection,
-    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
+    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| \(inputs[.]linkedin_staging_bridge \|\| inputs[.]runtime_staging_bridge\) \}\}/u,
   );
   assert.match(selection, /web_id=\$\{BRIDGE_WEB_ID\}/u);
   assert.match(selection, /workflow_id=\$\{BRIDGE_WORKFLOW_ID\}/u);
@@ -813,7 +860,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   ]) {
     assert.match(
       source,
-      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
+      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| \(inputs[.]linkedin_staging_bridge \|\| inputs[.]runtime_staging_bridge\) \}\}/u,
     );
   }
 
@@ -857,7 +904,7 @@ test("blank-subject staging bridge requires prepared maintenance aliases and clo
   );
   assert.match(
     workflow,
-    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge\)/u,
+    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| \(inputs[.]linkedin_staging_bridge \|\| inputs[.]runtime_staging_bridge\)\)/u,
   );
 });
 
@@ -921,10 +968,28 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+    "CALCOM_OAUTH_CLIENT_ID",
+    "CALCOM_OAUTH_CLIENT_SECRET",
+    "CALCOM_TOKEN_ENCRYPTION_KEY",
+    "CALENDLY_OAUTH_CLIENT_ID",
+    "CALENDLY_OAUTH_CLIENT_SECRET",
+    "CALENDLY_TOKEN_ENCRYPTION_KEY",
     "CONTACT_ENRICHMENT_ENABLED",
     "CRUSTDATA_API_KEY",
     "EXA_API_KEY",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_ID",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET",
+    "GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY",
     "HEALTHCHECK_TOKEN",
+    "HEYREACH_API_KEY",
+    "HEYREACH_CONNECTION_ENABLED",
+    "HEYREACH_CONTROLS_ENABLED",
+    "HEYREACH_DELIVERY_ENABLED",
+    "HEYREACH_INBOX_ENABLED",
+    "HEYREACH_MANUAL_REPLY_ENABLED",
+    "HEYREACH_PREPARATION_ENABLED",
+    "HEYREACH_WORKSPACE_ID",
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
@@ -933,6 +998,10 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INSTANTLY_WEBHOOK_SECRET",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
+    "MARKET_REFRESH_ENABLED",
+    "MCP_CONNECT_ENABLED",
+    "MCP_OAUTH_REDIRECT_ALLOWLIST",
+    "MCP_PUBLIC_ORIGIN",
     "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -941,12 +1010,15 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SENDING_RELEASE_ENABLED",
     "SENDING_SCOPED_GRANT_ID",
     "SENTRY_DSN",
+    "SLACK_BOOKING_ALERT_CHANNEL_ID",
     "SLACK_BOT_TOKEN",
     "SLACK_CLIENT_APPROVAL_ENABLED",
     "SLACK_CORE_MEMBER_USER_IDS",
     "SLACK_INTERESTED_REPLY_CHANNEL_ID",
+    "SLACK_SEARCH_REQUEST_CHANNEL_ID",
     "SLACK_SIGNING_SECRET",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
+    "TALENT_INTELLIGENCE_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_DRILL_EXPIRES_AT",
     "TRIAGE_REPLY_DRILL_SEND_ID",
@@ -961,6 +1033,33 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.doesNotMatch(
     deployment,
     /CONTACT_ENRICHMENT_ENABLED: \$\{\{ secrets[.]/u,
+  );
+  assert.match(
+    deployment,
+    /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(deployment, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
+  for (const gateName of [
+    "MCP_CONNECT_ENABLED",
+    "MCP_OAUTH_REDIRECT_ALLOWLIST",
+    "MCP_PUBLIC_ORIGIN",
+  ]) {
+    assert.match(
+      deployment,
+      new RegExp(`${gateName}: \\$\\{\\{ vars[.]${gateName} \\}\\}`, "u"),
+    );
+    assert.doesNotMatch(
+      deployment,
+      new RegExp(`${gateName}: \\$\\{\\{ secrets[.]`, "u"),
+    );
+  }
+  assert.match(
+    deployment,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ vars[.]TALENT_INTELLIGENCE_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    deployment,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.match(
     deployment,
@@ -1042,12 +1141,27 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
+    "CALCOM_OAUTH_CLIENT_ID",
+    "CALCOM_OAUTH_CLIENT_SECRET",
+    "CALCOM_TOKEN_ENCRYPTION_KEY",
+    "CALENDLY_OAUTH_CLIENT_ID",
+    "CALENDLY_OAUTH_CLIENT_SECRET",
+    "CALENDLY_TOKEN_ENCRYPTION_KEY",
     "DATABASE_URL",
     "EXA_SEARCH_AVAILABLE",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_ID",
+    "GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET",
+    "GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY",
     "HEALTHCHECK_TOKEN",
+    "HEYREACH_API_KEY",
+    "HEYREACH_CONNECTION_ENABLED",
+    "HEYREACH_MANUAL_REPLY_ENABLED",
+    "HEYREACH_WORKSPACE_ID",
     "INNGEST_EVENT_KEY",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
+    "MCP_PUBLIC_ORIGIN",
     "NEXT_PUBLIC_APP_ENV",
     "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
@@ -1089,6 +1203,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
     "SLACK_CLIENT_APPROVAL_ENABLED",
+    "AUTONOMOUS_SOURCING_ROLE_PERSONAS_ENABLED",
   ]) {
     assert.match(
       deployment,
@@ -1165,10 +1280,14 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.doesNotMatch(workflow, /X-Inngest-Env/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 65/u);
+  assert.match(sync, /\.data[.]functionCount == 132/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=65/u);
-  assert.match(sync, /\([.]data \| length\) == 65/u);
+  assert.match(
+    sync,
+    /read-inngest-functions\.sh provena-workflows "\$\{functions_file\}"/u,
+  );
+  assert.doesNotMatch(sync, /functions\?limit=/u);
+  assert.match(sync, /\([.]data \| length\) == 132/u);
   assert.match(sync, /app_verified=false/u);
   assert.match(sync, /test "\$\{app_verified\}" = true/u);
   assert.match(sync, /functions_verified=false/u);
@@ -1187,19 +1306,50 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     /\(\[[.]data\[\][.]id\] \| sort\) == \[([\s\S]*?)\n\s+\] and/u,
   )?.[1];
   assert.ok(expectedFunctionIds);
-  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 65);
+  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 132);
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"draw-sourcing-label-samples-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"import-linkedin-profiles-v1",\s*"import-linkedin-profiles-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"notify-interested-reply-v1",\s*"notify-interested-reply-v1-failure",\s*"post-submission-card-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-agent-transcripts-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1",\s*"sync-slack-threads-v1",\s*"update-submission-card-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"admit-linkedin-candidates-v1",\s*"advance-autonomous-sourcing-personas-v1",\s*"advance-autonomous-sourcing-v1",\s*"backfill-market-headcount-v1",\s*"backfill-market-headcount-v1-failure",\s*"build-autonomous-sourcing-target-list-v1",\s*"build-autonomous-sourcing-target-list-v1-failure",\s*"build-context-brain-v1",\s*"build-context-brain-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"compute-tenure-baselines-v1",\s*"confirm-autonomous-sourcing-target-company-v1",\s*"confirm-autonomous-sourcing-target-company-v1-failure",\s*"connect-client-mailboxes-v1",\s*"deliver-linkedin-actions-v1",\s*"derive-person-career-facts-v1",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"draw-sourcing-label-samples-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enqueue-market-data-refresh-v1",\s*"enqueue-market-news-research-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"enrol-autonomous-sourcing-roles-v1",\s*"estimate-candidate-compensation-v1",\s*"estimate-candidate-compensation-v1-failure",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"extract-context-item-v1",\s*"extract-context-item-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"import-linkedin-profiles-v1",\s*"import-linkedin-profiles-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"notify-calcom-booking-v1",\s*"notify-interested-reply-v1",\s*"notify-interested-reply-v1-failure",\s*"notify-landing-search-request-v1",\s*"observe-linkedin-delivery-v1",\s*"poll-linkedin-inbox-v1",\s*"post-submission-card-v1",\s*"prepare-linkedin-stage-v1",\s*"process-calcom-inbox-v1",\s*"process-linkedin-controls-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"project-outcome-events-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"raise-unbooked-candidate-tasks-v1",\s*"rank-role-target-companies-v1",\s*"reconcile-calcom-bookings-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-agent-transcripts-v1",\s*"redact-context-items-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"refresh-market-company-enrichment-v1",\s*"refresh-market-company-v1",\s*"refresh-market-company-v1-failure",\s*"refresh-person-profile-v1",\s*"refresh-talent-pool-v1",\s*"release-sends-v1",\s*"renew-google-calendar-channels-v1",\s*"renew-sending-days-v1",\s*"replay-autonomous-sourcing-fit-judgement-v1",\s*"replay-autonomous-sourcing-fit-judgement-v1-failure",\s*"replay-autonomous-sourcing-judgement-v1",\s*"replay-autonomous-sourcing-judgement-v1-failure",\s*"request-linkedin-enrollment-stage-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"research-market-news-v1",\s*"research-market-news-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"run-autonomous-sourcing-cycle-v1",\s*"run-autonomous-sourcing-cycle-v1-failure",\s*"run-autonomous-sourcing-persona-cycle-v1",\s*"run-autonomous-sourcing-persona-cycle-v1-failure",\s*"run-market-refresh-request-v1",\s*"run-market-refresh-request-v1-failure",\s*"run-role-talent-study-v1",\s*"send-linkedin-reply-v1",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"setup-calcom-connection-v1",\s*"stop-enrollment-v1",\s*"sweep-context-requests-v1",\s*"sweep-google-calendar-syncs-v1",\s*"sweep-linkedin-replies-v1",\s*"sweep-talent-intelligence-v1",\s*"sync-google-calendar-v1",\s*"sync-slack-threads-v1",\s*"track-market-company-v1",\s*"track-market-company-v1-failure",\s*"update-autonomous-sourcing-learnings-v1",\s*"update-autonomous-sourcing-learnings-v1-failure",\s*"update-submission-card-v1",\s*"write-autonomous-sourcing-personas-v1",\s*"write-autonomous-sourcing-personas-v1-failure"\s*\]/u,
   );
+  assert.match(sync, /\["advance-autonomous-sourcing-personas-v1", 2\]/u);
+  assert.match(sync, /\["advance-autonomous-sourcing-v1", 1\]/u);
+  assert.match(sync, /\["backfill-market-headcount-v1", 2\]/u);
+  assert.match(sync, /\["backfill-market-headcount-v1-failure", 1\]/u);
+  assert.match(sync, /\["update-autonomous-sourcing-learnings-v1", 1\]/u);
+  assert.match(
+    sync,
+    /\["update-autonomous-sourcing-learnings-v1-failure", 1\]/u,
+  );
+  assert.match(sync, /\["write-autonomous-sourcing-personas-v1", 1\]/u);
+  assert.match(sync, /\["write-autonomous-sourcing-personas-v1-failure", 1\]/u);
+  assert.match(sync, /\["build-autonomous-sourcing-target-list-v1", 1\]/u);
+  assert.match(
+    sync,
+    /\["build-autonomous-sourcing-target-list-v1-failure", 1\]/u,
+  );
+  assert.match(sync, /\["build-context-brain-v1", 3\]/u);
+  assert.match(sync, /\["build-context-brain-v1-failure", 1\]/u);
+  assert.match(sync, /\["compute-tenure-baselines-v1", 1\]/u);
+  assert.match(sync, /\["confirm-autonomous-sourcing-target-company-v1", 1\]/u);
+  assert.match(
+    sync,
+    /\["confirm-autonomous-sourcing-target-company-v1-failure", 1\]/u,
+  );
+  assert.match(sync, /\["admit-linkedin-candidates-v1", 2\]/u);
+  assert.match(sync, /\["poll-linkedin-inbox-v1", 1\]/u);
+  assert.match(sync, /\["prepare-linkedin-stage-v1", 2\]/u);
+  assert.match(sync, /\["process-linkedin-controls-v1", 1\]/u);
+  assert.match(sync, /\["request-linkedin-enrollment-stage-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-outbox-v1", 2\]/u);
   assert.match(sync, /\["draw-sourcing-label-samples-v1", 1\]/u);
   assert.match(sync, /\["enqueue-due-company-brain-refreshes-v1", 1\]/u);
+  assert.match(sync, /\["enqueue-market-data-refresh-v1", 1\]/u);
   assert.match(sync, /\["enrich-campaign-member-v1", 1\]/u);
   assert.match(sync, /\["enrich-campaign-member-v1-failure", 1\]/u);
   assert.match(sync, /\["enrich-publication-v1", 1\]/u);
+  assert.match(sync, /\["enrol-autonomous-sourcing-roles-v1", 1\]/u);
   assert.match(sync, /\["evaluate-sourcing-run-v1", 1\]/u);
   assert.match(sync, /\["evaluate-sourcing-run-v1-failure", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
@@ -1211,9 +1361,20 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["join-ready-sending-mailboxes-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1-failure", 1\]/u);
+  assert.match(sync, /\["setup-calcom-connection-v1", 2\]/u);
+  assert.match(sync, /\["sync-google-calendar-v1", 1\]/u);
+  assert.match(sync, /\["sweep-google-calendar-syncs-v1", 1\]/u);
+  assert.match(sync, /\["renew-google-calendar-channels-v1", 1\]/u);
+  assert.match(sync, /\["process-calcom-inbox-v1", 2\]/u);
+  assert.match(sync, /\["reconcile-calcom-bookings-v1", 1\]/u);
+  assert.match(sync, /\["notify-calcom-booking-v1", 2\]/u);
+  assert.match(sync, /\["notify-landing-search-request-v1", 2\]/u);
+  assert.match(sync, /\["raise-unbooked-candidate-tasks-v1", 1\]/u);
+  assert.match(sync, /\["rank-role-target-companies-v1", 1\]/u);
   assert.match(sync, /\["notify-interested-reply-v1", 2\]/u);
   assert.match(sync, /\["notify-interested-reply-v1-failure", 1\]/u);
   assert.match(sync, /\["process-webhook-inbox-v1", 2\]/u);
+  assert.match(sync, /\["project-outcome-events-v1", 1\]/u);
   assert.match(sync, /\["provision-role-sending-v1", 2\]/u);
   assert.match(sync, /\["raise-pending-client-chases-v1", 1\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
@@ -1221,13 +1382,34 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.doesNotMatch(sync, /recover-enrollment-controls-v1/u);
   assert.match(sync, /\["recover-scoped-sending-stops-v1", 1\]/u);
   assert.match(sync, /\["redact-agent-transcripts-v1", 1\]/u);
+  assert.match(sync, /\["redact-context-items-v1", 1\]/u);
   assert.match(sync, /\["redact-filtered-profile-snapshots-v1", 1\]/u);
   assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
+  assert.match(sync, /\["derive-person-career-facts-v1", 1\]/u);
+  assert.match(sync, /\["refresh-market-company-enrichment-v1", 1\]/u);
+  assert.match(sync, /\["sweep-talent-intelligence-v1", 1\]/u);
+  assert.match(sync, /\["refresh-market-company-v1", 1\]/u);
+  assert.match(sync, /\["refresh-market-company-v1-failure", 1\]/u);
+  assert.match(sync, /\["refresh-person-profile-v1", 2\]/u);
+  assert.match(sync, /\["refresh-talent-pool-v1", 1\]/u);
+  assert.match(sync, /\["run-market-refresh-request-v1", 1\]/u);
+  assert.match(sync, /\["run-market-refresh-request-v1-failure", 1\]/u);
+  assert.match(sync, /\["run-role-talent-study-v1", 2\]/u);
+  assert.match(sync, /\["track-market-company-v1", 1\]/u);
+  assert.match(sync, /\["track-market-company-v1-failure", 1\]/u);
+  assert.match(sync, /\["enqueue-market-news-research-v1", 1\]/u);
+  assert.match(sync, /\["research-market-news-v1", 1\]/u);
+  assert.match(sync, /\["research-market-news-v1-failure", 1\]/u);
   assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.doesNotMatch(sync, /dispatch-reply-handoffs-v1/u);
   assert.match(sync, /\["renew-sending-days-v1", 1\]/u);
+  assert.match(sync, /\["run-autonomous-sourcing-cycle-v1", 1\]/u);
+  assert.match(sync, /\["run-autonomous-sourcing-cycle-v1-failure", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
   assert.match(sync, /\["stop-enrollment-v1", 2\]/u);
+  assert.match(sync, /\["sweep-context-requests-v1", 1\]/u);
+  assert.match(sync, /\["extract-context-item-v1", 1\]/u);
+  assert.match(sync, /\["extract-context-item-v1-failure", 1\]/u);
   assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
   const canary = step(
@@ -1271,6 +1453,33 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.doesNotMatch(
     preflight,
     /CONTACT_ENRICHMENT_ENABLED: \$\{\{ secrets[.]/u,
+  );
+  assert.match(
+    preflight,
+    /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(preflight, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
+  for (const gateName of [
+    "MCP_CONNECT_ENABLED",
+    "MCP_OAUTH_REDIRECT_ALLOWLIST",
+    "MCP_PUBLIC_ORIGIN",
+  ]) {
+    assert.match(
+      preflight,
+      new RegExp(`${gateName}: \\$\\{\\{ vars[.]${gateName} \\}\\}`, "u"),
+    );
+    assert.doesNotMatch(
+      preflight,
+      new RegExp(`${gateName}: \\$\\{\\{ secrets[.]`, "u"),
+    );
+  }
+  assert.match(
+    preflight,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ vars[.]TALENT_INTELLIGENCE_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    preflight,
+    /TALENT_INTELLIGENCE_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.match(
     preflight,
@@ -1563,5 +1772,365 @@ test("permits cleanup or renewal of an existing drill without relaxing serving r
         `${JSON.stringify(body)}: ${result.stderr}`,
       );
     }
+  }
+});
+
+test("archived staging resumption is opt-in and brackets canonical readiness before registry sync", () => {
+  assert.match(
+    workflow,
+    /resume_archived_workflows:\n\s+description:[^\n]+\n\s+required: true\n\s+default: false\n\s+type: boolean/u,
+  );
+  const admission = step(
+    "Verify archived staging workflow resumption",
+    "Claim release lane",
+  );
+  const wait = step(
+    "Wait for staging operator unarchive",
+    "Sync and verify staging workflow registry",
+  );
+  for (const source of [admission, wait]) {
+    assert.match(
+      source,
+      /if: \$\{\{ inputs[.]resume_archived_workflows(?: \|\| \(inputs[.]linkedin_staging_bridge \|\| inputs[.]runtime_staging_bridge\))? \}\}/u,
+    );
+    assert.match(
+      source,
+      /INNGEST_API_KEY: \$\{\{ secrets[.]INNGEST_API_KEY \}\}/u,
+    );
+    assert.match(source, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
+    assert.match(
+      source,
+      /[.]data[.]latestSync[.]url == "https:\/\/provena-workflows-staging[.]vercel[.]app\/api\/inngest"/u,
+    );
+    assert.doesNotMatch(source, /--request|--data|PATCH|POST|DELETE/u);
+  }
+  assert.ok(
+    workflow.indexOf("- name: Verify archived staging workflow resumption") <
+      workflow.indexOf("- name: Claim release lane"),
+  );
+  assert.ok(
+    workflow.indexOf("- name: Check canonical staging workflow") <
+      workflow.indexOf("- name: Wait for staging operator unarchive"),
+  );
+  assert.match(wait, /deadline=\$\(\(SECONDS \+ 120\)\)/u);
+  assert.match(wait, /attempt <= 60/u);
+  assert.match(wait, /request_timeout > 10/u);
+  assert.match(wait, /--max-time "\$\{request_timeout\}"/u);
+});
+
+test("staging resume admission and operator wait execute fail-closed identity, scope and polling checks", () => {
+  const script = (name: string, next: string) => {
+    const source = step(name, next);
+    const marker = "        run: |\n";
+    const start = source.indexOf(marker);
+    assert.notEqual(start, -1);
+    return source.slice(start + marker.length);
+  };
+  const admission = script(
+    "Verify archived staging workflow resumption",
+    "Claim release lane",
+  );
+  const wait = script(
+    "Wait for staging operator unarchive",
+    "Sync and verify staging workflow registry",
+  );
+  const root = mkdtempSync(join(tmpdir(), "provena-staging-unarchive-"));
+  const countFile = join(root, "count");
+  const argumentsFile = join(root, "arguments");
+  const sleepFile = join(root, "sleeps");
+  const latestSync = {
+    url: "https://provena-workflows-staging.vercel.app/api/inngest",
+  };
+  const archived = {
+    data: { id: "provena-workflows", isArchived: true, latestSync },
+  };
+  const active = {
+    data: { id: "provena-workflows", isArchived: false, latestSync },
+  };
+  writeFileSync(
+    join(root, "sleep"),
+    '#!/bin/sh\nprintf "%s\\n" "$1" >> "$SLEEP_FILE"\n',
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(root, "curl"),
+    `#!/bin/bash
+set -eu
+count=0
+if [[ -f "$COUNT_FILE" ]]; then count="$(cat "$COUNT_FILE")"; fi
+count=$((count + 1))
+printf '%s' "$count" > "$COUNT_FILE"
+printf '%s\\n' "$@" >> "$ARGUMENTS_FILE"
+write_status=false
+while (($#)); do
+  if [[ "$1" == "--dump-header" ]]; then printf 'Retry-After: %s\\r\\n' "$RETRY_AFTER" > "$2"; shift;
+  elif [[ "$1" == "--output" ]]; then output="$2"; shift;
+  elif [[ "$1" == "--write-out" ]]; then write_status=true; shift; fi
+  shift
+done
+if [[ "$MODE" != "fixed" && "$count" -ge 3 ]]; then
+  printf '%s' "$ACTIVE_RESPONSE" > "$output"
+  status=200
+else
+  printf '%s' "$RESPONSE" > "$output"
+  status="$HTTP_STATUS"
+fi
+if [[ "$MODE" == "transport" && "$count" -lt 3 ]]; then echo "untrusted provider transport detail" >&2; exit 28; fi
+if [[ "$write_status" == "true" ]]; then printf '%s' "$status";
+elif [[ "$status" != "200" ]]; then exit 22; fi
+`,
+    { mode: 0o755 },
+  );
+  const execute = (
+    source: string,
+    response: unknown,
+    overrides: Record<string, string> = {},
+  ) => {
+    rmSync(countFile, { force: true });
+    writeFileSync(argumentsFile, "");
+    writeFileSync(sleepFile, "");
+    return spawnSync("bash", ["-eu", "-c", source], {
+      encoding: "utf8",
+      timeout: 10_000,
+      env: {
+        PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+        RUNNER_TEMP: root,
+        COUNT_FILE: countFile,
+        ARGUMENTS_FILE: argumentsFile,
+        SLEEP_FILE: sleepFile,
+        RETRY_AFTER: "",
+        GITHUB_REF: "refs/heads/main",
+        RELEASE_BATCH: "",
+        RELEASE_BATCHES_ENABLED: "",
+        MAINTENANCE_REQUESTED: "false",
+        INNGEST_API_KEY: "synthetic",
+        INNGEST_ENVIRONMENT: "staging",
+        VERCEL_WORKFLOWS_ORIGIN: "https://provena-workflows-staging.vercel.app",
+        SENDING_RELEASE_ENABLED: "",
+        SND06_INACTIVE_CAMPAIGN_ENABLED: "",
+        TRIAGE_REPLY_SEND_ENABLED: "",
+        MODE: "fixed",
+        RESPONSE: JSON.stringify(response),
+        ACTIVE_RESPONSE: JSON.stringify(active),
+        HTTP_STATUS: "200",
+        ...overrides,
+      },
+    });
+  };
+  try {
+    assert.equal(execute(admission, archived).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "1");
+    for (const overrides of [
+      { GITHUB_REF: "refs/heads/other" },
+      { RELEASE_BATCH: "123" },
+      { RELEASE_BATCHES_ENABLED: "1" },
+      { MAINTENANCE_REQUESTED: "true" },
+      { INNGEST_API_KEY: "" },
+      { INNGEST_ENVIRONMENT: "production" },
+      { VERCEL_WORKFLOWS_ORIGIN: "https://provena-workflows.vercel.app" },
+      { SENDING_RELEASE_ENABLED: "1" },
+      { SND06_INACTIVE_CAMPAIGN_ENABLED: "1" },
+      { TRIAGE_REPLY_SEND_ENABLED: "1" },
+    ]) {
+      assert.notEqual(execute(admission, archived, overrides).status, 0);
+      assert.equal(readFileSync(argumentsFile, "utf8"), "");
+    }
+    for (const response of [
+      active,
+      { data: { id: "provena-workflows", latestSync } },
+      { data: { id: "another-app", isArchived: true, latestSync } },
+      {
+        data: {
+          id: "provena-workflows",
+          isArchived: true,
+          latestSync: {
+            url: "https://provena-workflows.vercel.app/api/inngest",
+          },
+        },
+      },
+      null,
+    ]) {
+      assert.notEqual(execute(admission, response).status, 0);
+    }
+    assert.notEqual(
+      execute(admission, archived, { HTTP_STATUS: "403" }).status,
+      0,
+    );
+    assert.equal(execute(wait, archived, { MODE: "active" }).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "3");
+    assert.doesNotMatch(
+      readFileSync(argumentsFile, "utf8"),
+      /--request|--data/u,
+    );
+    for (const response of [
+      active,
+      { data: { id: "provena-workflows", latestSync } },
+    ]) {
+      assert.equal(execute(wait, response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    assert.notEqual(execute(wait, archived).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "60");
+    for (const response of [
+      { data: { id: "another-app", isArchived: false, latestSync } },
+      { data: { id: "provena-workflows", isArchived: null, latestSync } },
+      { data: { id: "provena-workflows", isArchived: "false", latestSync } },
+      { data: { id: "provena-workflows", isArchived: false } },
+      {
+        data: {
+          id: "provena-workflows",
+          isArchived: false,
+          latestSync: {
+            url: "https://provena-workflows.vercel.app/api/inngest",
+          },
+        },
+      },
+      null,
+    ]) {
+      assert.notEqual(execute(wait, response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    for (const status of ["429", "500", "502", "503", "504"]) {
+      assert.equal(
+        execute(wait, archived, { MODE: "transient", HTTP_STATUS: status })
+          .status,
+        0,
+      );
+      assert.equal(readFileSync(countFile, "utf8"), "3");
+    }
+    assert.notEqual(execute(wait, archived, { HTTP_STATUS: "503" }).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "60");
+    const transport = execute(wait, archived, { MODE: "transport" });
+    assert.equal(transport.status, 0);
+    assert.doesNotMatch(
+      transport.stderr,
+      /untrusted provider transport detail/u,
+    );
+    assert.match(transport.stderr, /reason=transport_failed/u);
+    assert.equal(
+      execute(wait, archived, {
+        MODE: "transient",
+        HTTP_STATUS: "429",
+        RETRY_AFTER: "9",
+      }).status,
+      0,
+    );
+    assert.equal(readFileSync(sleepFile, "utf8"), "9\n9\n");
+    for (const status of ["400", "401", "403", "404"]) {
+      assert.notEqual(
+        execute(wait, archived, { HTTP_STATUS: status }).status,
+        0,
+      );
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    assert.notEqual(
+      execute(wait, active, { INNGEST_ENVIRONMENT: "production" }).status,
+      0,
+    );
+    assert.equal(readFileSync(argumentsFile, "utf8"), "");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("archived staging resumption rejects enabled or unproven retained runtime gates before provisioning", () => {
+  const root = mkdtempSync(join(tmpdir(), "provena-staging-retained-gates-"));
+  const revision = "20260920150000";
+  const ready = {
+    minimumRuntimeSchemaRevision: revision,
+    runtimeMaximumSchemaRevision: revision,
+    runtimeMinimumSchemaRevision: revision,
+    schemaRevision: revision,
+    sendingReleaseEnabled: false,
+    status: "ready",
+  };
+  writeFileSync(
+    join(root, "pnpm"),
+    `#!/bin/bash
+set -eu
+while (($#)); do
+  if [[ "$1" == "--output" ]]; then output="$2"; shift; fi
+  shift
+done
+printf '%s' "$RESPONSE" > "$output"
+printf '200'
+`,
+    { mode: 0o755 },
+  );
+  try {
+    for (const { name, next, body, gates } of [
+      {
+        name: "Preflight serving web deployment compatibility",
+        next: "Preflight serving workflow deployment compatibility",
+        body: ready,
+        gates: ["sendingReleaseEnabled"],
+      },
+      {
+        name: "Preflight serving workflow deployment compatibility",
+        next: "Provision hosted database",
+        body: {
+          ...ready,
+          contactEnrichmentEnabled: false,
+          instantlyProviderExecutionEnabled: false,
+          snd06InactiveCampaignEnabled: false,
+        },
+        gates: [
+          "sendingReleaseEnabled",
+          "instantlyProviderExecutionEnabled",
+          "snd06InactiveCampaignEnabled",
+        ],
+      },
+    ]) {
+      const source = step(name, next);
+      assert.match(
+        source,
+        /RESUME_ARCHIVED_WORKFLOWS: \$\{\{ inputs[.]resume_archived_workflows \}\}/u,
+      );
+      assert.ok(
+        workflow.indexOf(`- name: ${name}`) <
+          workflow.indexOf("- name: Provision hosted database"),
+      );
+      const marker = "        run: |\n";
+      const start = source.indexOf(marker);
+      assert.notEqual(start, -1);
+      const script = source.slice(start + marker.length);
+      const execute = (response: unknown, resume = "true") => {
+        const output = join(root, "outputs");
+        writeFileSync(output, "");
+        const result = spawnSync("bash", ["-eu", "-c", script], {
+          encoding: "utf8",
+          timeout: 10_000,
+          env: {
+            PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+            RUNNER_TEMP: root,
+            GITHUB_OUTPUT: output,
+            VERCEL_CLI_VERSION: "synthetic",
+            PREVIOUS_DEPLOYMENT_URL: "synthetic-staging.vercel.app",
+            HEALTHCHECK_TOKEN: "synthetic",
+            TARGET_SCHEMA_HEAD: revision,
+            TARGET_SCHEMA_MINIMUM_RUNTIME: revision,
+            RESUME_ARCHIVED_WORKFLOWS: resume,
+            RESPONSE: JSON.stringify(response),
+          },
+        });
+        return { ...result, outputs: readFileSync(output, "utf8") };
+      };
+      assert.equal(execute(body).status, 0);
+      for (const gate of gates) {
+        for (const value of [true, null, "false", undefined]) {
+          const result = execute({ ...body, [gate]: value });
+          assert.notEqual(result.status, 0, `${name}: ${gate}=${value}`);
+          assert.equal(result.outputs, "");
+        }
+        // Ordinary deployments must still be able to replace an enabled runtime.
+        assert.equal(execute({ ...body, [gate]: true }, "false").status, 0);
+      }
+      const legacy = { ...ready };
+      Reflect.deleteProperty(legacy, "sendingReleaseEnabled");
+      assert.notEqual(execute(legacy).status, 0);
+      assert.equal(execute(legacy, "false").status, 0);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

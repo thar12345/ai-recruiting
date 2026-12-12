@@ -127,6 +127,7 @@ describe("Tasks protected boundary", () => {
       generatedAt: "2026-09-23T12:00:00Z",
       rows: [],
       truncated: false,
+      sources: { slack: "ready", linkedin: "closed" },
     });
     expect(mocks.load).toHaveBeenCalledWith({
       actorMemberId: id,

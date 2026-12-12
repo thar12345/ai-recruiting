@@ -1,0 +1,5 @@
+{
+  "session_id": "synthetic-session",
+  "auth_url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=synthetic-client&state=synthetic-state",
+  "expires_at": "2026-11-12T12:10:00.000Z"
+}

@@ -1,0 +1,2540 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-11-23",
+  "lookbackDays": 90,
+  "dedupeDays": 14,
+  "confirmationsPerTask": 2,
+  "returnedSourceUrls": [
+    "https://news.example/stories/northwind-layoffs",
+    "https://news.example/stories/contoso-deal?utm_source=feed",
+    "https://news.example/stories/leadership-change",
+    "https://wire.example/2026/11/zorblax-deal",
+    "https://wire.example/2026/11/quark-valuation",
+    "https://wire.example/2026/11/listing-notice",
+    "https://www.linkedin.com/in/someone-synthetic",
+    "https://news.example/frag#ment",
+    "not a url"
+  ],
+  "companies": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "name": "Northwind Robotics",
+      "domain": "northwind-robotics.example",
+      "state": "tracked"
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "name": "Contoso Freight",
+      "domain": "contoso-freight.example",
+      "state": "tracked"
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000a3",
+      "name": "Fabrikam Dormant",
+      "domain": "fabrikam-dormant.example",
+      "state": "dormant"
+    }
+  ],
+  "companyScopeSubject": {
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "name": "Northwind Robotics",
+    "domain": "northwind-robotics.example"
+  },
+  "cases": [
+    {
+      "name": "one valid event and one for each drop reason",
+      "scope": "industry",
+      "confirmationsPerTask": 1,
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_notable",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/not-returned"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "http://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": null,
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-02-30",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-24",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-08-24",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "other",
+          "detail": "none",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "freeze_partial",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "   ",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "rto_mandate",
+          "detail": "mandate_full_office",
+          "function": null,
+          "company": {
+            "name": "Quark Labs",
+            "domain": "quark-labs.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://wire.example/2026/11/listing-notice"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Acme jane.doe@example.com",
+            "domain": null
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "acquired",
+          "detail": "deal_completed",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-15",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        },
+        {
+          "kind": "down_round",
+          "detail": "valuation_cut",
+          "function": null,
+          "company": {
+            "name": "Quark Labs",
+            "domain": "quark-labs.example"
+          },
+          "occurredOn": "2026-11-16",
+          "sourceUrl": "https://wire.example/2026/11/quark-valuation"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_major",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-12",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "company_not_tracked": 1,
+          "company_unidentified": 1,
+          "confirmation_limit": 1,
+          "date_future": 1,
+          "date_invalid": 1,
+          "date_missing": 1,
+          "date_too_old": 1,
+          "detail_mismatch": 1,
+          "duplicate": 1,
+          "kind_unknown": 1,
+          "personal_data": 1,
+          "source_invalid": 1,
+          "source_not_returned": 1
+        },
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_notable",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-10",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [
+          {
+            "kind": "acquired",
+            "detail": "deal_completed",
+            "strength": "high",
+            "occurredOn": "2026-11-15",
+            "sourceUrl": "https://wire.example/2026/11/zorblax-deal",
+            "publisher": "wire.example",
+            "leaderRole": null,
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          }
+        ],
+        "listings": []
+      }
+    },
+    {
+      "name": "a cited page equal to a returned page is kept",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_major",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-23",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_major",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-23",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a citation that differs from a returned page only by tracking resolves to the returned form",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "acquired",
+          "detail": "deal_announced",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/contoso-deal"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs?utm_medium=mail&fbclid=synthetic"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "acquired",
+            "detail": "deal_announced",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/contoso-deal?utm_source=feed",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          },
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a citation with a content parameter the search did not return is not returned",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs?page=2"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "source_not_returned": 1
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "the front page of a returned site is not admitted",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "source_not_returned": 2
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a page of a returned site the search did not return is not admitted",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/other-story"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "source_not_returned": 1
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a LinkedIn profile is never a source, even when the search returned it",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://www.linkedin.com/in/someone-synthetic"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "source_invalid": 1
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "an address that is not a safe public page is invalid",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "not a url"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://user:secret@news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs#section"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://127.0.0.1/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": ""
+        }
+      ],
+      "expected": {
+        "drops": {
+          "source_invalid": 5
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "the day of the research and the first day of the window are inside it",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-23",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "hiring_freeze",
+          "detail": "freeze_partial",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-08-25",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-23",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "hiring_freeze",
+            "detail": "freeze_partial",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-08-25",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a day that is not a calendar day is invalid",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-13-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-1",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "November 2026",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-10T10:00:00Z",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "date_invalid": 5
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a signal that has faded under the rules is too old even inside a longer window",
+      "scope": "industry",
+      "lookbackDays": 400,
+      "events": [
+        {
+          "kind": "hiring_freeze",
+          "detail": "freeze_partial",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-03-20",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "rto_mandate",
+          "detail": "mandate_full_office",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-03-20",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "date_too_old": 1
+        },
+        "events": [
+          {
+            "kind": "rto_mandate",
+            "detail": "mandate_full_office",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-03-20",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a listing older than the window is too old",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "company_listed",
+          "detail": "listing",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-08-24",
+          "sourceUrl": "https://wire.example/2026/11/listing-notice"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "date_too_old": 1
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "every other kind and detail pair maps to its strength",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "hiring_freeze",
+          "detail": "freeze_company_wide",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "down_round",
+          "detail": "share_price_fall",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "rto_mandate",
+          "detail": "mandate_hybrid_increase",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "strategy_change",
+          "detail": "strategy_scandal",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "hiring_freeze",
+            "detail": "freeze_company_wide",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          },
+          {
+            "kind": "down_round",
+            "detail": "share_price_fall",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "rto_mandate",
+            "detail": "mandate_hybrid_increase",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "strategy_change",
+            "detail": "strategy_scandal",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a leadership exit keeps only the role",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "leadership_exits",
+          "detail": "exit_ceo",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-05",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_exits",
+          "detail": "exit_founder",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-05",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_exits",
+          "detail": "exit_function_head",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "leadership_exits",
+            "detail": "exit_ceo",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-05",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "ceo",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "leadership_exits",
+            "detail": "exit_founder",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-05",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "founder",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          },
+          {
+            "kind": "leadership_exits",
+            "detail": "exit_function_head",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-20",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a kind that is not a news kind is unknown",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "other",
+          "detail": "none",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "stalled_funding",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "headcount_shrinking",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "vesting_cohort",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "Layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "",
+          "detail": "none",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "kind_unknown": 6
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a detail of another kind, an unknown detail and none are mismatched",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "exit_ceo",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "none",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "acquired",
+          "detail": "toString",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "company_listed",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "detail_mismatch": 5
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a listing of a tracked company is recorded once and carries no strength",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "company_listed",
+          "detail": "listing",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-10-01",
+          "sourceUrl": "https://wire.example/2026/11/listing-notice"
+        },
+        {
+          "kind": "company_listed",
+          "detail": "listing",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://wire.example/2026/11/listing-notice"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "duplicate": 1
+        },
+        "events": [],
+        "candidates": [],
+        "listings": [
+          {
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1",
+            "occurredOn": "2026-10-01",
+            "sourceUrl": "https://wire.example/2026/11/listing-notice",
+            "publisher": "wire.example"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a listing of a company that is not tracked is never worth a lookup",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "company_listed",
+          "detail": "listing",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-10-01",
+          "sourceUrl": "https://wire.example/2026/11/listing-notice"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "company_not_tracked": 1
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a tracked company is matched by its website, or by its name when a website is missing",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics Inc.",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "The Freight Co",
+            "domain": "https://www.contoso-freight.example/about"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a different company with a similar name is not the tracked company",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics Labs",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind",
+            "domain": "other-site.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "company_not_tracked": 2
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a weak event for a dormant company is not tracked, a strong one is a candidate",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_notable",
+          "function": null,
+          "company": {
+            "name": "Fabrikam Dormant",
+            "domain": "fabrikam-dormant.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_major",
+          "function": null,
+          "company": {
+            "name": "Fabrikam Dormant",
+            "domain": "fabrikam-dormant.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "company_not_tracked": 1
+        },
+        "events": [],
+        "candidates": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_major",
+            "strength": "high",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "name": "Fabrikam Dormant",
+            "domain": "fabrikam-dormant.example"
+          }
+        ],
+        "listings": []
+      }
+    },
+    {
+      "name": "a strong event for an unknown company is a candidate with the name and bare domain the model gave",
+      "scope": "industry",
+      "confirmationsPerTask": 2,
+      "events": [
+        {
+          "kind": "down_round",
+          "detail": "valuation_cut",
+          "function": null,
+          "company": {
+            "name": "  Zorblax   Systems ",
+            "domain": "https://www.zorblax.example/press"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_major",
+          "function": null,
+          "company": {
+            "name": "Quark Labs",
+            "domain": "not a domain"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/quark-valuation"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [],
+        "candidates": [
+          {
+            "kind": "down_round",
+            "detail": "valuation_cut",
+            "strength": "high",
+            "occurredOn": "2026-11-02",
+            "sourceUrl": "https://wire.example/2026/11/zorblax-deal",
+            "publisher": "wire.example",
+            "leaderRole": null,
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          {
+            "kind": "layoffs",
+            "detail": "scale_major",
+            "strength": "high",
+            "occurredOn": "2026-11-02",
+            "sourceUrl": "https://wire.example/2026/11/quark-valuation",
+            "publisher": "wire.example",
+            "leaderRole": null,
+            "name": "Quark Labs",
+            "domain": null
+          }
+        ],
+        "listings": []
+      }
+    },
+    {
+      "name": "a duplicate candidate takes no lookup",
+      "scope": "industry",
+      "confirmationsPerTask": 2,
+      "events": [
+        {
+          "kind": "acquired",
+          "detail": "deal_completed",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        },
+        {
+          "kind": "acquired",
+          "detail": "deal_completed",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems, Inc.",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-06",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        },
+        {
+          "kind": "acquired",
+          "detail": "deal_completed",
+          "function": null,
+          "company": {
+            "name": "Quark Labs",
+            "domain": "quark-labs.example"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/quark-valuation"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "duplicate": 1
+        },
+        "events": [],
+        "candidates": [
+          {
+            "kind": "acquired",
+            "detail": "deal_completed",
+            "strength": "high",
+            "occurredOn": "2026-11-02",
+            "sourceUrl": "https://wire.example/2026/11/zorblax-deal",
+            "publisher": "wire.example",
+            "leaderRole": null,
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          {
+            "kind": "acquired",
+            "detail": "deal_completed",
+            "strength": "high",
+            "occurredOn": "2026-11-02",
+            "sourceUrl": "https://wire.example/2026/11/quark-valuation",
+            "publisher": "wire.example",
+            "leaderRole": null,
+            "name": "Quark Labs",
+            "domain": "quark-labs.example"
+          }
+        ],
+        "listings": []
+      }
+    },
+    {
+      "name": "no lookup is queued when the task allows none",
+      "scope": "industry",
+      "confirmationsPerTask": 0,
+      "events": [
+        {
+          "kind": "acquired",
+          "detail": "deal_completed",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "confirmation_limit": 1
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a company name that is empty, too long or holds a control character is unidentified",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind\u0007Robotics",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "...",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "company_unidentified": 4
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a company name with an address, a link, a phone number or a key is personal data",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind jane.doe@example.com",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind https://northwind-robotics.example",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind +44 20 7946 0958",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Bearer synthetic-placeholder",
+            "domain": null
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "personal_data": 4
+        },
+        "events": [],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "the same company and kind within the dedupe days is one event and the first stands",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_major",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-15",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_major",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-16",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "hiring_freeze",
+          "detail": "freeze_partial",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_major",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "duplicate": 1
+        },
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "layoffs",
+            "detail": "scale_major",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-16",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "hiring_freeze",
+            "detail": "freeze_partial",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "layoffs",
+            "detail": "scale_major",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "with no dedupe days only the same day repeats",
+      "scope": "industry",
+      "dedupeDays": 0,
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "duplicate": 1
+        },
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-02",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a company task keeps the events about its own subject and no other",
+      "scope": "company",
+      "events": [
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics Inc.",
+            "domain": null
+          },
+          "occurredOn": "2026-11-03",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Northwind",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "layoffs",
+          "detail": "scale_small",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/northwind-layoffs"
+        },
+        {
+          "kind": "acquired",
+          "detail": "deal_completed",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        },
+        {
+          "kind": "company_listed",
+          "detail": "listing",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://wire.example/2026/11/listing-notice"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "company_unidentified": 2,
+          "duplicate": 1
+        },
+        "events": [
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "layoffs",
+            "detail": "scale_small",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-20",
+            "sourceUrl": "https://news.example/stories/northwind-layoffs",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": [
+          {
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://wire.example/2026/11/listing-notice",
+            "publisher": "wire.example"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a new chief executive and a new function head are leadership arrivals that keep only the role and the function",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_ceo",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-05",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "engineering",
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_ceo",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-05",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "ceo",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_function_head",
+            "functionKey": "engineering",
+            "strength": "medium",
+            "occurredOn": "2026-11-20",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a function head arrival without a usable function is a detail mismatch",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "other",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "plumbing",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "Sales",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "design",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "detail_mismatch": 4
+        },
+        "events": [
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_function_head",
+            "functionKey": "design",
+            "strength": "medium",
+            "occurredOn": "2026-11-20",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a function on any detail that takes none is ignored",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_ceo",
+          "function": "sales",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-05",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_completed",
+          "function": "finance",
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-05",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_exits",
+          "detail": "exit_function_head",
+          "function": "engineering",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_ceo",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-05",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "ceo",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "tender_offer",
+            "detail": "tender_completed",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-05",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          },
+          {
+            "kind": "leadership_exits",
+            "detail": "exit_function_head",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-20",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "an exit and an arrival of the same role on the same day are both kept",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "leadership_exits",
+          "detail": "exit_ceo",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_ceo",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_exits",
+          "detail": "exit_function_head",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-10-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "sales",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-10-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "leadership_exits",
+            "detail": "exit_ceo",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-10",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "ceo",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_ceo",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-11-10",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "ceo",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "leadership_exits",
+            "detail": "exit_function_head",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-10-20",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_function_head",
+            "functionKey": "sales",
+            "strength": "medium",
+            "occurredOn": "2026-10-20",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "function head arrivals for different functions are both kept and the same function within the dedupe days is one event",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "sales",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "engineering",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-10",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "sales",
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "sales",
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-20",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "duplicate": 1
+        },
+        "events": [
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_function_head",
+            "functionKey": "sales",
+            "strength": "medium",
+            "occurredOn": "2026-11-10",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_function_head",
+            "functionKey": "engineering",
+            "strength": "medium",
+            "occurredOn": "2026-11-10",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_function_head",
+            "functionKey": "sales",
+            "strength": "medium",
+            "occurredOn": "2026-11-20",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "function_head",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "an announced and a completed tender offer map to their strengths",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "tender_offer",
+          "detail": "tender_announced",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_completed",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {},
+        "events": [
+          {
+            "kind": "tender_offer",
+            "detail": "tender_announced",
+            "functionKey": null,
+            "strength": "low",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "tender_offer",
+            "detail": "tender_completed",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a2"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a tender offer with no returned source, no day or an unknown code is dropped and the rest of the answer stands",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "tender_offer",
+          "detail": "tender_announced",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/never-searched"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_announced",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": null,
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_rumoured",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_completed",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-11-01",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "source_not_returned": 1,
+          "date_missing": 1,
+          "detail_mismatch": 1
+        },
+        "events": [
+          {
+            "kind": "tender_offer",
+            "detail": "tender_completed",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-11-01",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    },
+    {
+      "name": "a chief executive arrival at an untracked company is a candidate and a tender offer there is not tracked",
+      "scope": "industry",
+      "events": [
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_ceo",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_completed",
+          "function": null,
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_function_head",
+          "function": "sales",
+          "company": {
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          },
+          "occurredOn": "2026-11-02",
+          "sourceUrl": "https://wire.example/2026/11/zorblax-deal"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "company_not_tracked": 2
+        },
+        "events": [],
+        "candidates": [
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_ceo",
+            "strength": "high",
+            "occurredOn": "2026-11-02",
+            "sourceUrl": "https://wire.example/2026/11/zorblax-deal",
+            "publisher": "wire.example",
+            "leaderRole": "ceo",
+            "name": "Zorblax Systems",
+            "domain": "zorblax.example"
+          }
+        ],
+        "listings": []
+      }
+    },
+    {
+      "name": "an arrival is live for eight months and thirty days and a tender offer for five months and thirty days",
+      "scope": "industry",
+      "lookbackDays": 400,
+      "events": [
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_ceo",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-02-24",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "leadership_arrival",
+          "detail": "arrival_ceo",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-02-23",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_completed",
+          "function": null,
+          "company": {
+            "name": "Northwind Robotics",
+            "domain": "northwind-robotics.example"
+          },
+          "occurredOn": "2026-05-24",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        },
+        {
+          "kind": "tender_offer",
+          "detail": "tender_completed",
+          "function": null,
+          "company": {
+            "name": "Contoso Freight",
+            "domain": "contoso-freight.example"
+          },
+          "occurredOn": "2026-05-23",
+          "sourceUrl": "https://news.example/stories/leadership-change"
+        }
+      ],
+      "expected": {
+        "drops": {
+          "date_too_old": 2
+        },
+        "events": [
+          {
+            "kind": "leadership_arrival",
+            "detail": "arrival_ceo",
+            "functionKey": null,
+            "strength": "high",
+            "occurredOn": "2026-02-24",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": "ceo",
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          },
+          {
+            "kind": "tender_offer",
+            "detail": "tender_completed",
+            "functionKey": null,
+            "strength": "medium",
+            "occurredOn": "2026-05-24",
+            "sourceUrl": "https://news.example/stories/leadership-change",
+            "publisher": "news.example",
+            "leaderRole": null,
+            "marketCompanyId": "00000000-0000-4000-8000-0000000000a1"
+          }
+        ],
+        "candidates": [],
+        "listings": []
+      }
+    }
+  ]
+}

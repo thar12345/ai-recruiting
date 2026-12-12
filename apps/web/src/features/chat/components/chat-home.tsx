@@ -46,12 +46,12 @@ function WaitingEntry({ item }: Readonly<{ item: WaitingItem }>) {
   return (
     <li className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
       <Link
-        className="w-fit max-w-full rounded-sm type-control font-semibold break-words outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="w-fit max-w-full rounded-sm type-reading font-semibold break-words outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
         href={item.href}
       >
         {link}
       </Link>
-      <p className="type-caption text-muted-foreground">{summary}</p>
+      <p className="type-body text-muted-foreground">{summary}</p>
     </li>
   );
 }
@@ -61,10 +61,13 @@ function WaitingEntry({ item }: Readonly<{ item: WaitingItem }>) {
  * a few suggestions, the Member's active Roles and what waits on them.
  */
 export function ChatHome({
+  initialFocus = noFocus,
   messageMaximumCharacters,
   options,
   waiting,
 }: Readonly<{
+  /** The Company and Role the pickers start on, such as the Role a link came from. */
+  initialFocus?: ChatFocusValue;
   messageMaximumCharacters: number;
   /** Null when the Companies and Roles could not be read. */
   options: ChatFocusOptions | null;
@@ -76,7 +79,7 @@ export function ChatHome({
   const state = runtime.forConversation(null);
   const clearNotice = runtime.clearNotice;
   const [message, setMessage] = useState("");
-  const [focus, setFocus] = useState<ChatFocusValue>(noFocus);
+  const [focus, setFocus] = useState<ChatFocusValue>(initialFocus);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const activeRoles = (options?.roles ?? []).filter((role) =>
     roleStatusMatchesDashboardFilter(role.status, "active"),
@@ -107,14 +110,14 @@ export function ChatHome({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6">
-      <h1 className="font-heading type-page-title font-bold tracking-page-title text-balance">
+    <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-8 px-4 py-8 sm:gap-10 sm:px-6 sm:pt-20 sm:pb-12">
+      <h1 className="text-center font-display type-display-title font-normal tracking-display-title text-balance sm:type-hero-title">
         {t("heading")}
       </h1>
       <section className="flex min-w-0 flex-col gap-3">
         <Composer
           autoFocus
-          leading={
+          controls={
             options === null ? null : (
               <FocusPickers
                 disabled={state.pending}
@@ -136,20 +139,20 @@ export function ChatHome({
         />
         <ul
           aria-label={t("suggestionsLabel")}
-          className="flex min-w-0 flex-wrap gap-2"
+          className="flex min-w-0 flex-wrap justify-center gap-2"
         >
           {suggestionKeys.map((key) => (
-            <li key={key}>
+            <li className="max-w-full min-w-0" key={key}>
               <Button
+                className="h-auto min-h-9 max-w-full py-1 whitespace-normal"
                 onClick={() => {
                   setMessage(t(`suggestions.${key}`));
                   textarea.current?.focus();
                 }}
-                size="sm"
                 type="button"
                 variant="outline"
               >
-                {t(`suggestions.${key}`)}
+                <span className="type-reading">{t(`suggestions.${key}`)}</span>
               </Button>
             </li>
           ))}
@@ -160,28 +163,28 @@ export function ChatHome({
         className="flex min-w-0 flex-col gap-3"
       >
         <h2
-          className="font-heading type-section-title font-semibold"
+          className="font-heading type-reading font-semibold"
           id="chat-home-active-roles"
         >
           {t("activeRoles.heading")}
         </h2>
         {options === null ? (
-          <p className="type-body text-muted-foreground">
+          <p className="type-reading text-muted-foreground">
             {t("activeRoles.unavailable")}
           </p>
         ) : activeRoles.length === 0 ? (
-          <p className="type-body text-muted-foreground">
+          <p className="type-reading text-muted-foreground">
             {t("activeRoles.empty")}
           </p>
         ) : (
           <ul className="flex min-w-0 flex-col divide-y rounded-xl border bg-card">
             {activeRoles.map((role) => (
               <li
-                className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2"
+                className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-3"
                 key={role.roleId}
               >
                 <Link
-                  className="min-w-0 rounded-sm type-control font-semibold break-words outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="min-w-0 rounded-sm type-reading font-semibold break-words outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                   href={roleHref(role.roleId)}
                 >
                   {role.title}
@@ -196,7 +199,7 @@ export function ChatHome({
         )}
         {options === null ? null : (
           <Link
-            className="w-fit rounded-sm type-control text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="w-fit rounded-sm type-reading text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
             href="/roles"
           >
             {t("activeRoles.allRoles")}
@@ -208,7 +211,7 @@ export function ChatHome({
         className="flex min-w-0 flex-col gap-3"
       >
         <h2
-          className="font-heading type-section-title font-semibold"
+          className="font-heading type-reading font-semibold"
           id="chat-home-waiting"
         >
           {t("waiting.heading")}
@@ -229,12 +232,14 @@ export function ChatHome({
               <EmptyMedia variant="icon">
                 <InboxIcon aria-hidden="true" />
               </EmptyMedia>
-              <EmptyDescription>{t("waiting.empty")}</EmptyDescription>
+              <EmptyDescription>
+                <span className="type-reading">{t("waiting.empty")}</span>
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : null}
         {waiting.unavailable ? (
-          <p className="type-body text-muted-foreground" role="status">
+          <p className="type-reading text-muted-foreground" role="status">
             {t("waiting.unavailable")}
           </p>
         ) : null}

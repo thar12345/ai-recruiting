@@ -37,14 +37,14 @@ export function CompanyListComponent({
   const label = component.title ?? t("companyList.label");
   return (
     <div className="flex flex-col gap-2">
-      <p className="type-label break-words text-muted-foreground">{label}</p>
+      <p className="type-body break-words text-muted-foreground">{label}</p>
       <ul
         aria-label={label}
         className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card px-3"
       >
         {component.companies.map((company) => (
           <li
-            className="flex flex-col gap-0.5 py-2.5 type-body"
+            className="flex flex-col gap-0.5 py-2.5 type-reading"
             key={company.providerCompanyId}
           >
             <div className="flex items-baseline justify-between gap-3">
@@ -52,7 +52,7 @@ export function CompanyListComponent({
                 {company.name}
               </span>
               {company.headcount === null ? null : (
-                <span className="shrink-0 type-caption text-muted-foreground">
+                <span className="shrink-0 type-body text-muted-foreground">
                   {t("companyList.headcount", {
                     count: company.headcount,
                   })}
@@ -60,7 +60,7 @@ export function CompanyListComponent({
               )}
             </div>
             {company.note === null ? null : (
-              <span className="type-caption break-words text-muted-foreground">
+              <span className="type-body break-words text-muted-foreground">
                 <CitedText text={company.note} />
               </span>
             )}

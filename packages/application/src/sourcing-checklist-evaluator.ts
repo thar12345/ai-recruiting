@@ -14,7 +14,10 @@
  * never contribute to a Match: unverified never passes.
  */
 
-import type { PartialCalendarDate } from "@provena/domain";
+import {
+  personLocationCountry,
+  type PartialCalendarDate,
+} from "@provena/domain";
 import { inferGenderFromFirstName } from "@provena/domain/first-name-gender";
 import {
   isSourcingChecklistSpec,
@@ -36,7 +39,6 @@ import {
 } from "@provena/contracts";
 import {
   buildEmployerStints,
-  careerSpanMonths,
   employerStintsForQuantifier,
   monthsBetween,
   readProfile,
@@ -50,6 +52,7 @@ import {
   estimateAge,
   graduationYear,
 } from "./sourcing-age-estimate.ts";
+import { professionalExperienceMonths } from "./sourcing-professional-experience.ts";
 import { titleCloseness } from "./sourcing-title-match.ts";
 import {
   employerDefinitionCloseness,
@@ -352,7 +355,10 @@ function evaluateYearsOfExperienceRule(
   context: RequirementEvaluationContext,
   bounds: Readonly<{ min: number | null; max: number | null }>,
 ): LeafOutcome {
-  const spanMonths = careerSpanMonths(context.stints, context.asOf);
+  const spanMonths = professionalExperienceMonths(
+    context.profile,
+    context.asOf,
+  );
   if (spanMonths === null) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }
@@ -477,6 +483,24 @@ function evaluateInferredGenderRule(
   };
 }
 
+/**
+ * PRO-494: the person's own location text names a country in the list, or it
+ * does not. A location that names no country ("Remote", a metro area, nothing
+ * at all) is unverified, never a fail: one unverified requirement makes a near
+ * miss and can never make a match.
+ */
+function evaluatePersonCountryRule(
+  rule: Extract<AnyRule, { kind: "person_country" }>,
+  context: RequirementEvaluationContext,
+): LeafOutcome {
+  const country = personLocationCountry(context.profile.location);
+  return {
+    closeness:
+      country === null ? null : rule.countryCodes.includes(country) ? 1 : 0,
+    evidence: { ...emptyEvidenceDetail },
+  };
+}
+
 function evaluateTitleHeldRule(
   rule: Extract<AnyRule, { kind: "title_held" }>,
   context: RequirementEvaluationContext,
@@ -583,6 +607,8 @@ function evaluateRule(
       return evaluateYearsSinceGraduationRule(context, rule);
     case "inferred_gender":
       return evaluateInferredGenderRule(rule, context);
+    case "person_country":
+      return evaluatePersonCountryRule(rule, context);
     case "judgement":
       // D15 (S6, PRO-305): the schema refuses a judgement predicate nested
       // inside a group, so this arm exists only for type exhaustiveness --

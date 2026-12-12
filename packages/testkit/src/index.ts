@@ -12,17 +12,30 @@ export {
   type AgentModelScenarioName,
 } from "./agent-model-scenarios.ts";
 export {
+  agentEvalActivationPresets,
+  agentEvalFeedbackPresets,
+  agentEvalFindMorePresets,
+  agentEvalCompanyLookups,
+  agentEvalHistoryLimit,
   agentEvalId,
   agentEvalRuntimeGates,
+  agentEvalPackPresets,
+  agentEvalRoleStatuses,
+  agentEvalSourcingBriefPresets,
   runAgentEvalTurn,
   scoreAgentEvalCase,
   tapAgentModel,
+  type AgentEvalBrainItem,
+  type AgentEvalCardQuestion,
   type AgentEvalCheck,
   type AgentEvalExpect,
   type AgentEvalFocus,
+  type AgentEvalHistoryTurn,
   type AgentEvalIdKey,
   type AgentEvalModelStep,
   type AgentEvalObservation,
+  type AgentEvalPromptSegment,
+  type AgentEvalQuestionCard,
   type AgentEvalScore,
   type AgentEvalToolCall,
   type AgentEvalWorld,
@@ -36,6 +49,7 @@ export {
 } from "./agent-turn-store-fake.ts";
 export {
   agentSourcingFakeIds,
+  agentToolFakeFindMoreRun,
   defaultAgentToolFakeBriefs,
   defaultAgentToolFakeRuns,
   type AgentToolFakeBrief,
@@ -47,18 +61,27 @@ export {
 } from "./agent-sourcing-fakes.ts";
 export {
   FakeAgentToolPorts,
+  FakeJobDescriptionResolver,
+  FakeToolCompanyLookup,
   FakeToolProposals,
   RecordingAgentAuditContext,
   agentToolContext,
+  fakeLookedUpCompany,
   agentToolFakeCompanies,
   agentToolFakeIds,
   agentToolFakeRoles,
+  fakeCandidacyId,
+  fakeSnapshotId,
   type AgentToolFakeCompany,
+  type AgentToolFakeCompanyBrain,
+  type AgentToolFakeJobDescriptionPage,
   type AgentToolFakeMember,
   type AgentToolFakeOptions,
   type AgentToolFakeProposalScenario,
   type AgentToolFakeRole,
   type AgentToolFakeScenario,
+  type AgentToolFakeBriefVersion,
+  type AgentToolFakeActivation,
   type AgentToolFakeWorkspace,
   type AgentToolPortMethod,
 } from "./agent-tool-fakes.ts";
@@ -66,6 +89,25 @@ export {
   FakeCampaignCopyDrafter,
   type CampaignCopyFakeScenario,
 } from "./campaign-copy-fakes.ts";
+export { FakeMcpClientMetadataFetcher } from "./mcp-client-metadata-fake.ts";
+export {
+  FakeClientContextFollowUpStore,
+  type FakeFollowUpBuild,
+  type FakeFollowUpRequest,
+  type FakeFollowUpScopeInput,
+} from "./client-context-follow-up-fake.ts";
+export {
+  FakeClientContextSync,
+  type FakeContextItem,
+  type FakeContextRequest,
+  type FakeContextRequestInput,
+  type FakeSyncConnection,
+} from "./client-context-sync-fake.ts";
+export {
+  FakeMcpConnectionStore,
+  type FakeMcpCallRow,
+  type FakeMcpConnection,
+} from "./mcp-connection-fake.ts";
 export {
   FakeExaCompanySearch,
   FakeExaPeopleSearch,
@@ -92,6 +134,33 @@ export {
   fakeResolvedCompanies,
   FakeSourcingResolve,
 } from "./sourcing-resolve-fakes.ts";
+export {
+  FakeMarketCompanyEnrichment,
+  unscriptedMarketCompanyEnrichmentFetch,
+  unscriptedMarketCompanyEnrichmentIdentify,
+  type MarketCompanyEnrichmentFakeScenario,
+} from "./market-company-enrichment-fake.ts";
+export {
+  FakePersonProfileRefresh,
+  unscriptedPersonProfileRefresh,
+  type PersonProfileRefreshFakeScenario,
+} from "./person-profile-refresh-fake.ts";
+export {
+  FakeRoleTalentSample,
+  unscriptedRoleTalentSample,
+  type RoleTalentSampleFakeScenario,
+} from "./role-talent-sample-fake.ts";
+export {
+  FakeMarketHeadcountHistory,
+  unscriptedMarketHeadcountFetch,
+  unscriptedMarketHeadcountIdentify,
+  type MarketHeadcountHistoryFakeScenario,
+} from "./market-headcount-history-fake.ts";
+export {
+  FakeMarketSignalStore,
+  type FakeMarketSignalChange,
+  type FakeMarketSignalCompanySeed,
+} from "./market-signal-fake.ts";
 export {
   FakeSourcingPeoplePreview,
   sourcingPeoplePreviewFakeRow,
@@ -125,6 +194,46 @@ export {
   FakeCompanyBrainResearch,
   type CompanyBrainFakeScenario,
 } from "./company-brain-fakes.ts";
+export {
+  compositionAnswer,
+  extractionAnswer,
+  FakeContextBrainBuildStore,
+  FakeContextBrainComposer,
+  FakeContextBrainBuildRouter,
+  FakeContextItemExtractionStore,
+  FakeContextItemExtractor,
+  roleCorpusBuildInputs,
+  type ContextBrainComposerScript,
+  type ContextItemExtractorScript,
+  type FakeBuildCall,
+  type FakeBuildInputs,
+  type FakeExtractionCall,
+  type FakeExtractionItem,
+} from "./context-brain-fakes.ts";
+export {
+  clientContextSyncCorpus,
+  clientContextSyncMarker,
+  companyBrainCorpus,
+  companyBrainCorpusAnswer,
+  injectionContextItem,
+  protectedAttributesContextItem,
+  roleBrainCorpus,
+  roleBrainCorpusAnswer,
+  type ClientContextFixture,
+  type ClientContextSyncAdversarial,
+  type ClientContextSyncConnection,
+  type ClientContextSyncFixture,
+  type ClientContextSyncIntake,
+  type ClientContextSyncProfile,
+  type ClientContextSyncRoleKey,
+  type CompanyBrainCorpusDocument,
+  type CompanyBrainCorpusResearchItem,
+  type CorpusComposerInput,
+  type RoleBrainCorpusDocument,
+  type RoleBrainCorpusRole,
+  type RoleBrainCorpusSection,
+  type RoleCorpusComposerInput,
+} from "./client-context-fixtures.ts";
 export {
   InMemoryOutbox,
   RecordingEventPublisher,
@@ -206,3 +315,67 @@ export {
 } from "./contact-enrichment-fake.ts";
 
 export { FakeContactEnrichmentDiscovery } from "./contact-enrichment-discovery-fake.ts";
+export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
+
+export { FakeHeyReachCampaigns } from "./heyreach-campaign-fake.ts";
+export { FakeHeyReachInbox } from "./heyreach-inbox-fake.ts";
+export { FakeHeyReachReplySender } from "./heyreach-reply-fake.ts";
+export { FakeHeyReachDelivery } from "./heyreach-delivery-fake.ts";
+export {
+  FakeAutonomousSourcingLearningAgent,
+  FakeAutonomousSourcingPersonaAgent,
+  FakeAutonomousSourcingProfileJudge,
+  FakeAutonomousTargetCompanyAgent,
+  FakeCompanyGrowth,
+  syntheticPersonaAgentOutput,
+  syntheticTargetCompanyAgentOutput,
+  type AutonomousSourcingLearningAgentFakeScenario,
+  type AutonomousSourcingPersonaAgentFakeScenario,
+  type AutonomousSourcingProfileJudgeFakeScenario,
+  type AutonomousTargetCompanyAgentFakeScenario,
+  type CompanyGrowthFakeScenario,
+} from "./autonomous-sourcing-fakes.ts";
+export {
+  FakeMarketNewsResearch,
+  fakeMarketNewsAnswer,
+  type MarketNewsResearchFakeAnswer,
+  type MarketNewsResearchFakeScenario,
+} from "./market-signals-fakes.ts";
+export {
+  ScriptedAutonomousSourcingFitJudge,
+  ScriptedAutonomousSourcingMoveReader,
+  runAutonomousSourcingFitEvalCase,
+  runAutonomousSourcingMoveEvalCase,
+  type AutonomousSourcingFitEvalCase,
+  type AutonomousSourcingFitEvalObservation,
+  type AutonomousSourcingFitEvalReading,
+  type AutonomousSourcingJudgeEvalPrompt,
+  type AutonomousSourcingMoveEvalCase,
+  type AutonomousSourcingMoveEvalObservation,
+  type RecordedModelUsage,
+} from "./autonomous-sourcing-judge-evals.ts";
+export {
+  createFakeBookingSecretCipher,
+  FakeBookingProviderAdapter,
+  type FakeBookingOperation,
+  type FakeBookingSubscription,
+} from "./booking-sync-fakes.ts";
+export {
+  FakeCalendlyApi,
+  type FakeCalendlyEndpoint,
+  type FakeCalendlyRequest,
+} from "./calendly-fakes.ts";
+export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
+export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";
+export { FakeLinkedInInboundReducer } from "./linkedin-inbound-reducer-fake.ts";
+
+export { FakeCompensationEstimator } from "./compensation-fakes.ts";
+export {
+  FakeGoogleCalendarApi,
+  googleCalendarEventFixtures,
+  googleCalendarFixtureEmails,
+  type GoogleCalendarFakeCall,
+  type GoogleCalendarFakeEndpoint,
+  type GoogleCalendarFakeEventsPage,
+  type GoogleCalendarFakeResponse,
+} from "./google-calendar-fakes.ts";

@@ -163,6 +163,93 @@ test.describe("public Publish on the Outreach route", () => {
     await expect(card.getByRole("table").getByRole("row")).toHaveCount(2);
   });
 
+  test("tags an autonomously sourced candidate in the Ready pool and still publishes it", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const autonomousName = "Synthetic autonomous candidate";
+    const tag =
+      englishMessages.Product.Role.candidates.origin.autonomousSourcing;
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [],
+      { autonomousReadyNames: [autonomousName], readyNames: [readyName] },
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await card.getByRole("button", { name: publish.open, exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: publish.title });
+    await expect(dialog).toBeVisible();
+    const autonomousBox = dialog.getByRole("checkbox", {
+      name: autonomousName,
+    });
+    const plainBox = dialog.getByRole("checkbox", { name: readyName });
+    await expect(autonomousBox).toBeVisible();
+    await expect(dialog.getByText(tag, { exact: true })).toHaveCount(1);
+    await expect(autonomousBox).toHaveAccessibleDescription(
+      new RegExp(tag, "u"),
+    );
+    await expect(plainBox).not.toHaveAccessibleDescription(
+      new RegExp(tag, "u"),
+    );
+    await expectNoAccessibilityViolations({
+      attachmentName: "publish-dialog-autonomous-tag",
+      page,
+      testInfo,
+    });
+
+    await autonomousBox.check();
+    await dialog
+      .getByRole("button", { name: /^Publish 1 candidate$/u })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(async () =>
+        (await readPublishedMemberships(fixture.roleId)).map(
+          (row) => row.fullName,
+        ),
+      )
+      .toEqual([autonomousName]);
+  });
+
+  test("fits the tagged Ready pool on a 320px phone without accessibility violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [],
+      {
+        autonomousReadyNames: ["Synthetic autonomous candidate"],
+        readyNames: [readyName],
+      },
+    );
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await card.getByRole("button", { name: publish.open, exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: publish.title });
+    await expect(
+      dialog.getByText(
+        englishMessages.Product.Role.candidates.origin.autonomousSourcing,
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "publish-dialog-autonomous-tag-320",
+      page,
+      testInfo,
+    });
+  });
+
   test("replays the original request under its own key when the response is lost", async ({
     page,
     syntheticSession,
@@ -777,13 +864,19 @@ test.describe("public Publish on the Outreach route", () => {
       await page.reload();
       const row = card.getByRole("row").filter({ hasText: missedName });
       await expect(
-        row.getByText(members.status.linkedinOnly, { exact: true }),
+        row.getByText(members.linkedin.stages.not_enrolled, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        row.getByText(members.linkedin.channel, { exact: true }),
       ).toBeVisible();
       await expect(
         row
-          .getByText("No email found", { exact: true })
+          .getByText(members.linkedin.observed.replace("{date}", "").trim(), {
+            exact: false,
+          })
           .filter({ visible: true }),
       ).toBeVisible();
+      await expect(row.getByRole("button")).toHaveCount(0);
     } finally {
       await restoreSyntheticEnrichmentGlobals(globals, fixture.roleId);
     }
@@ -987,9 +1080,22 @@ test.describe("public Publish on the Outreach route", () => {
         );
       }
       const missRow = card.getByRole("row").filter({ hasText: names.miss });
-      const missCells = missRow.getByRole("cell");
-      await expect(missCells.nth(1)).toContainText(members.status.linkedinOnly);
-      await expect(missCells.nth(2)).toContainText("No email found");
+      await expect(
+        missRow.getByText(members.linkedin.stages.not_enrolled, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        missRow.getByText(members.linkedin.channel, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        missRow
+          .getByText(members.linkedin.observed.replace("{date}", "").trim(), {
+            exact: false,
+          })
+          .filter({ visible: true }),
+      ).toBeVisible();
+      await expect(missRow.getByRole("button")).toHaveCount(0);
       const failedRow = card.getByRole("row").filter({ hasText: names.failed });
       const failedCells = failedRow.getByRole("cell");
       await expect(failedCells.nth(1)).toContainText("Failed");

@@ -28,7 +28,13 @@ export type JobEnd =
 export type JobStatusModel = Readonly<{
   /** Set once the job has settled; the steps are then gone. */
   end: JobEnd | null;
-  /** The Role's Sourcing tab, where the results and Stop live. */
+  /** Opens the finished search's pack in the side panel; null until it is done. */
+  opener: Readonly<{
+    packId: string;
+    roleId: string;
+    toolCallId: string;
+  }> | null;
+  /** The Role's Candidates tab, where the people approved from the results are. */
   roleHref: Route | null;
   runNumber: number | null;
   /** Dollars the search has cost so far and its cap, when it has cost anything. */
@@ -57,8 +63,8 @@ export function executedRunId(
     : null;
 }
 
-export function sourcingTabHref(roleId: string): Route {
-  return `/roles/${encodeURIComponent(roleId)}/sourcing` as Route;
+export function candidatesTabHref(roleId: string): Route {
+  return `/roles/${encodeURIComponent(roleId)}/candidates` as Route;
 }
 
 function stepsFor(watch: ChatJobWatch | null): readonly JobStep[] {
@@ -130,10 +136,18 @@ export function toJobStatusModel(watch: ChatJobWatch | null): JobStatusModel {
   const cost = watch?.costMicroUsd ?? 0;
   return {
     end,
+    opener:
+      watch !== null && watch.state === "done" && watch.roleId !== null
+        ? {
+            packId: watch.runId,
+            roleId: watch.roleId,
+            toolCallId: watch.toolCallId,
+          }
+        : null,
     roleHref:
       watch?.roleId === null || watch === null
         ? null
-        : sourcingTabHref(watch.roleId),
+        : candidatesTabHref(watch.roleId),
     runNumber: watch?.runNumber ?? null,
     spend:
       cost > 0

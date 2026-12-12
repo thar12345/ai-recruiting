@@ -596,6 +596,7 @@ export type RestoreSourcingChatThreadPortResult = Readonly<{
   lockVersion: bigint | null;
   outcome:
     | "actor_forbidden"
+    | "conversation_thread_open"
     | "invalid_request"
     | "restored"
     | "role_locked"
@@ -1509,6 +1510,8 @@ function describeChecklistRule(
       return `attended ${rule.values.join(" or ")}`;
     case "judgement":
       return `AI-judged: ${rule.text}`;
+    case "person_country":
+      return `located in ${rule.countryCodes.join(" or ")}`;
   }
 }
 
@@ -2679,6 +2682,7 @@ export type RestoreSourcingChatThreadResult =
   | Readonly<{ lockVersion: bigint; ok: true; strategyId: string }>
   | Readonly<{
       error:
+        | SourcingWorkspaceConflict
         | SourcingWorkspaceForbidden
         | SourcingWorkspaceInvalidSpec
         | SourcingWorkspaceRoleLocked
@@ -2688,7 +2692,11 @@ export type RestoreSourcingChatThreadResult =
       ok: false;
     }>;
 
-/** Reopen an archived thread, refused above ten open threads. */
+/**
+ * Reopen an archived thread, refused above ten open threads. A thread an agent
+ * chat opened is also refused, as a conflict, once that chat has opened a newer
+ * thread for the Role: a chat keeps one open thread per Role.
+ */
 export async function restoreSourcingChatThread(
   port: SourcingWorkspacePort,
   command: RestoreSourcingChatThreadCommand,
@@ -2714,6 +2722,8 @@ export async function restoreSourcingChatThread(
       return Object.freeze({ error: workspaceThreadLimit, ok: false });
     case "thread_not_found":
       return Object.freeze({ error: workspaceThreadNotFound, ok: false });
+    case "conversation_thread_open":
+      return Object.freeze({ error: workspaceConflict, ok: false });
     case "invalid_request":
       return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }

@@ -219,18 +219,26 @@ export function assertSeededBundle(
     ),
   );
   check(
-    versions.has(2) && versions.has(3),
-    "decision contexts of versions 2 and 3 are not both exported",
+    versions.has(2) && versions.has(3) && versions.has(5),
+    "decision contexts of versions 2, 3 and 5 are not all exported",
+  );
+  check(
+    contexts.some(
+      (context) => isRecord(context) && context.view === "agent_batch",
+    ),
+    "no agent batch decision context is exported",
   );
   check(
     contexts.every(
       (context) =>
         !isRecord(context) ||
-        (context.schemaVersion !== 3 && context.schemaVersion !== 4) ||
+        (context.schemaVersion !== 3 &&
+          context.schemaVersion !== 4 &&
+          context.schemaVersion !== 5) ||
         (/^[0-9a-f]{32}$/u.test(String(context.turnId)) &&
           /^[0-9a-f]{32}$/u.test(String(context.promptVersionId))),
     ),
-    "a version 3 or 4 context carries an unpseudonymised id",
+    "a version 3, 4 or 5 context carries an unpseudonymised id",
   );
   check(
     contexts.every(
@@ -240,6 +248,42 @@ export function assertSeededBundle(
         (!("source" in context) && !("proposedActionId" in context)),
     ),
     "a version 4 context carries its source or its proposal",
+  );
+  check(
+    contexts.every(
+      (context) =>
+        !isRecord(context) ||
+        context.schemaVersion !== 5 ||
+        ((context.view === "pack_panel" || context.view === "agent_batch") &&
+          !("conversationId" in context) &&
+          !("toolCallId" in context) &&
+          !("source" in context) &&
+          !("proposedActionId" in context)),
+    ),
+    "a version 5 context lost its view or carries its conversation, tool call, source or proposal",
+  );
+
+  const feedback = readJsonl(root, "tables/feedback.jsonl");
+  const exportedReasons = feedback.flatMap((row) =>
+    isRecord(row.structured_feedback_json) &&
+    Array.isArray(row.structured_feedback_json.reasons)
+      ? [row.structured_feedback_json.reasons]
+      : [],
+  );
+  check(
+    exportedReasons.some((reasons) => reasons.length >= 2),
+    "no rejection that cites several reasons is exported",
+  );
+  check(
+    exportedReasons.every((reasons) =>
+      reasons.every(
+        (pick) =>
+          isRecord(pick) &&
+          Object.keys(pick).sort().join(",") ===
+            "catalogVersion,code,itemId,kind,versionId",
+      ),
+    ),
+    "an exported reason carries more than its kind, code, version and ids",
   );
 
   const profiles = readJsonl(root, "tables/profiles.jsonl");

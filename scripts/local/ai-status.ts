@@ -23,7 +23,7 @@ import { localSupabaseIdentity } from "../database/supabase-identity.js";
 
 function expectedPrompt(
   capability: string,
-  family: "a2" | "a3",
+  family: "a2" | "a3" | "ac",
   ordinal: string,
   model: "luna" | "terra",
 ): readonly [string, string, string] {
@@ -38,6 +38,13 @@ export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
   [
+    "context_item_extraction",
+    "2a744c6e-bd25-41c8-a291-a6da75e00e11",
+    "gpt-5.6-luna",
+  ] as const,
+  expectedPrompt("company_context_brain_composition", "ac", "2", "luna"),
+  expectedPrompt("role_context_brain_composition", "ac", "3", "luna"),
+  [
     "company_brain_generation",
     "a3000000-0000-4000-8000-000000000008",
     "gpt-6-astra",
@@ -47,11 +54,15 @@ const aiJobTypes = [
   "generate-role-brain-v1",
   "generate-role-brain-diff-v1",
   "generate-company-brain-v1",
+  "extract-context-item-v1",
 ] as const;
 const aiEventTypes = [
   "provena/role-brain.generate.requested.v1",
   "provena/role-brain.diff.requested.v1",
   "provena/company-brain.generate.requested.v1",
+  "provena/context-item.extraction.requested.v1",
+  "provena/context-brain.build.requested.v1",
+  "provena/context-brain.compose.requested.v1",
 ] as const;
 
 // The initial Role Brain seed hashes its raw schema literal. Later prompt seeds
@@ -128,7 +139,9 @@ export interface LocalAiStatusDependencies {
   ) => Promise<LocalSupabaseTopologyVerification>;
 }
 
-function assignments(contents: string | null): ReadonlyMap<string, string> {
+export function parseEnvironmentAssignments(
+  contents: string | null,
+): ReadonlyMap<string, string> {
   const result = new Map<string, string>();
   for (const line of contents?.split(/\r?\n/u) ?? []) {
     const match = /^(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/u.exec(
@@ -282,8 +295,8 @@ export async function collectLocalAiStatus(
       path.join(repositoryRoot, "apps", "workflows", ".env.local"),
     ),
   ]);
-  const root = assignments(rootText);
-  const workflows = assignments(workflowsText);
+  const root = parseEnvironmentAssignments(rootText);
+  const workflows = parseEnvironmentAssignments(workflowsText);
   const targetName = workflows.get("APP_ENV") ?? root.get("APP_ENV") ?? "local";
   const target: LocalAiStatus["target"] =
     targetName === "local" ? "local" : "unsupported";

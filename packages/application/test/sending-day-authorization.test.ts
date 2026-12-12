@@ -676,6 +676,36 @@ describe("current policy and scope gates", () => {
     expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
     expect(h.provider.activateCampaign).not.toHaveBeenCalled();
   });
+  it.each([
+    [{ outcome: "unavailable", cause: "database_timeout" }, "timeout"],
+    [{ outcome: "unavailable" }, "unavailable"],
+  ] as const)(
+    "a Resume activation whose admission returns %j settles undispatched as release_authority_%s",
+    async (admission, failure) => {
+      const h = await harness({ caller: "resume" });
+      vi.mocked(h.controls.admit).mockResolvedValue(admission);
+      expect(await h.run()).toMatchObject({
+        outcome: "control_result",
+        intent: { operation: "activate" },
+        result: { outcome: "blocked", reason: `release_authority_${failure}` },
+      });
+      expect(h.controls.admit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ operation: "activate" }),
+      );
+      expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
+      expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+      expect(h.events.slice(-3)).toEqual([
+        "claim:activate",
+        "recheck:activate",
+        "settle:activate",
+      ]);
+      expect(vi.mocked(h.days.settle).mock.lastCall?.[0]).toMatchObject({
+        intent: { operation: "activate" },
+        readback: null,
+        observation: { resolution: "not_dispatched", reason: "not_dispatched" },
+      });
+    },
+  );
   it("uses an independently proven prior expiry, not a Completed response alone", async () => {
     const h = await harness();
     h.setSafety({ inactivity: "verified_expiry" });

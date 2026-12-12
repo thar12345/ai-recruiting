@@ -42,10 +42,29 @@ export const formats = {
       style: "percent",
       maximumFractionDigits: 1,
     },
+    /** PRO-660. An approval rate: "58%". A rate over a few dozen decisions has no use for a decimal. */
+    wholePercent: {
+      style: "percent",
+      maximumFractionDigits: 0,
+    },
     /** PRO-488. Dollar amounts of a search's spend and cap: "$0.21". */
     usd: {
       style: "currency",
       currency: "USD",
+    },
+    /** PRO-651. Dollar amounts of what a cycle cost, down to the micro-dollar the cap counts: "$0.007". */
+    usdMicro: {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+    },
+    /** PRO-672. What a company has raised, as a figure to compare: "$90M". */
+    usdCompact: {
+      style: "currency",
+      currency: "USD",
+      notation: "compact",
+      maximumFractionDigits: 1,
     },
   },
 } satisfies Formats;

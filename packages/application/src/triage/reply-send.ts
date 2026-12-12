@@ -48,6 +48,8 @@ export const triageReplySendRequestRefusals = Object.freeze([
    * checked against the address it would go back to.
    */
   "recipient_unverified",
+  /** A LinkedIn thread: Provena does not send LinkedIn replies (PRO-619). */
+  "channel_unsupported",
 ] as const);
 
 export type TriageReplySendRequestRefusal =
@@ -58,6 +60,7 @@ export type TriageReplySendRequestRefusal =
  * the provider call; a refusal there settles the send `refused`.
  */
 export const triageReplySendClaimRefusals = Object.freeze([
+  "mailbox_daily_limit",
   "mailbox_unusable",
   "person_suppressed",
   "provider_disconnected",
@@ -66,6 +69,8 @@ export const triageReplySendClaimRefusals = Object.freeze([
   "send_expired",
   /** A Member closed the thread while the send waited. */
   "thread_closed",
+  /** A LinkedIn thread: Provena does not send LinkedIn replies (PRO-619). */
+  "channel_unsupported",
 ] as const);
 
 export type TriageReplySendClaimRefusal =

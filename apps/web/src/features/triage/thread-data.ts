@@ -4,7 +4,9 @@ import type { SubmissionClientState } from "@provena/application";
 
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 
+import { loadLinkedInReplyPanel } from "./linkedin-reply-data";
 import { toTriageMessageBodies } from "./message-body-data";
+import type { HistoricalReplyReviewsState } from "./triage-action-state";
 import type { SubmissionDeliveryState } from "./submission-delivery-state";
 
 import { runTriageRead, triageReadRefused } from "./triage-read";
@@ -62,6 +64,27 @@ export async function loadTriageThreadData(
             clientDelivery = { status: "unavailable" };
           }
         }
+        let historicalReviews: HistoricalReplyReviewsState = {
+          status: "unavailable",
+        };
+        try {
+          const loaded = await database.loadHistoricalReplyReviews({
+            actor,
+            conversationId,
+          });
+          if (loaded.outcome === "loaded")
+            historicalReviews = {
+              status: "ready",
+              triageLockVersion: loaded.triageLockVersion,
+              replies: loaded.replies,
+            };
+        } catch {
+          // Keep the thread readable while making unavailable review controls explicit.
+        }
+        const linkedInReply =
+          triage.thread.channel === "linkedin"
+            ? await loadLinkedInReplyPanel(database, actor, conversationId)
+            : null;
         return Object.freeze({
           status: "ready" as const,
           view: Object.freeze({
@@ -69,7 +92,9 @@ export async function loadTriageThreadData(
               replySendEnabled: triageReplySendEnabled(),
               clientDelivery,
               clientState,
+              linkedInReply,
             }),
+            historicalReviews,
             messageBodies: toTriageMessageBodies(triage.thread.messages ?? []),
           }),
         });

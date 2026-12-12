@@ -30,13 +30,13 @@ const enrichResponseByteLimit = 4 * 1024 * 1024;
 
 const providerCompanyIdSchema = z.number().int().positive();
 
-function record(value: unknown): Record<string, unknown> | null {
+export function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function path(value: unknown, keys: readonly string[]): unknown {
+export function path(value: unknown, keys: readonly string[]): unknown {
   let current: unknown = value;
   for (const key of keys) {
     const next = record(current);
@@ -46,7 +46,7 @@ function path(value: unknown, keys: readonly string[]): unknown {
   return current;
 }
 
-function token(value: unknown): string | null {
+export function token(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const normalized = value
     .toLocaleLowerCase("en-US")
@@ -57,7 +57,7 @@ function token(value: unknown): string | null {
   return normalized === "" ? null : normalized;
 }
 
-function isoDate(value: unknown): string | null {
+export function isoDate(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const match = /^(\d{4}-\d{2}-\d{2})(?:$|T)/u.exec(value.trim());
   if (!match?.[1]) return null;
@@ -70,7 +70,7 @@ function isoDate(value: unknown): string | null {
     : null;
 }
 
-function nonnegativeInteger(value: unknown): number | null {
+export function nonnegativeInteger(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
     ? value
     : null;
@@ -140,29 +140,94 @@ export type CompanyEnrichObservation = Readonly<{
   rounds: readonly CompanyEnrichFundingRound[];
 }>;
 
-function observation(entry: unknown): CompanyEnrichObservation | null {
-  const matchedOn = providerCompanyIdSchema.safeParse(
-    path(entry, ["matched_on"]),
-  );
-  if (!matchedOn.success) return null;
+/**
+ * Crustdata's 2025-11-01 reference types `matched_on` as a string (the
+ * `crustdata_company_ids` example is the quoted `"628895"`), so a canonical
+ * decimal string and a positive integer are both read as the requested id.
+ * Leading zeros, signs, spaces and fractions are not.
+ */
+function matchedOnCompanyId(value: unknown): number | null {
+  if (typeof value === "string") {
+    if (!/^[1-9][0-9]*$/u.test(value)) return null;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  const parsed = providerCompanyIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * What one entry of the answer says: the id it matched and either the company's data or that Crustdata does
+ * not know the id (an empty `matches`). This is the envelope rule, written once: `matched_on` must be the
+ * canonical id, the first match must be an object, and a `crustdata_company_id` it carries must be the id
+ * `matched_on` echoed.
+ */
+export type CompanyEnrichEntry =
+  | Readonly<{
+      kind: "matched";
+      providerCompanyId: number;
+      company: Record<string, unknown>;
+    }>
+  | Readonly<{ kind: "not_found"; providerCompanyId: number }>;
+
+function enrichEntry(entry: unknown): CompanyEnrichEntry | null {
+  const matchedOn = matchedOnCompanyId(path(entry, ["matched_on"]));
+  if (matchedOn === null) return null;
   const matches = path(entry, ["matches"]);
   if (!Array.isArray(matches) || matches.length === 0) {
-    return Object.freeze({
-      history: [],
-      providerCompanyId: matchedOn.data,
-      rounds: [],
-    });
+    return Object.freeze({ kind: "not_found", providerCompanyId: matchedOn });
   }
-  const company = path(matches[0], ["company_data"]);
-  if (record(company) === null) return null;
+  const company = record(path(matches[0], ["company_data"]));
+  if (company === null) return null;
+  // A numeric `crustdata_company_id` is the provider's own statement of which
+  // company this is: when present it must be the id `matched_on` echoed.
+  const dataId = company["crustdata_company_id"];
+  if (dataId !== undefined) {
+    const parsedDataId = providerCompanyIdSchema.safeParse(dataId);
+    if (!parsedDataId.success || parsedDataId.data !== matchedOn) return null;
+  }
   return Object.freeze({
-    history: headcountTimeseries(path(company, ["headcount", "timeseries"])),
-    providerCompanyId: matchedOn.data,
-    rounds: fundingRounds(path(company, ["funding", "milestones"])),
+    company,
+    kind: "matched",
+    providerCompanyId: matchedOn,
   });
 }
 
-function projectObservations(
+/**
+ * The answer of a call for one id: exactly one entry, for that id. Null when the answer is not that, so the
+ * caller treats it as unreadable.
+ */
+export function readCompanyEnrichEntry(
+  entries: unknown,
+  requestedId: number,
+): CompanyEnrichEntry | null {
+  if (!Array.isArray(entries) || entries.length !== 1) return null;
+  const entry = enrichEntry(entries[0]);
+  return entry !== null && entry.providerCompanyId === requestedId
+    ? entry
+    : null;
+}
+
+function observation(entry: unknown): CompanyEnrichObservation | null {
+  const read = enrichEntry(entry);
+  if (read === null) return null;
+  if (read.kind === "not_found") {
+    return Object.freeze({
+      history: [],
+      providerCompanyId: read.providerCompanyId,
+      rounds: [],
+    });
+  }
+  return Object.freeze({
+    history: headcountTimeseries(
+      path(read.company, ["headcount", "timeseries"]),
+    ),
+    providerCompanyId: read.providerCompanyId,
+    rounds: fundingRounds(path(read.company, ["funding", "milestones"])),
+  });
+}
+
+export function projectCompanyEnrichObservations(
   entries: readonly unknown[],
   requested: readonly number[],
 ): readonly CompanyEnrichObservation[] | null {
@@ -320,7 +385,10 @@ export function createCrustCompanyEnrich(
         if (!Array.isArray(body)) {
           return Object.freeze({ creditsUsedMilli, results: [] });
         }
-        const projected = projectObservations(body, providerCompanyIds);
+        const projected = projectCompanyEnrichObservations(
+          body,
+          providerCompanyIds,
+        );
         return Object.freeze({ creditsUsedMilli, results: projected ?? [] });
       } catch (error) {
         void error;

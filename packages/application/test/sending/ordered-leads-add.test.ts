@@ -193,7 +193,13 @@ describe("runOrderedLeadsAdd", () => {
     },
   );
 
-  it.each(["authorization_expired", "authorization_revoked"] as const)(
+  it.each([
+    "authorization_expired",
+    "authorization_revoked",
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
+  ] as const)(
     "does not add leads when release authority is %s",
     async (reason) => {
       const store = createFakeReleaseStore({
@@ -230,6 +236,56 @@ describe("runOrderedLeadsAdd", () => {
     },
   );
 
+  it.each([
+    [{ outcome: "unavailable", cause: "database_timeout" }, "timeout"],
+    [{ outcome: "unavailable" }, "unavailable"],
+  ] as const)(
+    "releases the claim without reaching the provider when admission returns %j",
+    async (admission, failure) => {
+      const store = createFakeReleaseStore({
+        batches: [batch({ batchId: "batch-one" })],
+      });
+      store.store.admit = vi.fn().mockResolvedValue(admission);
+      const provider = createFakeSendingCampaign({
+        addLeads: [{ interrupt: null, result: acceptedAdd(2) }],
+      });
+
+      await expect(
+        runOrderedLeadsAdd(
+          { store: store.store, provider: provider.port },
+          command,
+          clock,
+        ),
+      ).resolves.toEqual({
+        outcome: "refused_before_dispatch",
+        batchId: "batch-one",
+        reason: `release_authority_${failure}`,
+      });
+
+      expect(store.store.admit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ operation: "leads_add" }),
+      );
+      expect(provider.entries).toEqual([]);
+      expect(store.callsTo("retryLeadsAddControl")).toEqual([
+        expect.objectContaining({
+          detail: {
+            requestId: command.controlRequestId,
+            ownerGeneration: 7,
+            effectGeneration: 2,
+          },
+        }),
+      ]);
+      for (const settlement of [
+        "markLeadsAddDispatched",
+        "settleLeadsAddControl",
+        "settleNotDispatchedLeadsAdd",
+        "settleTerminalLeadsAddFailure",
+        "settleLeadsAddBatch",
+      ] as const)
+        expect(store.callsTo(settlement)).toEqual([]);
+    },
+  );
+
   it("adds the frozen inputs once and settles by reading them back", async () => {
     const store = createFakeReleaseStore({
       batches: [batch({ batchId: "batch-one" })],
@@ -262,6 +318,9 @@ describe("runOrderedLeadsAdd", () => {
 
   it.each([
     "suppression_found",
+    "prior_role_contact",
+    "concurrent_outreach",
+    "outcome_uncertain",
     "campaign_not_live",
     "outside_window",
   ] as const)(

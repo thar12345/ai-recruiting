@@ -38,9 +38,9 @@ select is((select pg_catalog.array_agg(c.conname::text order by c.conname::text)
     and exists (select 1 from pg_catalog.pg_attribute as a
       where a.attrelid = c.conrelid and a.attname = 'kind' and a.attnum = any (c.conkey))),
   array['feedback_events_candidate_reason_source_check','feedback_events_copy_redraft_pointer_check',
-    'feedback_events_cpl_approval_shape_check','feedback_events_draft_regenerate_pointer_check',
+    'feedback_events_cpl_approval_shape_check','feedback_events_cpl_rejection_v2_shape_check','feedback_events_draft_regenerate_pointer_check',
     'feedback_events_reason_check','feedback_events_triage_decline_member_check'],
-  'every kind-dependent check was restored, plus the approval shape check');
+  'every kind-dependent check was restored, plus the approval and rejection shape checks');
 select is((select pg_catalog.count(*) from pg_catalog.pg_index as i
   where i.indrelid = 'app.feedback_events'::pg_catalog.regclass
     and pg_catalog.pg_get_expr(i.indpred, i.indrelid) like '%kind%'),

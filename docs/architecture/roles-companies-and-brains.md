@@ -58,7 +58,16 @@
   Companies and replays under the `company.create` idempotency scope. It calls
   `private.record_company_data_use_policy` and
   `private.start_company_brain_generation` in the same transaction. It creates
-  no Role.
+  no Role. The New company dialog and a confirmed `companies_create` proposal
+  from the chat both reach it through `createCompany`
+  (`packages/application/src/company-creation.ts`); the chat path is described in
+  [agent-chat.md](agent-chat.md#approvals).
+- A client's consent is a second caller. `private.accept_client_connection`
+  calls `private.create_company` as owner with the inviting Member as the actor
+  and the invite id as the idempotency key, so a Company created at consent is
+  attributed to that Member and carries the invite's data-use choice. A name
+  that matches another Company stops the connection for review instead of
+  attaching to it. See [client-connect.md](client-connect.md#consent).
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.
@@ -71,7 +80,8 @@
 - A Company with no policy row is `unknown`, and `unknown` is not allowed.
   `private.company_training_use_allowed_at(company_id, at)` returns true only
   when the policy in force at `at` is `allowed`. It never returns null and has
-  no runtime grant, so only security definer doors call it.
+  no runtime grant, so only security definer doors call it. The training dataset reader
+  and the judge replay read it, see [autonomous-sourcing-judge-replay.md](autonomous-sourcing-judge-replay.md).
 - A new Company records its required opt-in, `allowed` or `denied` with basis
   `onboarding_clause`, in the creation transaction. An existing Company that
   predates the policy history starts `unknown`.
@@ -125,6 +135,10 @@
   roles table, the training data use card, the Slack channel card and the
   operations slot. The card is `apps/web/src/features/companies/components/company-data-use-policy-card.tsx`
   and records through `apps/web/src/features/companies/data-use-policy-actions.ts`.
+- Sending infrastructure combines the domain register and Company-owned connected
+  mailboxes. Connect email creates an invitation without a Role assignment; the
+  mailbox can later be attached through a Role's Add mailbox dialog. See
+  [connection and assignment](outreach-and-sending.md#client-mailbox-connection).
 - Company suppression accepts manual entries and Role intake CSV imports. See
   [outreach-and-sending.md](outreach-and-sending.md).
 - `company_facts`, `company_headcount_history` and `company_funding_rounds` are
@@ -158,12 +172,38 @@ None has a UI. They are migration-recreated in backups.
   event, an empty `role_brains` row, the job description version and any Company
   suppressions. See
   [outreach-and-sending.md#suppression](outreach-and-sending.md#suppression).
+  The agent's `roles_create_draft` calls the same command for the focused
+  Company. See [agent-chat.md](agent-chat.md#tools).
 - `private.update_role_scheduling_url` edits the scheduling URL later, called by
   `apps/web/src/features/roles/role-scheduling-actions.ts`.
-- Lifecycle: `draft` to `active` only through `private.activate_role_for_sourcing`.
-  It refuses `company_inactive`, `role_inactive`, `time_zone_missing`,
+- A scheduling URL is an `https` booking page on cal.com, Calendly or their
+  subdomains, a `calendar.app.google` short link, or a `calendar.google.com`
+  appointment schedule page. Any other `calendar.google.com` page is a private
+  calendar and is refused. `normalizeRoleSchedulingUrl` in
+  `packages/domain/src/role-intake.ts` applies the rule and drops Google's
+  `/u/<n>/` account segment; the intake and edit doors apply the same rule
+  through `private.is_role_scheduling_url`. Only a cal.com or calendly.com link
+  is turned into a personal booking link; a Google Calendar link stays as it is.
+  See [booking-sync.md](booking-sync.md).
+- Lifecycle: `draft` to `active` only through two doors, both web only.
+  `private.activate_role_for_sourcing` is the Sourcing tab's. It refuses
+  `company_inactive`, `role_inactive`, `time_zone_missing`,
   `role_brain_not_approved`, `strategy_not_approved` and `strategy_empty`. Stale
   expected ids return `conflict`. It stores the reviewed time zone.
+  `private.activate_role` is the chat's, called by the confirmed
+  `roles_propose_activation` proposal. A chat holds no strategy for a draft Role
+  (the search tool refuses a draft, and a strategy is approved only inside the
+  confirmed search), so the first door can never succeed there. It refuses the
+  same states except the two strategy ones, locks Company, Role and Role Brain in
+  that order, and answers `conflict` when the Role's lock version or the current
+  Role Brain version is not the one the card showed. It stores the reviewed
+  time zone, writes one `role.activated` audit row, and writes no strategy,
+  outbox row, campaign or run. Its idempotency key is the proposal id, and a
+  repeat of a finished activation answers `replayed` before any check of the
+  Role as it is now. `private.load_role_activation` is its read: status, lock
+  version, stored time zone, current Role Brain version and a readiness of
+  `ready`, `company_inactive`, `not_draft`, `role_brain_not_approved` or
+  `time_zone_missing`.
 - Archive: the Archive card on the Overview tab opens a confirmation dialog and
   `archiveRoleAction` in `apps/web/src/features/roles/role-archive-actions.ts`
   calls `private.archive_role`. The door checks the active Member pair, locks the
@@ -174,7 +214,9 @@ None has a UI. They are migration-recreated in backups.
   returns `already_archived`. Otherwise it sets `released_at` on every live
   mailbox of the Role, archives the Role, and writes one `role.archived` audit
   row that holds the status and the released count only. Archive is permanent,
-  and no command un-archives a Role.
+  and no command un-archives a Role. The chat reaches the same door and the same
+  `archiveRole` command through the confirmed `roles_propose_archive` proposal,
+  which adds no door; see [agent-chat.md](agent-chat.md#approvals).
 - Archive triggers: `roles_archive_stops_campaign`,
   `roles_archive_withdraws_slack_submissions` and
   `roles_archive_refuses_inflight_intro`. They fire on the status change the
@@ -198,27 +240,33 @@ None has a UI. They are migration-recreated in backups.
   records the next stage or the final outcome (hired, offer declined, rejected
   by client) through `recordCandidateStageAction`. A candidate at an outcome
   shows a caption and no action. Below it, the pipeline table lists every
-  candidacy of the Role from `private.load_role_candidates_v2`
+  candidacy of the Role from `private.load_role_candidates_v3`
   (`apps/web/src/features/roles/role-candidates-data.ts`). One read returns the
   count of each of the 16 pipeline states and one page of 50 rows, so the
   filter chips and the rows cannot disagree. The state filter and the page live
   in the address (`state`, `candidatesPage`). A Found by column names the chat
-  that found each candidate and links to `/roles/{roleId}/sourcing?thread={id}`;
-  an import with no chat title reads "Import" and a candidacy no chat names reads
-  "Not from a search", both without a link. Rows are ordered by when the
+  that found each candidate as text, never as a link. An import with no chat title
+  reads "Import" and a candidacy no chat names reads "Not from a search". A
+  candidacy whose stored `origin` is `autonomous_sourcing` shows the text tag
+  "Autonomously sourced" in that column instead, whatever search holds it, and a
+  candidacy of the default origin shows no tag
+  (`apps/web/src/components/product/candidacy-origin-badge.tsx`). Rows are ordered by when the
   current state began, newest first. A refused read answers not found, and a
   failed read shows an unavailable notice, never an empty table. A candidate's
   name opens a read-only slide-over with the saved profile as the Sourcing card
   draws it and the candidacy's place in the pipeline: the stages in order with
   the current one marked, or the stages up to the ending that replaced the rest,
   and the state history. A stage the history shows the candidacy never entered,
-  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail_v2`
+  because the graph allows a shortcut, reads as skipped. The slide-over reads `private.load_role_candidate_detail_v3`
   through `GET /api/roles/[roleId]/candidates/detail` when it opens, and the open
   candidate lives in the address (`candidate`), so a link reopens it. A candidate
   of another Role reads as not found.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
-  `latest_approved_version_id`.
+  `latest_approved_version_id`. The same condition, `projectSourcingUnlock`,
+  holds chat search brief writes (see [agent-chat.md](agent-chat.md#tools)) and
+  removes the start and continue links from the Sourcing landing for a Member who
+  gets the chat.
 - The publish checklist reads the Role's sending setup through
   `loadRoleOutreachSetup` in `apps/web/src/features/roles/role-workspace-data.ts`.
   A sendable mailbox satisfies the warmed-mailbox prerequisite using the same
@@ -235,14 +283,21 @@ model call. The constants are in `packages/integrations/src/jd-extraction/consta
 | --------- | ----------------------------------------------------------------------------------------------------- |
 | Deadlines | Connect and total deadlines, five redirects at most.                                                  |
 | Body      | Compressed and decompressed size caps, an output character cap, a URL length cap, a markup token cap. |
-| Request   | Fixed user agent, no cookies, no credentials.                                                         |
+| Request   | GET, or for Notion a bounded JSON POST; fixed user agent, no cookies, no credentials.                 |
 
 URL policy (`packages/integrations/src/jd-extraction/url-policy.ts`):
 
 - `https` only. No userinfo, explicit ports, IP literals or credential-looking
   query names.
 - Source families `google_docs` (rewritten to a text export), `greenhouse`,
-  `lever`, `ashby`, `generic`. A redirect to a login page fails as
+  `lever`, `ashby`, `notion`, `generic`. A redirect to a login page fails as
+  `login_required`.
+- `notion` is a closed host list: one-label `*.notion.site`, `notion.so` and
+  `www.notion.so`. A public Notion page is a JavaScript shell, so the reader
+  sends a bounded JSON POST to `/api/v3/loadPageChunk` on the link's host (or
+  `www.notion.so`) for the page id in the link, follows the cursor for at most
+  four chunks, never follows a redirect, and renders the zod-validated block
+  records to plain text. A page Notion will not serve anonymously fails as
   `login_required`.
 
 Destination policy (`packages/integrations/src/jd-extraction/destination-policy.ts`):
@@ -251,7 +306,8 @@ Destination policy (`packages/integrations/src/jd-extraction/destination-policy.
 - The connection is pinned to the vetted address with the hostname kept for SNI.
 
 The web calls it synchronously, after the preflight door and before the write
-transaction, so no provider call runs inside a transaction. It is composed in one
+transaction, so no provider call runs inside a transaction. The Create Role action
+and the agent's `roles_create_draft` are the two callers. It is composed in one
 file, `apps/web/src/server/job-description-resolver.ts`, enforced by
 `scripts/architecture/verify-boundaries.ts`. Storage is
 `app.job_description_versions` with `source_kind`, `source_url`, `pasted_text`,
@@ -266,13 +322,79 @@ transcript. Every AI item cites transcript lines. Sections are in
 `anti_pattern`, `target_company`, `target_background`, `salary_band`,
 `location_rule`, `seniority`, `selling_point`.
 
-| Stage              | Door or function                                                                                                                     | Notes                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Transcript intake  | `private.record_role_transcript`, `authorize_intake_transcript_object`                                                               | Paste or upload to the private `intake-transcripts` bucket. Parser `packages/domain/src/role-brain-transcript.ts`.                                                                   |
-| Generation request | `private.request_role_brain_generation`                                                                                              | Explicit Member action in `apps/web/src/features/roles/role-brain/generation-actions.ts`.                                                                                            |
-| Worker             | `generate-role-brain-v1` and the `claim_`, `complete_`, `fail_`, `dead_letter_role_brain_generation` doors                           | `groundRoleBrainGeneration` resolves line numbers to evidence ids.                                                                                                                   |
-| Review and approve | `edit_role_brain`, `approve_role_brain`, `load_role_brain_approval`                                                                  | An edit writes a `human_edit` version. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
-| Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                       |
+| Stage              | Door or function                                                                                                                     | Notes                                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Transcript intake  | `private.record_role_transcript`, `authorize_intake_transcript_object`                                                               | Paste or upload to the private `intake-transcripts` bucket. Parser `packages/domain/src/role-brain-transcript.ts`.                                                                                           |
+| Generation request | `private.request_role_brain_generation`                                                                                              | Explicit Member action in `apps/web/src/features/roles/role-brain/generation-actions.ts`.                                                                                                                    |
+| Worker             | `generate-role-brain-v1` and the `claim_`, `complete_`, `fail_`, `dead_letter_role_brain_generation` doors                           | `groundRoleBrainGeneration` resolves line numbers to evidence ids.                                                                                                                                           |
+| Review and approve | `edit_role_brain_v2`, `approve_role_brain`, `load_role_brain_approval_v2`                                                            | An edit writes a `human_edit` version with its seniority band. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
+| Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                                               |
+
+Autonomous sourcing suggests changes to the Role Brain and never makes them. A sweep raises
+a suggestion when the Members keep disagreeing with the judge in one way. A Member acts on it
+by editing the Role Brain through `edit_role_brain_v2` and approving the version, which are
+web only. The worker cannot call either door, and no suggestion door writes a
+Role Brain table. See
+[autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
+
+The brief snapshot reads the approved current Role Brain version, the current Company Brain version and the
+client stage through `private.load_autonomous_sourcing_brief_inputs`, which only reads and is worker only.
+It reads the sections `must_have`, `nice_to_have`, `anti_pattern`, `target_background`, `seniority`,
+`location_rule` and `target_company` of the Role Brain and `what_they_do`, `customers_and_business_model`,
+`stage_and_funding` and `growth_and_momentum` of the Company Brain. The save door takes the Role Brain and
+Company Brain rows for share, so an approval and a save cannot both pass. See
+[autonomous-sourcing-brief.md](autonomous-sourcing-brief.md).
+
+A second, separate Role Brain store holds the Context Role Brain. `build-context-brain-v1`
+composes its versions from the checked Role facts of the Role's job description, transcripts
+and other client items, and a version goes live when it is written, with its seniority band,
+without approval. Nothing reads that store yet. The Role Brain above, its approval gate and
+every consumer of an approved Role Brain are unchanged, and a Context Role Brain build
+neither reads nor writes `role_brains`, `role_brain_versions` or their items. See
+[context-brain-builds.md](context-brain-builds.md).
+
+The Role page records a transcript and requests extraction as two Member actions.
+The chat's transcript card is a second caller of the same doors:
+`submitRoleTranscriptForExtraction`
+(`packages/application/src/role-brain-transcript-extraction.ts`) records the
+transcript, then requests a first generation when the Role has no current Role
+Brain and a refinement comparison when it has one, so a chat submit never fails
+the generation door's refusal of a Role that already has a Role Brain. Both
+callers share the paste and upload parsing in
+`apps/web/src/features/roles/role-brain/transcript-submission.ts`. The chat path
+is described in [agent-chat.md](agent-chat.md#tools); approval stays on the
+Role's page.
+
+### Seniority band
+
+A version carries a seniority band in `role_brain_versions.seniority_band_json`. It is a
+column of the immutable version and not a section, so the Seniority section stays free text
+with evidence. The column is null or exactly four keys.
+
+| Key                    | Value                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `levelMin`, `levelMax` | `junior`, `mid`, `senior`, `lead`, `manager`, `director` or `executive`, min not above max |
+| `yearsMin`, `yearsMax` | Whole years from 0 to 50, min not above max                                                |
+
+The domain type and check are in `packages/domain/src/role-brain-seniority-band.ts`. The form
+schema is `roleBrainSeniorityBandSchema` in `packages/contracts/src/role-brain-generation.ts`.
+`private.role_brain_seniority_band_is_valid` backs the column's check and has no runtime
+grant. Staff and principal titles are not levels; code that compares a title with a band reads
+them as lead. The card shows the years as years of experience.
+
+- `private.edit_role_brain_v2` takes the band beside the nine-section snapshot. A change of
+  the band alone creates a version, and the request hash and the version's checksum cover the
+  band. The audit row records whether the band changed.
+- `private.edit_role_brain` stays as a wrapper that carries the band of the version being
+  edited, for a build that does not send one.
+- `private.apply_role_brain_diff` copies the base version's band into the new version.
+- The generation writes none, so a regenerated draft has no band until a Member sets one.
+- `private.load_role_brain_approval_v2` returns the band of the current version.
+- The Seniority section's edit dialog sets the band, all four values or none, and the card
+  shows it under the section or says that none is set.
+- Autonomous sourcing is not switched on while the current version has none, and no cycle or
+  Member-requested target list build starts while the approved version has none. See
+  [autonomous-sourcing.md](autonomous-sourcing.md#readiness-rule).
 
 Storage: `role_brains` (pointers), `role_brain_versions`, `role_brain_items`
 (`origin_kind` `ai_extracted` or `human_authored`), `role_brain_item_evidence`,
@@ -294,7 +416,10 @@ description say whether the door cut them. It is web only and is read through
 
 Consumers: role activation and tab gating, sourcing chat source lines, the
 campaign copy draft (`campaign_copy_drafts.role_brain_version_id`), submission
-pinning, and the triage reply drafter's selling points.
+pinning, the triage reply drafter's selling points, and the talent role brief,
+which reads the approved version only and writes nothing
+(`private.talent_role_brief_inputs`, see
+[talent-intelligence.md](talent-intelligence.md)).
 
 ## Company Brain
 
@@ -310,6 +435,16 @@ an unrelated edit preserves its saved contents.
 - Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
   `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
   approval step.
+- Context Brain: a second, separate store for a Company's knowledge. `build-context-brain-v1`
+  reads the current version, items and sources of these tables without locking or changing
+  them and composes a new Context Brain version from them and from client context.
+  Nothing in the current app reads that store. See
+  [context-brain-builds.md](context-brain-builds.md).
+- Client stage: a Company's headcount, growth, funding round and total funding are
+  structured data in `app.client_company_stages`, read after a Brain job by the step
+  `capture-client-stage` or entered by a Member on the Company page. Autonomous
+  sourcing compares every company it searches with them. See
+  [autonomous-sourcing-company-stage.md](autonomous-sourcing-company-stage.md).
 - Contract: research populates eight sections with up to ten source-cited items
   per section. The wire and storage contract retains the retired talent slot.
   Historical five-section versions remain readable and editable.
@@ -377,15 +512,18 @@ an unrelated edit preserves its saved contents.
   edit, each with an idempotency key and optimistic lock. The panel presents
   section headings, bullet items, coverage labels and each item's source links.
 - Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
-  while research runs), the triage drafter summary, and role activation. These
-  consumers read the saved Company Brain. Role Brain generation receives only
-  transcript lines.
+  while research runs), the triage drafter summary, role activation, and the
+  agent chat tool `companies_get_brain`, which reads it through
+  `private.load_company_brain_state` for a Company with or without Roles and
+  gives the model masked text without sources. These consumers read the saved
+  Company Brain. Role Brain generation receives only transcript lines.
 
 ## Tasks
 
 - `app.operator_tasks`: `type` (role_request_alert, post_approval_intro,
   pending_client_chase, manual_triage, provider_failure, sending_attention,
-  slack_channel_unhealthy, submission_delivery_failed, client_passed), `status`
+  slack_channel_unhealthy, submission_delivery_failed, client_passed,
+  linkedin_sender_disconnected), `status`
   (`open`, `completed`, `dismissed`) and a `dedupe_key` unique while open.
 - Only the system creates tasks, inside doors and workers. Members can dismiss
   and restore in `apps/web/src/features/tasks/tasks-actions.ts`. Completion is
@@ -393,7 +531,11 @@ an unrelated edit preserves its saved contents.
 - `private.slack_task_is_visible` shows five types, only where the Role is
   unassigned or assigned to the viewer. `load_operator_tasks` returns open tasks
   and tasks dismissed within a bounded window. `count_open_operator_tasks` feeds the nav badge.
-- `/tasks` works only when `SLACK_CLIENT_APPROVAL_ENABLED` is on.
+- `/tasks` reads two gated sources. Slack tasks need
+  `SLACK_CLIENT_APPROVAL_ENABLED`. LinkedIn sender tasks need the HeyReach key
+  and workspace, and use their own doors and visibility. See
+  [linkedin-sender-incidents.md](linkedin-sender-incidents.md#tasks-source).
+- `/tasks` and its badge are hidden only when both sources are closed.
 
 ## Settings
 
@@ -422,8 +564,8 @@ pipeline including a Ready pool. Reference data is in
 
 ## Known gaps
 
-- No product command pauses or resumes a Role. `paused` is only read. No
-  command un-archives a Role.
+- No product command pauses or resumes a Role. `paused` is only read, and chat
+  says pausing is not available. No command un-archives a Role.
 - No command archives a Company or changes its time zone.
 - `role_requests` and the `role_request_alert` task have no producer after the
   baseline migration.

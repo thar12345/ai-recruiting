@@ -390,8 +390,12 @@ insert into app.ai_prompt_versions (
   id, capability, version_number, provider, model_default, prompt_template,
   output_schema_json, schema_hash
 ) values (
-  pg_temp.fid(81), 'agent_chat_turn', 3, 'pgtap-provider',
+  pg_temp.fid(81), 'agent_chat_turn', 145, 'pgtap-provider',
   'pgtap-model', 'pgTAP job watch prompt', '{"type":"object"}'::jsonb, 'sha256:pgtap-job-watch');
+update app.ai_prompt_versions
+set retired_at = pg_catalog.transaction_timestamp()
+where capability = 'agent_chat_turn' and activated_at is not null and retired_at is null;
+
 update app.ai_prompt_versions
 set activated_at = pg_catalog.transaction_timestamp()
 where id = pg_temp.fid(81);
@@ -624,9 +628,9 @@ select is((
     item -> 'roleId', item -> 'toolCallId')
   from pg_catalog.jsonb_array_elements(pg_temp.lw(pg_temp.a(), pg_temp.cnv('t1'))) as item
   where item ->> 'runId' = :'run4_run_id'),
-  pg_catalog.jsonb_build_array('done', 40, 7, 3, 21000, 500000,
+  pg_catalog.jsonb_build_array('done', 40, 0, 0, 21000, 500000,
     pg_temp.fid(34), pg_temp.cid(10)),
-  'a finished run reads with its counts, spend, Role and call');
+  'a finished Exa run with no reviewable rows reads zero matches and near misses alongside its spend, Role and call');
 select is((
   select item -> 'runNumber'
   from pg_catalog.jsonb_array_elements(pg_temp.lw(pg_temp.a(), pg_temp.cnv('t1'))) as item
@@ -892,7 +896,7 @@ select is((select item
   from pg_catalog.jsonb_array_elements(pg_temp.lj(pg_temp.b())) as item), pg_catalog.jsonb_build_object(
     'conversationId', pg_temp.cnv('tb'), 'conversationTitle', null,
     'roleId', pg_temp.fid(34), 'roleTitle', 'Watch Role 4', 'companyName', 'Watch Co One',
-    'runNumber', 1, 'matchCount', 7, 'settledAt', pg_temp.settled(pg_temp.cnv('tb')),
+    'runNumber', 1, 'matchCount', 0, 'settledAt', pg_temp.settled(pg_temp.cnv('tb')),
     'watchId', pg_temp.wid(pg_temp.cnv('tb'))),
   'an item names the chat, Role, Company, run and match count');
 select is((select pg_catalog.count(*)::integer

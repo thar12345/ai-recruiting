@@ -15,13 +15,32 @@ are in [slack-client-approval.md](slack-client-approval.md).
    or `record_unattributed_inbound`, binds the conversation thread, and writes
    `app.reply_classification_handoffs` plus the outbox event
    `provena/reply.classify.requested.v1`. The provider history poll is a second
-   path into the same reducer.
+   path into the same reducer. Client mailbox content must first pass Sending's
+   historical-recipient privacy admission. Mail from unknown recipients or
+   predating outreach does not reach the Triage thread, classifier or draft
+   inputs. Other correspondence with a previously contacted person can pass
+   this admission because reliable outreach thread evidence may be absent.
 2. **Thread opens in SQL.** The trigger `replies_open_triage_thread`
    (`private.open_triage_thread_on_reply`) sets the conversation's
    `triage_state = 'unread'`, bumps `triage_lock_version` and, for a handled
    thread, stamps `reopened_at` and `reopened_from_outcome`.
 3. **Outreach stops at capture.** The stop cascade belongs to `record_reply`, so a
-   hand-linked reply stops the same work.
+   hand-linked reply stops the same work. Managed LinkedIn original targets receive
+   separate negative intents in that same transaction. Incomplete scope aborts
+   capture or linkage. See [linkedin-controls.md](linkedin-controls.md).
+   LinkedIn replies arrive through the inbox reducer or a Member link of a
+   quarantined observation. See [linkedin-inbox.md](linkedin-inbox.md). Inbox
+   rows and threads carry `channel`. A LinkedIn thread has no Email addresses,
+   subject, Email reply composer or unmatched linking, and the Email reply send
+   refuses it as `channel_unsupported`. It has its own LinkedIn composer
+   instead; see [triage-replies.md](triage-replies.md#linkedin-reply). Submit
+   works as for Email: the thread carries `submissionInFlight`, and the client
+   card names outbound LinkedIn messages after the conversation's LinkedIn
+   sender, as the thread does. After the client approves, the introduction is
+   a LinkedIn reply from the thread, since a LinkedIn-only candidate has no
+   email for the intro.
+   Counts and the badge add `linkedinReviewCount` for pending LinkedIn
+   quarantines, which the Unmatched tab lists.
 4. **Accept.** `accept-reply-v1` (`apps/workflows/src/inngest/accept-reply.ts`)
    runs `private.accept_reply_handoff` in one step. It marks the reply accepted,
    transitions a matched Candidacy to `replied`, requests classification,
@@ -83,7 +102,8 @@ are in [slack-client-approval.md](slack-client-approval.md).
   (`interested`, `not_interested`, `other`, `unmatched`), edge tags in
   `triage_edge_cases`, and row badges in priority order.
 - `private.fold_triage_thread_on_message_move` merges Triage facts when Sending
-  repoints messages to a canonical conversation.
+  repoints messages. A reviewed ownerless message carries its own received time,
+  not another source message's handled or closing facts, into the target thread.
 - Acceptance and acknowledgement are separate facts. A redelivered older
   generation is `already_accepted` or `stale_generation`
   (`packages/application/src/triage/intake.ts`).
@@ -97,6 +117,23 @@ are in [slack-client-approval.md](slack-client-approval.md).
   conversation then runs the stop cascade, pipeline transition and classification
   request) or dismiss it (`private.dismiss_unmatched_reply`). Application code:
   `packages/application/src/triage/unmatched.ts`.
+- `private.load_historical_reply_reviews` includes pending ownerless replies,
+  even terminal-only history or older messages in handled threads.
+- Choices use immutable mailbox/address ownership on the same connection and
+  Company. Claims must predate observation and message; current assignment and
+  later claims cannot determine the owner. Archived owners cannot be selected.
+- `private.review_historical_reply` takes an exact message and enrollment or
+  dismissal, expected thread version and idempotency key. It rechecks scope under
+  locks, refuses a concurrently moved conversation mapping before effects, and
+  writes a per-message receipt and identifier-only audit. Legacy linking refuses
+  pending review and dismissed replies rather than guessing the newest enrollment.
+- Linking moves only the selected reply and applies candidate, classification
+  and stop rules. A terminal source keeps its enrollment and membership states;
+  live work for the same Person at the Company receives Stop intent. Dismissal
+  resolves only that reply. Latest-message dismissal closes the thread even with
+  older pending reviews; older decisions preserve the latest closing facts.
+  Neither decision resumes sending. See [hold behavior](sending-authority.md#observation-history-and-reply-handoff).
+  The doors are in `supabase/migrations/20261117024949_add_historical_reply_review.sql`.
 
 ## Classification
 
@@ -175,7 +212,7 @@ write returns `triage_conflict` and names the Member who acted first
 | Submit                    | `submit_from_triage`                              | Closes `submitted`, inserts the submission with the logo choice, freezes the transcript, pins the approved Role Brain version. Refusals include `submission_in_flight`, `client_passed_for_role`, `intro_already_sent`, `role_brain_unapproved`, `draft_not_usable`. |
 | Link or dismiss unmatched | `link_unmatched_reply`, `dismiss_unmatched_reply` | See thread model.                                                                                                                                                                                                                                                    |
 
-- All closes go through `private.close_triage_thread_internal`, which sets
+- Thread closes go through `private.close_triage_thread_internal`, which sets
   `handled`, the outcome and reason and bumps the lock version.
 - Triage commands that call Sending cascades take Sending's lock order (Company and
   Person before Candidacy). Two Submits on sibling threads of one Candidacy
@@ -199,11 +236,12 @@ and corrections are in [slack-client-approval.md](slack-client-approval.md).
 
 ## Gates and phases
 
-| Gate (exact `1`)            | Read by           | When off                                                                                                                                                 |
-| --------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TRIAGE_INBOX_ENABLED`      | web only          | `/triage` renders the unavailable screen and reads nothing. Every action returns `not_enabled`. Intake still runs in workflows.                          |
-| `TRIAGE_CLASSIFIER_ENABLED` | web and workflows | Workflows accept every reply as `not_enabled` and request no job. Adapters fail closed. Web refuses Classify again.                                      |
-| `TRIAGE_REPLY_SEND_ENABLED` | web and workflows | Web disables Reply and the reply-draft actions. Workflows need the gate, the provider execution gate and key, otherwise deliveries finish `not_enabled`. |
+| Gate (exact `1`)                | Read by           | When off                                                                                                                                                 |
+| ------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TRIAGE_INBOX_ENABLED`          | web only          | `/triage` renders the unavailable screen and reads nothing. Every action returns `not_enabled`. Intake still runs in workflows.                          |
+| `TRIAGE_CLASSIFIER_ENABLED`     | web and workflows | Workflows accept every reply as `not_enabled` and request no job. Adapters fail closed. Web refuses Classify again.                                      |
+| `TRIAGE_REPLY_SEND_ENABLED`     | web and workflows | Web disables Reply and the reply-draft actions. Workflows need the gate, the provider execution gate and key, otherwise deliveries finish `not_enabled`. |
+| `HEYREACH_MANUAL_REPLY_ENABLED` | web and workflows | Web turns Reply off on LinkedIn threads with "not available yet" and refuses the LinkedIn reply action before the database. Email Reply is unaffected.   |
 
 The thread read returns an `availability` object (`closingDetails`, `submission`,
 `unmatchedLinking`, `replySend`) that says which groups the database revision
@@ -240,8 +278,15 @@ and `verify-triage-phase2-acceptance.ts`, run by `pnpm test:triage-acceptance`.
   authorization (`packages/application/src/triage/inbox.ts`).
 - Actions are `"use server"` modules gated on the inbox: `triage-actions.ts`,
   `triage-decision-actions.ts`, `triage-submit-actions.ts`,
-  `triage-reply-actions.ts`, `triage-unmatched-actions.ts`,
+  `triage-reply-actions.ts`, `triage-linkedin-reply-actions.ts`,
+  `triage-unmatched-actions.ts`,
   `submission-delivery-actions.ts`, `submission-correction-actions.ts`.
+- `apps/web/src/features/triage/components/historical-reply-review.tsx` attaches
+  review controls to each pending message, with Role and enrollment choices.
+  An unavailable review read keeps the thread visible and blocks legacy linking.
+- Pending review keeps handled threads in the default inbox, tab counts and
+  navigation badge within existing scope. `pendingHistoricalReplyReview` marks
+  these rows without changing handled or closing facts.
 - `triage-command-runner.server.ts` is the shared command path.
   `triage-runtime-availability.server.ts` fails closed on unreadable config.
 

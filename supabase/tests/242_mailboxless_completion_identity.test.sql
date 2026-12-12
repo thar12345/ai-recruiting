@@ -163,9 +163,15 @@ begin
  values(pg_temp.ob(n),pg_temp.ob(30),'instantly',key_id,'campaign_completed_for_lead_without_reply',
    pg_catalog.jsonb_build_object('event_type','campaign_completed_for_lead_without_reply','campaign_id','provider-campaign-'||target_slot,'lead_email',slot_row.lead_email,'email_account',mailbox,'provena_enrollment_id',coalesce(custom_id,slot_row.enrollment_id))||transport_patch,
    pg_temp.sha(n::text),now(),now(),now(),now()+interval '30 days',pg_temp.ob(900),case when redacted then now() end);
- select observation_id into result_id from private.record_sending_observation(
-   pg_temp.ob(30),'sequence_completed','webhook',pg_temp.ob(n),null,null,now(),null,pg_temp.sha('completion-observation-'||n::text),null,'sending_identity_conflict',pg_temp.ob(900),null,'provider-campaign-'||target_slot,mailbox,
-   slot_row.lead_email,coalesce(custom_id,slot_row.enrollment_id));
+ -- Retained pre-admission evidence is inserted directly for this migration-only repair.
+ insert into app.sending_observations(provider_connection_id, provider, kind, source,
+   webhook_inbox_id, occurred_at, evidence_sha256, association_state, conflict_reason,
+   application_state, correlation_id, observed_provider_campaign_external_id,
+   observed_mailbox_address, observed_lead_email, observed_provena_enrollment_id)
+ values(pg_temp.ob(30), 'instantly', 'sequence_completed', 'webhook', pg_temp.ob(n), now(),
+   pg_temp.sha('completion-observation-'||n::text), 'conflict', 'sending_identity_conflict',
+   'pending', pg_temp.ob(900), 'provider-campaign-'||target_slot, mailbox,
+   slot_row.lead_email, coalesce(custom_id,slot_row.enrollment_id)) returning id into result_id;
  return result_id;
 end $fn$;
 insert into ob_obs values ('completion-replied',pg_temp.completion_case(9900));

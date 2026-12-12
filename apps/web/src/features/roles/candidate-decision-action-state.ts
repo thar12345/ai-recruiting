@@ -3,9 +3,9 @@ import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-resu
 /**
  * What approving or rejecting a candidate from a results row tells the Member.
  *
- * It exists apart from `candidate-decision-actions.ts` so client components can
- * import the union without dragging that module's `server-only` imports into
- * the browser bundle, following `sourcing-action-state.ts`.
+ * It exists apart from `candidate-decision-submission.ts` and the chat's
+ * `pack-decision-actions.ts` so client components can import the union without
+ * dragging their `server-only` imports into the browser bundle.
  */
 
 export type CandidateDecisionActionErrorCode =
@@ -17,6 +17,9 @@ export type CandidateDecisionActionErrorCode =
   /** The person is on a Company do-not-contact list: nothing was stored, and
    * deciding again cannot change that. */
   | "suppressed"
+  /** PRO-527. The Candidacy was published (or moved later), so a rejection can
+   * no longer replace its approval. Nothing was stored. */
+  | "published"
   | "unavailable"
   | "reason"
   | "stale_reason"

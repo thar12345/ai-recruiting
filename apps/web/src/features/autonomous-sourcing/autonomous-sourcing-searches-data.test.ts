@@ -1,0 +1,152 @@
+// @vitest-environment node
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  close: vi.fn(),
+  createDatabase: vi.fn(),
+  loadAutonomousSourcingSearches: vi.fn(),
+  loadWebServerConfig: vi.fn(),
+  redirect: vi.fn(),
+  requireActiveMember: vi.fn(),
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@provena/config/web-server", () => ({
+  loadWebServerConfig: mocks.loadWebServerConfig,
+}));
+vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("@/lib/auth/require-member", () => ({
+  requireActiveMember: mocks.requireActiveMember,
+}));
+
+import { loadAutonomousSourcingSearchesData } from "./autonomous-sourcing-searches-data";
+
+const actor = {
+  authUserId: "00000000-0000-4000-8000-000000000102",
+  id: "00000000-0000-4000-8000-000000000101",
+};
+const roleId = "00000000-0000-4000-8000-000000000201";
+const view = {
+  companies: [],
+  cycle: null,
+  promptAvailable: false,
+  truncated: false,
+};
+
+describe("loadAutonomousSourcingSearchesData", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.requireActiveMember.mockResolvedValue(actor);
+    mocks.loadWebServerConfig.mockReturnValue({
+      databaseUrl: "postgresql://synthetic-only",
+    });
+    mocks.createDatabase.mockReturnValue({
+      close: mocks.close,
+      loadAutonomousSourcingSearches: mocks.loadAutonomousSourcingSearches,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.redirect.mockImplementation((path: string) => {
+      throw new Error(`REDIRECT:${path}`);
+    });
+  });
+
+  it("reads the Searches as the authenticated Member and projects them", async () => {
+    mocks.loadAutonomousSourcingSearches.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+
+    await expect(loadAutonomousSourcingSearchesData(roleId)).resolves.toEqual({
+      status: "ready",
+      view: {
+        cycleNumber: null,
+        emptyKey: "none",
+        notReached: [],
+        promptAvailable: false,
+        ready: [],
+        skipped: [],
+        stopReason: null,
+        truncated: false,
+        waiting: [],
+      },
+    });
+    expect(
+      mocks.loadAutonomousSourcingSearches,
+    ).toHaveBeenCalledExactlyOnceWith(
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+    );
+    expect(mocks.createDatabase).toHaveBeenCalledExactlyOnceWith(
+      "postgresql://synthetic-only",
+      { runtime: "web" },
+    );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports a Role that does not exist as not found", async () => {
+    mocks.loadAutonomousSourcingSearches.mockResolvedValue({
+      outcome: "role_not_found",
+    });
+
+    await expect(loadAutonomousSourcingSearchesData(roleId)).resolves.toEqual({
+      status: "not_found",
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports an id that is not a UUID as not found without opening a database", async () => {
+    await expect(loadAutonomousSourcingSearchesData("nope")).resolves.toEqual({
+      status: "not_found",
+    });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("redirects a Member the database refuses, after closing the handle", async () => {
+    mocks.loadAutonomousSourcingSearches.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await expect(loadAutonomousSourcingSearchesData(roleId)).rejects.toThrow(
+      "REDIRECT:/not-authorized",
+    );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports a thrown read as unavailable, never as an empty list, and still closes", async () => {
+    mocks.loadAutonomousSourcingSearches.mockRejectedValue(new Error("down"));
+    mocks.close.mockRejectedValueOnce(new Error("synthetic close failure"));
+
+    await expect(loadAutonomousSourcingSearchesData(roleId)).resolves.toEqual({
+      status: "unavailable",
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it.each(["configuration", "connection"])(
+    "reports an unavailable %s without throwing",
+    async (failure) => {
+      const failing =
+        failure === "configuration"
+          ? mocks.loadWebServerConfig
+          : mocks.createDatabase;
+      failing.mockImplementationOnce(() => {
+        throw new Error("synthetic private configuration");
+      });
+
+      await expect(loadAutonomousSourcingSearchesData(roleId)).resolves.toEqual(
+        { status: "unavailable" },
+      );
+      expect(mocks.loadAutonomousSourcingSearches).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves the authentication redirect before any database access", async () => {
+    mocks.requireActiveMember.mockRejectedValueOnce(new Error("AUTH_REDIRECT"));
+
+    await expect(loadAutonomousSourcingSearchesData(roleId)).rejects.toThrow(
+      "AUTH_REDIRECT",
+    );
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+});

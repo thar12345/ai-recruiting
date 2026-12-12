@@ -14,7 +14,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
 import { verifiedPostgresConnection } from "@provena/database/transport-security";
 import { loadStagingBackupEnvironment } from "../../packages/config/src/staging-backup.js";
-import { verifyStagingMaintenance } from "../backup/staging-maintenance-snapshot.js";
+import {
+  maintenanceAuthUrlsMatch,
+  verifyStagingMaintenance,
+} from "../backup/staging-maintenance-snapshot.js";
 import {
   maintenanceEnvironmentMatches,
   maintenanceRuntimeWindowMatches,
@@ -178,6 +181,51 @@ const livePorts: StagingMaintenancePorts = {
 };
 
 /** Only restores two recorded staging maintenance deployments. Never migrates or syncs. */
+/**
+ * The canonical project URL is the only route, except that production web also
+ * serves the public workspace origin and its www redirect. This mirrors
+ * `production-project-domains.jq`, which the production release checks.
+ */
+export function maintenanceProjectDomainsMatch(
+  project: string,
+  value: Record<string, unknown>,
+): boolean {
+  const pagination = value.pagination;
+  if (
+    pagination !== undefined &&
+    (typeof pagination !== "object" ||
+      pagination === null ||
+      ((pagination as Record<string, unknown>).next ?? null) !== null)
+  )
+    return false;
+  if (!Array.isArray(value.domains)) return false;
+  const domains = value.domains.map(asRecord);
+  const names = domains.map((domain) => domain.name);
+  const canonical = `${project}.vercel.app`;
+  const publicWeb = project === "provena-web-production";
+  const allowed = publicWeb
+    ? [canonical, "useprovena.ai", "www.useprovena.ai"]
+    : [canonical];
+  if (
+    new Set(names).size !== names.length ||
+    !names.includes(canonical) ||
+    (publicWeb && !names.includes("useprovena.ai"))
+  )
+    return false;
+  return domains.every((domain) => {
+    if (
+      !allowed.includes(String(domain.name)) ||
+      domain.verified !== true ||
+      (domain.gitBranch ?? null) !== null ||
+      (domain.customEnvironmentId ?? null) !== null
+    )
+      return false;
+    return domain.name === "www.useprovena.ai"
+      ? domain.redirect === "useprovena.ai" && domain.redirectStatusCode === 308
+      : domain.redirect === null;
+  });
+}
+
 export async function prepareStagingMaintenance(
   request: StagingMaintenanceRequest,
   environment: Environment = loadStagingBackupEnvironment(),
@@ -287,9 +335,7 @@ export async function prepareStagingMaintenance(
       ([key]) => key.startsWith("external_") && key.endsWith("_enabled"),
     );
     if (
-      auth.site_url !== `https://provena-web-${env.APP_ENV}.vercel.app` ||
-      auth.uri_allow_list !==
-        `https://provena-web-${env.APP_ENV}.vercel.app/auth/callback` ||
+      !maintenanceAuthUrlsMatch(env.APP_ENV, auth) ||
       auth.hook_before_user_created_enabled !== true ||
       auth.hook_before_user_created_uri !==
         "pg-functions://postgres/private/before_user_created" ||
@@ -365,6 +411,27 @@ export async function prepareStagingMaintenance(
     )
       throw failure();
   };
+  /**
+   * Vercel accepts only a deployment that has served production traffic as a
+   * rollback target. A production build recorded before it was promoted is
+   * STAGED and must be promoted instead (the 2026-11-30 production window hit
+   * 422 here). Any other substate is refused, so the write is chosen from
+   * metadata and never by retrying a refused routing request.
+   */
+  const routingPath = (
+    bootstrap: Record<string, unknown>,
+    runtime: (typeof runtimes)[number],
+  ) => {
+    const project = encodeURIComponent(runtime.projectId);
+    const target = encodeURIComponent(runtime.bootstrap);
+    if (bootstrap.readySubstate === "PROMOTED")
+      // https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id
+      return `/v1/projects/${project}/rollback/${target}`;
+    if (bootstrap.readySubstate === "STAGED")
+      // Points the production domains at an existing production build; never rebuilds.
+      return `/v10/projects/${project}/promote/${target}`;
+    throw failure();
+  };
   const probe = async (
     runtime: (typeof runtimes)[number],
     origin: string,
@@ -407,14 +474,7 @@ export async function prepareStagingMaintenance(
         vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}/domains`),
         env.VERCEL_TOKEN!,
       );
-      if (!Array.isArray(domainList.domains) || domainList.domains.length !== 1)
-        throw failure();
-      const domain = asRecord(domainList.domains[0]);
-      if (
-        domain.name !== `${runtime.name}.vercel.app` ||
-        domain.verified !== true ||
-        domain.redirect !== null
-      )
+      if (!maintenanceProjectDomainsMatch(runtime.name, domainList))
         throw failure();
       stage = "bootstrap_identity";
       const bootstrap = await deployment(runtime.bootstrap);
@@ -424,6 +484,8 @@ export async function prepareStagingMaintenance(
         !/^[a-zA-Z0-9-]+[.]vercel[.]app$/.test(bootstrap.url)
       )
         throw failure();
+      stage = "bootstrap_substate";
+      routingPath(bootstrap, runtime);
       stage = "bootstrap_health";
       await probe(runtime, bootstrap.url, "/api/health", 200, { status: "ok" });
       stage = "bootstrap_readiness";
@@ -478,7 +540,13 @@ export async function prepareStagingMaintenance(
         stage = "source_readiness_sending_release";
         if (
           readiness.sendingReleaseEnabled !==
-          (profile !== "sending" && profile !== "submissions")
+          (profile !== "sending" &&
+            profile !== "submissions" &&
+            profile !== "client_mailbox_staging" &&
+            // Staging serves LinkedIn with sending closed; production serves
+            // it with sending open, like the client-mailbox source.
+            ((profile !== "linkedin" && profile !== "runtime_20261129") ||
+              env.APP_ENV === "production"))
         )
           throw failure();
       }
@@ -489,19 +557,25 @@ export async function prepareStagingMaintenance(
     }
   }
   for (const [index, runtime] of runtimes.entries()) {
-    await verifyPlatform();
-    await verifySource();
-    const current = await canonical(runtime);
-    if (current.id !== before[index]) throw failure();
-    checkIdentity(current, runtime, String(current.id));
-    if (current.id !== runtime.bootstrap) {
-      // Official previous-production deployment API; changes routing, never rebuilds.
-      // https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id
-      const response = await ports.fetchApi(
-        vercel(
-          `/v1/projects/${encodeURIComponent(runtime.projectId)}/rollback/${encodeURIComponent(runtime.bootstrap)}`,
-        ),
-        {
+    const runtimeName = runtime.worker ? "workflow" : "web";
+    let stage = "platform";
+    try {
+      await verifyPlatform();
+      stage = "source";
+      await verifySource();
+      stage = "identity";
+      const current = await canonical(runtime);
+      if (current.id !== before[index]) throw failure();
+      checkIdentity(current, runtime, String(current.id));
+      if (current.id !== runtime.bootstrap) {
+        // Re-read the bootstrap so the write matches its substate right now.
+        stage = "bootstrap_identity";
+        const bootstrap = await deployment(runtime.bootstrap);
+        checkIdentity(bootstrap, runtime, runtime.bootstrap);
+        stage = "bootstrap_substate";
+        const pathname = routingPath(bootstrap, runtime);
+        stage = "request";
+        const response = await ports.fetchApi(vercel(pathname), {
           method: "POST",
           headers: {
             Authorization: `Bearer ${env.VERCEL_TOKEN}`,
@@ -509,25 +583,41 @@ export async function prepareStagingMaintenance(
           },
           signal: AbortSignal.timeout(30_000),
           redirect: "error",
-        },
-      );
-      if (!response.ok) throw failure(); // Never retry an ambiguous routing mutation blindly.
-    }
-    let verified = false;
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const current = await canonical(runtime);
-      if (current.id === runtime.bootstrap) {
-        checkIdentity(current, runtime, runtime.bootstrap);
-        verified = true;
-        break;
+        });
+        if (!response.ok) {
+          // Never retry an ambiguous routing mutation blindly; name the status.
+          stage = `http_${response.status}`;
+          throw failure();
+        }
       }
-      if (current.id !== before[index]) throw failure();
-      if (attempt < 11) await ports.wait(5_000);
+      stage = "confirmation";
+      let verified = false;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const current = await canonical(runtime);
+        if (current.id === runtime.bootstrap) {
+          checkIdentity(current, runtime, runtime.bootstrap);
+          verified = true;
+          break;
+        }
+        if (current.id !== before[index]) {
+          stage = "confirmation_raced";
+          throw failure();
+        }
+        if (attempt < 11) await ports.wait(5_000);
+      }
+      if (!verified) throw failure();
+    } catch {
+      throw new Error(
+        `staging_maintenance_preparation_failed:${runtimeName}_routing_${stage}`,
+      );
     }
-    if (!verified) throw failure();
   }
-  await verifySource();
-  await verifyStagingMaintenance(env, ports.fetchApi);
+  await verifyStage("source", verifySource);
+  try {
+    await verifyStagingMaintenance(env, ports.fetchApi);
+  } catch {
+    throw new Error("staging_maintenance_preparation_failed:maintenance_state");
+  }
   return {
     status: "maintenance_ready",
     projectRef: request.projectRef,

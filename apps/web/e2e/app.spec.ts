@@ -3,8 +3,13 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { syntheticMemberDisplayName, test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { workspaceMain } from "./landmarks";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
+
+const product = englishMessages.Product;
+const sidebar = product.Chat.shell.sidebar;
+const mobileNavigation = product.Shell.mobile;
 
 async function openApplicationThemeMenu(page: Page) {
   const shell = englishMessages.Product.Shell;
@@ -25,10 +30,30 @@ async function selectApplicationTheme(page: Page, themeName: string) {
 }
 
 test.describe("application shell", () => {
-  test("redirects home into the accessible roles workspace", async ({
-    page,
-  }, testInfo) => {
+  test("opens the chat from the signed-in home", async ({ page }) => {
     const response = await page.goto("/");
+
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()["cache-control"]).toContain("no-store");
+    await expect(page).toHaveURL("/");
+    const footer = page.getByRole("contentinfo");
+    const signIn = footer.getByRole("link", {
+      name: englishMessages.Product.Landing.memberSignIn,
+      exact: true,
+    });
+    await expect(signIn).toHaveAttribute("href", "/login");
+    await signIn.click();
+    await expect(page).toHaveURL("/chat");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Chat.shell.home.heading,
+      }),
+    ).toBeVisible();
+  });
+
+  test("renders the accessible roles workspace", async ({ page }, testInfo) => {
+    const response = await page.goto("/roles");
 
     expect(response?.status()).toBe(200);
     await expect(page).toHaveURL("/roles");
@@ -41,17 +66,21 @@ test.describe("application shell", () => {
     });
 
     await expect(pageTitle).toBeVisible();
-    await expect(pageTitle).toHaveCSS("font-family", /Instrument Sans/);
-    await expect(pageTitle).toHaveCSS("font-size", "18px");
-    await expect(pageTitle).toHaveCSS("font-weight", "700");
-    await expect(page.locator("body")).toHaveCSS(
-      "font-family",
-      /Instrument Sans/,
-    );
+    await expect(pageTitle).toHaveCSS("font-family", /fraunces/i);
+    await expect(pageTitle).toHaveCSS("font-size", "24px");
+    await expect(pageTitle).toHaveCSS("font-weight", "400");
+    await expect(page.locator("body")).toHaveCSS("font-family", /figtree/i);
+    // Browser suites run the test environment, which the badge names Local.
+    await expect(
+      page.getByRole("link", {
+        name: `${englishMessages.Product.Shell.appName} ${englishMessages.Product.Shell.environment.local}`,
+        exact: true,
+      }),
+    ).toBeVisible();
     await expect(page.locator("body")).toHaveCSS("font-size", "13px");
     await expect(
       page.getByRole("navigation", {
-        name: englishMessages.Product.Shell.navigationLabel,
+        name: sidebar.moreNavigationLabel,
       }),
     ).toBeVisible();
     await expectNoAccessibilityViolations({
@@ -60,6 +89,140 @@ test.describe("application shell", () => {
       testInfo,
     });
   });
+
+  for (const width of [1440, 390]) {
+    test(`keeps the chat sidebar across workspace pages at ${width}px`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      const mobile = width === 390;
+      const storedRole = await createStoredRoleFixture(
+        syntheticSession.ids.memberId,
+      );
+      await page.setViewportSize({ width, height: 900 });
+      const drawer = page.getByRole("dialog", { name: mobileNavigation.title });
+      const sidebarArea = mobile ? drawer : page.getByRole("complementary");
+      const toggle = page.getByRole("button", {
+        name: mobileNavigation.toggle,
+      });
+      const more = sidebarArea.getByRole("button", { name: sidebar.moreLabel });
+      const pages = sidebarArea.getByRole("navigation", {
+        name: sidebar.moreNavigationLabel,
+      });
+      const search = sidebarArea.getByRole("searchbox", {
+        name: sidebar.searchLabel,
+      });
+      const brand = sidebarArea.getByRole("link", {
+        name: product.Shell.appName,
+      });
+      const newChat = sidebarArea.getByRole("link", { name: sidebar.newChat });
+      const companies = pages.getByRole("link", {
+        name: product.Shell.companies,
+      });
+      const chatHeading = product.Chat.shell.home.heading;
+      const heading = (name: string) =>
+        page.getByRole("heading", { name, level: 1 });
+
+      async function openSidebar() {
+        if (mobile) {
+          await expect(drawer).toBeHidden();
+          await expect(page.locator('aside[data-slot="sidebar"]')).toHaveCount(
+            0,
+          );
+          await expectHydrated(toggle);
+          await toggle.click();
+        }
+        await expectHydrated(more);
+      }
+
+      await page.goto("/companies");
+      await expect(heading(product.Companies.title)).toBeVisible();
+      await expect(
+        workspaceMain(page).getByText(storedRole.companyName, { exact: true }),
+      ).toBeVisible();
+      await openSidebar();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(companies).toHaveAttribute("aria-current", "page");
+      await more.press("Enter");
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await brand.click();
+      await expect(page).toHaveURL("/chat");
+      await expect(heading(chatHeading)).toBeVisible();
+
+      await openSidebar();
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await more.press("Enter");
+      await search.fill("Synthetic search");
+      await companies.click();
+      await expect(page).toHaveURL("/companies");
+      await expect(heading(product.Companies.title)).toBeVisible();
+
+      await openSidebar();
+      await expect(companies).toHaveAttribute("aria-current", "page");
+      await expect(companies.getByText(product.Shell.companies)).toHaveCSS(
+        "font-size",
+        "16px",
+      );
+      await expect(search).toHaveValue("Synthetic search");
+      const attachment = `shared-sidebar-companies-${width}`;
+      const path = testInfo.outputPath(`${attachment}.png`);
+      await page.screenshot({ path, animations: "disabled" });
+      await testInfo.attach(attachment, { path, contentType: "image/png" });
+
+      for (const destination of [
+        {
+          path: "/roles",
+          link: product.Shell.roles,
+          title: product.Roles.title,
+        },
+        {
+          path: "/settings",
+          link: product.Shell.settings,
+          title: product.Settings.title,
+        },
+      ]) {
+        const link = pages.getByRole("link", { name: destination.link });
+        await link.click();
+        await expect(page).toHaveURL(destination.path);
+        await expect(heading(destination.title)).toBeVisible();
+        await openSidebar();
+        await expect(link).toHaveAttribute("aria-current", "page");
+        await expect(search).toHaveValue("Synthetic search");
+      }
+
+      await newChat.click();
+      await expect(page).toHaveURL("/chat");
+      await expect(heading(chatHeading)).toBeVisible();
+      await openSidebar();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(companies).not.toHaveAttribute("aria-current");
+      await expect(search).toHaveValue("Synthetic search");
+
+      if (!mobile) {
+        await page.setViewportSize({ width: 768, height: 900 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "200%";
+        });
+        await expect
+          .poll(() =>
+            sidebarArea.evaluate(
+              (element) => element.getBoundingClientRect().width,
+            ),
+          )
+          .toBeLessThanOrEqual(231);
+        const views = sidebarArea.getByRole("group", {
+          name: sidebar.viewLabel,
+        });
+        await expect
+          .poll(() =>
+            views.evaluate(
+              (element) => element.scrollWidth - element.clientWidth,
+            ),
+          )
+          .toBeLessThanOrEqual(1);
+      }
+    });
+  }
 
   test("keeps the core recruiting workspaces routable and accessible", async ({
     page,
@@ -255,43 +418,6 @@ test.describe("application shell", () => {
     ).toBeHidden();
   });
 
-  test("exposes state seams for the Sourcing tab", async ({
-    page,
-    syntheticSession,
-  }) => {
-    const role = englishMessages.Product.Role;
-    const storedRole = await createStoredRoleFixture(
-      syntheticSession.ids.memberId,
-    );
-
-    await page.goto(`/roles/${storedRole.roleId}/sourcing`);
-    // A Role with no stored strategy shows the chat's empty state rather than
-    // sample chips. This Role's Brain is not approved, so the composer stays
-    // closed with a named reason, and the chat list still offers a new persona.
-    await expect(
-      page.getByRole("heading", {
-        name: role.sourcing.chat.emptyTitle,
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByLabel(role.sourcing.chat.inputLabel, { exact: true }),
-    ).toBeDisabled();
-    await expect(
-      page.getByText(role.sourcing.chat.notEditableBrainNotApproved, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page
-        .getByRole("navigation", {
-          exact: true,
-          name: role.sourcing.threads.navLabel,
-        })
-        .getByRole("button", { exact: true, name: role.sourcing.threads.new }),
-    ).toBeVisible();
-  });
-
   test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({
     page,
   }, testInfo) => {
@@ -315,14 +441,6 @@ test.describe("application shell", () => {
     await expect(boundary.getByRole("tab")).toHaveCount(0);
     await expect(boundary.getByRole("textbox")).toHaveCount(0);
     await expect(boundary.getByRole("combobox")).toHaveCount(0);
-    await expect(
-      page
-        .getByRole("navigation", {
-          name: englishMessages.Product.Shell.navigationLabel,
-        })
-        .getByText("7", { exact: true }),
-    ).toHaveCount(0);
-
     const workspaceOverflow = await page
       .locator('[data-slot="sidebar-inset"]')
       .evaluate((element) => element.scrollWidth - element.clientWidth);
@@ -333,5 +451,19 @@ test.describe("application shell", () => {
       page,
       testInfo,
     });
+
+    const toggle = page.getByRole("button", { name: mobileNavigation.toggle });
+    await expect(page.locator('aside[data-slot="sidebar"]')).toHaveCount(0);
+    await expectHydrated(toggle);
+    await toggle.click();
+    await page.getByRole("button", { name: sidebar.moreLabel }).click();
+    const pages = page.getByRole("navigation", {
+      name: sidebar.moreNavigationLabel,
+    });
+    await expect(pages).toBeVisible();
+    await expect(pages.getByRole("link", { name: /^Triage\b/u })).toHaveCount(
+      0,
+    );
+    await expect(pages.getByText("7", { exact: true })).toHaveCount(0);
   });
 });

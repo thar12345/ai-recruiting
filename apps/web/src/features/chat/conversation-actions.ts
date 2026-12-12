@@ -17,7 +17,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { assertChatPilot } from "@/features/chat/chat-pilot.server";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 import type {
@@ -74,9 +73,9 @@ function readFields(
 function refreshChat(): void {
   try {
     // A failure here must not hide a change that is already stored.
-    revalidatePath("/chat", "layout");
+    revalidatePath("/(workspace)", "layout");
   } catch {
-    // The next navigation reads the stored state regardless.
+    // A reload reads the stored state.
   }
 }
 
@@ -142,7 +141,6 @@ export async function renameConversationAction(
   ]);
   const input = renameSchema.safeParse(fields);
   if (!input.success) return error("invalid");
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     renameAgentConversation(database, {
@@ -168,7 +166,6 @@ export async function archiveConversationAction(
     readFields(formData, ["conversationId", "expectedLockVersion"]),
   );
   if (!input.success) return error("invalid");
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     archiveAgentConversation(database, {
@@ -192,7 +189,6 @@ export async function restoreConversationAction(
     readFields(formData, ["conversationId", "expectedLockVersion"]),
   );
   if (!input.success) return error("invalid");
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     restoreAgentConversation(database, {
@@ -221,7 +217,6 @@ export async function setConversationFocusAction(
     ]),
   );
   if (!input.success) return error("invalid");
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     setAgentConversationFocus(database, {
@@ -252,7 +247,6 @@ export async function setConversationVisibilityAction(
     ]),
   );
   if (!input.success) return error("invalid");
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     setAgentConversationVisibility(database, {
@@ -280,7 +274,6 @@ export async function markConversationViewedAction(
     readFields(formData, ["conversationId"]),
   );
   if (!input.success) return error("invalid");
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     markAgentConversationViewed(database, {

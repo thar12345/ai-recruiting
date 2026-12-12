@@ -23,3 +23,45 @@ ef28877368d64f5c6d99adf2e1360a32f1877aee:packages/database/src/linkedin-import-r
 402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:96
 402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:144
 402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:167
+# Reviewed auth.users row UUID, matched against app.members.auth_user_id; not a credential.
+661b7e231100f59432879298bcfe5b02687242a3:scripts/infrastructure/instantly-staging-maintenance.ts:generic-api-key:27
+# Reviewed TypeScript type annotations for brief item keys in the chat view model, not a credential.
+faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:117
+faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:177
+faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:195
+# Reviewed synthetic cal.com test values and the documented local-only cal.com
+# encryption key; none is a credential.
+ab642347bda2a6a04cad282e9f999316555c329e:apps/web/src/features/calcom/calcom-actions.test.ts:generic-api-key:52
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:.env.example:generic-api-key:77
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:apps/workflows/src/inngest/setup-calcom-connection.test.ts:generic-api-key:29
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:packages/contracts/test/outbox-events.test.ts:generic-api-key:536
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:packages/integrations/test/calcom/calcom.test.ts:generic-api-key:22
+b52292da7c6318d7dc28e2c28af44e5f5046d60e:scripts/local/environment.ts:generic-api-key:42
+# Reviewed LinkedIn Members identifiers and JSON keys (linkedInMember, linkedInExpectation,
+# linkedinFirstEligibleAt, linkedinSenderAccountId) and synthetic pgTAP idempotency keys; not credentials.
+3ea33aefa182dfc4db62333f24875c91e04a125a:apps/web/src/features/outreach/linkedin-member-view.ts:linkedin-client-id:17
+3ea33aefa182dfc4db62333f24875c91e04a125a:apps/web/src/features/outreach/members-view-model.ts:linkedin-client-id:225
+3ea33aefa182dfc4db62333f24875c91e04a125a:scripts/backup/verify-production-backup-recovery.smoke.ts:linkedin-client-secret:254
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/migrations/20261122180000_linkedin_members_facts.sql:linkedin-client-id:62
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/migrations/20261122165739_linkedin_candidate_admission.sql:linkedin-client-id:569
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/tests/314_client_linkedin_connection.test.sql:generic-api-key:41
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/tests/314_client_linkedin_connection.test.sql:generic-api-key:47
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/tests/314_client_linkedin_connection.test.sql:generic-api-key:56
+# Reviewed synthetic Exa company id in a refresh test, used to prove ids never reach outputs; not a credential.
+304be11f1284306863a9823b470aa7853e1153f3:apps/workflows/src/inngest/refresh-market-company.test.ts:generic-api-key:46
+# Reviewed Tasks source-status type field (linkedin: TaskSourceStatus), not a credential.
+c374bc1259e621c51cbd9d2f89207a56e0eee37a:apps/web/src/features/tasks/tasks-state.ts:linkedin-client-secret:19
+128583d8ce1bbfb07ee6a7a6a6b1eef659085db3:apps/workflows/src/inngest/track-market-company.test.ts:generic-api-key:46
+# Reviewed staging bridge target schema revision and minimum runtime revision.
+d4d4b63ede3552c88fca64d1da8545795e3c4528:scripts/database/provision-hosted-database.ts:linkedin-client-id:530
+d4d4b63ede3552c88fca64d1da8545795e3c4528:scripts/database/provision-hosted-database.ts:linkedin-client-id:531
+# Reviewed synthetic plaintext in the booking cipher round-trip test, not a credential.
+31173f9660344ae2fd54f64e15b7356d6534fc7e:packages/integrations/test/booking-sync/secret-cipher.test.ts:generic-api-key:23
+# Reviewed synthetic Calendly webhook signing material and HMAC test vectors, not credentials.
+338fbc1d9df7eb434cfaf3d79c755dfd5c6d0aa3:apps/workflows/src/app/api/webhooks/calendly/[connectionPublicId]/route.test.ts:generic-api-key:17
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:14
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:19
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:59
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:65
+# Reviewed synthetic Calendly catch-up position in the sync token pgTAP, not a credential.
+4a991d8a509b6ac9877f3c29d4e07a481abefd97:supabase/tests/424_calendly_catch_up_repair.test.sql:generic-api-key:139

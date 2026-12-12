@@ -36,7 +36,7 @@ describe("campaign Sending state repository", () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]?.slice(1)).toEqual([id(1), id(2), id(3)]);
     expect(execute.mock.calls[0]?.[0].join("?")).toMatch(
-      /private\.load_campaign_sending_state/u,
+      /private\.load_campaign_sending_state_v3\(/u,
     );
   });
 

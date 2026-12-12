@@ -4,6 +4,9 @@ import { cron, type Inngest } from "inngest";
 
 import {
   evaluateMailboxHealthBatch,
+  reconcileLinkedInAccounts,
+  type LinkedInAccountHealthPort,
+  type HeyReachLoginPort,
   syncSendingInfrastructure,
   unavailableCrustCapabilityDiscovery,
   type CrustCapabilityDiscoveryPort,
@@ -87,7 +90,14 @@ export function createReconcileProvider(
   provider: SendingInfrastructurePort | null,
   dependencies: ReconcileProviderDependencies = productionDependencies,
   discovery: CrustCapabilityDiscoveryPort = unavailableCrustCapabilityDiscovery,
-  options: Readonly<{ observeSendingOnly?: boolean }> = {},
+  options: Readonly<{
+    observeSendingOnly?: boolean;
+    linkedInHealth?: Readonly<{
+      repository: LinkedInAccountHealthPort;
+      provider: Pick<HeyReachLoginPort, "observe"> | null;
+      workspaceId: string | undefined;
+    }>;
+  }> = {},
 ) {
   return inngest.createFunction(
     {
@@ -163,10 +173,23 @@ export function createReconcileProvider(
           throw new Error("mailbox_health_evaluation_failed", { cause });
         }
       });
+      const linkedInHealth = options.linkedInHealth;
+      const linkedInProbe =
+        linkedInHealth === undefined
+          ? Promise.resolve(null)
+          : step.run("observe-linkedin-accounts", () =>
+              reconcileLinkedInAccounts(
+                linkedInHealth.repository,
+                linkedInHealth.provider,
+                linkedInHealth.workspaceId,
+                () => dependencies.now().getTime(),
+              ),
+            );
       const [crust, summary, healthOutcomes] = await Promise.all([
         crustProbe,
         sendingProbe,
         mailboxHealth,
+        linkedInProbe,
       ]);
       await step.run("record-provider-reconcile-summary", () => {
         workflowsLogger.info(

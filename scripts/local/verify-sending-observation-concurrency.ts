@@ -66,6 +66,8 @@ async function seed(
 ): Promise<{
   candidacyId: string;
   connectionId: string;
+  mailboxAddress: string;
+  leadEmail: string;
   messageA: string;
   messageB: string;
   observationA: string;
@@ -317,6 +319,8 @@ async function seed(
   return {
     candidacyId,
     connectionId,
+    mailboxAddress,
+    leadEmail: address,
     messageA: observations[0]!.messageId,
     messageB: observations[1]!.messageId,
     observationA: observations[0]!.observationId,
@@ -342,7 +346,7 @@ async function verifyPhysicalSendRace(
     const result = await owner.query<{ observation_id: string }>(
       `select observation_id from private.record_sending_observation(
         $1,'send','reconcile',null,'email',$2,$3,$3,$4,$5,null,$6,
-        null,$7,'sender@example.test','candidate@example.test',null)`,
+        null,$7,$8,$9,null)`,
       [
         fixture.connectionId,
         resourceId,
@@ -351,6 +355,8 @@ async function verifyPhysicalSendRace(
         id.enrollment,
         id.correlation,
         id.providerCampaign,
+        fixture.mailboxAddress,
+        fixture.leadEmail,
       ],
     );
     assert(typeof result.rows[0]?.observation_id === "string");
@@ -420,7 +426,8 @@ async function main(): Promise<void> {
       .digest("hex");
     const recordSql = `select outcome,observation_id
       from private.record_sending_observation(
-        $1,'informational','reconcile',null,null,null,$2,$2,$3,null,null,$4)`;
+        $1,'informational','reconcile',null,null,null,$2,$2,$3,null,null,$4,
+        null,null,$5)`;
     await first.query("begin");
     const firstDelivery = await first.query<{
       observation_id: string;
@@ -430,6 +437,7 @@ async function main(): Promise<void> {
       duplicateOccurredAt,
       duplicateEvidence,
       id.correlation,
+      fixture.mailboxAddress,
     ]);
     assert.equal(firstDelivery.rows[0]?.outcome, "recorded");
 
@@ -444,6 +452,7 @@ async function main(): Promise<void> {
       duplicateOccurredAt,
       duplicateEvidence,
       id.correlation,
+      fixture.mailboxAddress,
     ]);
     await new Promise((resolve) => setTimeout(resolve, 200));
     const duplicateBlocked = await owner.query<{ blocked: boolean }>(

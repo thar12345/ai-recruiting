@@ -414,6 +414,46 @@ function queryPlan(): Row {
 }
 
 function decisionContext(provider: SeedProvider, ordinal: number): Row {
+  if (provider === "exa" && ordinal === 3) {
+    // The third decision of an Exa run was a confirmed agent batch, so the
+    // export meets a version 5 context whose view is `agent_batch`.
+    return {
+      band: "match",
+      cardOrdinal: ordinal,
+      cardsShown: matchCount,
+      conversationId: randomUUID(),
+      dialogOpenMs: null,
+      dwellMs: null,
+      firstReasonCode: "too_senior",
+      promptVersionId: randomUUID(),
+      proposedActionId: randomUUID(),
+      schemaVersion: 5,
+      source: "agent_proposal",
+      toolCallId: randomUUID(),
+      turnId: randomUUID(),
+      view: "agent_batch",
+    };
+  }
+  if (provider === "exa" && ordinal === 2) {
+    // The second decision of an Exa run was made in the pack side panel, so the
+    // export meets a version 5 context beside the chat's version 3.
+    return {
+      band: "match",
+      cardOrdinal: ordinal,
+      cardsShown: matchCount,
+      conversationId: randomUUID(),
+      dialogOpenMs: 2100,
+      dwellMs: 9000,
+      firstReasonCode: "strong_trajectory",
+      promptVersionId: randomUUID(),
+      proposedActionId: null,
+      schemaVersion: 5,
+      source: "member",
+      toolCallId: randomUUID(),
+      turnId: randomUUID(),
+      view: "pack_panel",
+    };
+  }
   if (provider === "exa") {
     return {
       band: "match",
@@ -850,8 +890,8 @@ async function decide(
   if (matches.length !== matchCount) {
     throw seedError(`${step} matches`, `${String(matches.length)} eligible`);
   }
-  const [first, second] = matches;
-  if (first === undefined || second === undefined) {
+  const [first, second, third] = matches;
+  if (first === undefined || second === undefined || third === undefined) {
     throw seedError(`${step} matches`, "too few");
   }
   const common = (row: Row) => [
@@ -908,17 +948,47 @@ async function decide(
     `${step} reject`,
     `select outcome from private.reject_reviewed_candidate(
        $1,$2,$3,$4,$5,$6,$7,$8,$9::bigint,$10,$11,$12,
-       'standard','too_senior',1,null,null,null,$13::jsonb,null)`,
-    [...common(second), JSON.stringify(decisionContext(provider, 2))],
+       $13::jsonb,null,$14::jsonb,null)`,
+    [
+      ...common(second),
+      JSON.stringify(
+        ["too_senior", "wrong_industry"].map((code) => ({
+          catalogVersion: 1,
+          code,
+          itemId: null,
+          kind: "standard",
+          versionId: null,
+        })),
+      ),
+      JSON.stringify(decisionContext(provider, 2)),
+    ],
   );
   if (rejected[0]?.outcome !== "rejected") {
     throw seedError(`${step} reject`, String(rejected[0]?.outcome));
+  }
+  const decided = [first.result_id, second.result_id];
+  if (provider === "exa") {
+    const batchRejected = await query(
+      client,
+      `${step} batch reject`,
+      `select outcome from private.reject_reviewed_candidate(
+         $1,$2,$3,$4,$5,$6,$7,$8,$9::bigint,$10,$11,$12,
+         'standard','too_senior',1,null,null,null,$13::jsonb,null)`,
+      [...common(third), JSON.stringify(decisionContext(provider, 3))],
+    );
+    if (batchRejected[0]?.outcome !== "rejected") {
+      throw seedError(
+        `${step} batch reject`,
+        String(batchRejected[0]?.outcome),
+      );
+    }
+    decided.push(third.result_id);
   }
   const decisions = await query(
     client,
     `${step} decisions`,
     "select id::text as id from app.review_actions where sourcing_run_result_id = any($1::uuid[]) and action in ('approve','reject') order by id",
-    [[first.result_id, second.result_id]],
+    [decided],
   );
   return {
     approvedResultId: String(first.result_id),

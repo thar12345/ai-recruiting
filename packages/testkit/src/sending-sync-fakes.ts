@@ -17,6 +17,7 @@ import {
   evaluateInboxWarmupGate,
   projectSafeToSendAt,
   type InboxWarmupStatus,
+  type SendingInboxOrigin,
   type SendingPolicy,
 } from "@provena/domain";
 
@@ -67,6 +68,7 @@ export type SendingDomainRow = {
 };
 
 export type SendingInboxRow = {
+  origin: SendingInboxOrigin;
   email: string;
   firstName: string;
   hasSent: boolean;
@@ -77,7 +79,7 @@ export type SendingInboxRow = {
   providerReportedDailyCap: number | null;
   retiredAt: Date | null;
   safeToSendAt: Date | null;
-  sendingDomainId: string;
+  sendingDomainId: string | null;
   sendingInboxId: string;
   slowRampEnabled: boolean;
   title: string;
@@ -110,13 +112,14 @@ export type SendingDomainSeed = Readonly<{
 }>;
 
 export type SendingInboxSeed = Readonly<{
+  origin?: SendingInboxOrigin;
   email: string;
   firstName?: string;
   hasSent?: boolean;
   lastHealthSyncAt?: Date | null;
   lastName?: string;
   retiredAt?: Date | null;
-  sendingDomainId: string;
+  sendingDomainId: string | null;
   sendingInboxId: string;
   title?: string;
   warmupStartedAt?: Date | null;
@@ -193,10 +196,20 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
       });
     }
     for (const seed of options.inboxes) {
-      if (!this.domains.has(seed.sendingDomainId)) {
+      if (seed.origin === "client_connected" && seed.sendingDomainId !== null) {
+        throw new Error(
+          "A client mailbox seed cannot name a purchased domain.",
+        );
+      }
+      if (
+        (seed.origin ?? "provisioned") === "provisioned" &&
+        (seed.sendingDomainId === null ||
+          !this.domains.has(seed.sendingDomainId))
+      ) {
         throw new Error("An inbox seed names a domain that was not seeded.");
       }
       this.inboxes.set(seed.sendingInboxId, {
+        origin: seed.origin ?? "provisioned",
         email: seed.email,
         firstName: seed.firstName ?? "Sample",
         hasSent: seed.hasSent ?? false,
@@ -224,8 +237,12 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
     throw new InMemorySendingSyncStoreError(code, reason);
   }
 
-  #domainOf(inbox: SendingInboxRow): SendingDomainRow {
-    const domain = this.domains.get(inbox.sendingDomainId);
+  #domainOf(inbox: SendingInboxRow): SendingDomainRow | null {
+    if (inbox.origin === "client_connected") return null;
+    const domain =
+      inbox.sendingDomainId === null
+        ? undefined
+        : this.domains.get(inbox.sendingDomainId);
     if (domain === undefined) {
       throw new Error("An inbox row lost its domain.");
     }
@@ -243,8 +260,9 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
         const domain = this.#domainOf(inbox);
         return (
           inbox.retiredAt === null &&
-          domain.retiredAt === null &&
-          observableDomainStatuses.has(domain.status)
+          (domain === null ||
+            (domain.retiredAt === null &&
+              observableDomainStatuses.has(domain.status)))
         );
       })
       .sort((left, right) => {
@@ -258,6 +276,7 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
       .slice(0, query.limit)
       .map((inbox) =>
         Object.freeze({
+          origin: inbox.origin,
           identityRevision: "1",
           email: inbox.email,
           firstName: inbox.firstName,
@@ -300,30 +319,41 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
     const inbox = this.inboxes.get(write.sendingInboxId);
     if (inbox === undefined) this.#refuse("query_failed", "inbox_not_found");
     const domain = this.#domainOf(inbox);
+    if (write.origin !== inbox.origin)
+      this.#refuse("query_failed", "invalid_input");
     if (inbox.retiredAt !== null || inbox.warmupStatus === "retired") {
       this.#refuse("query_failed", "inbox_retired");
     }
     if (
-      domain.retiredAt !== null ||
-      !observableDomainStatuses.has(domain.status)
+      domain !== null &&
+      (domain.retiredAt !== null ||
+        !observableDomainStatuses.has(domain.status))
     ) {
       this.#refuse("query_failed", "domain_not_observed");
     }
 
-    const gateOpen = evaluateInboxWarmupGate(
-      {
-        healthScore: write.warmupHealthScore,
-        warmupStartedAt: write.warmupStartedAt,
-      },
-      this.#policy,
-      write.observedAt,
-    ).ready;
+    const gateOpen =
+      inbox.origin === "client_connected"
+        ? write.healthStatus === "healthy" &&
+          !write.setupPending &&
+          !write.slowRampEnabled &&
+          write.providerReportedDailyCap !== null
+        : evaluateInboxWarmupGate(
+            {
+              healthScore: write.warmupHealthScore,
+              warmupStartedAt: write.warmupStartedAt,
+            },
+            this.#policy,
+            write.observedAt,
+          ).ready;
     const storedStatus: InboxWarmupStatus =
-      write.warmupStatus === "warming" && gateOpen
-        ? "ready"
-        : write.warmupStatus === "ready" && !gateOpen
-          ? "warming"
-          : write.warmupStatus;
+      inbox.origin === "client_connected" && !gateOpen
+        ? "failed"
+        : write.warmupStatus === "warming" && gateOpen
+          ? "ready"
+          : write.warmupStatus === "ready" && !gateOpen
+            ? "warming"
+            : write.warmupStatus;
 
     inbox.warmupStatus = storedStatus;
     inbox.healthStatus = write.healthStatus;
@@ -347,6 +377,7 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
           ? "warming"
           : "provisioning";
     if (
+      domain !== null &&
       lifecyclePosition(targetDomainStatus) > lifecyclePosition(domain.status)
     ) {
       domain.status = targetDomainStatus;
@@ -354,7 +385,7 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
     }
 
     return Object.freeze({
-      domainStatus: domain.status,
+      domainStatus: domain?.status ?? null,
       inboxStatus: storedStatus,
     });
   };

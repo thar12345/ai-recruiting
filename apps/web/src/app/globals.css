@@ -6,22 +6,33 @@
 
 @theme inline {
   --font-heading: var(--font-sans);
+  /*
+   * The root layout imports both Fontsource stylesheets, which cover Latin and
+   * Latin Extended through unicode-range. The full Fraunces file carries the
+   * SOFT and WONK axes the landing page's headlines set.
+   */
   --font-sans:
-    "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui,
-    sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-    "Noto Color Emoji";
+    "Figtree Variable", ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  /* Page, display and brand titles, set like the landing page's headlines. */
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-display--font-variation-settings: "SOFT" 100, "WONK" 0;
+  --text-hero-title: 2.75rem;
+  --text-hero-title--line-height: 1.15;
   --text-display-title: 1.875rem;
   --text-display-title--line-height: 1.2;
   --text-brand-title: 1.25rem;
   --text-brand-title--line-height: 1.3;
   --text-overlay-title: 1rem;
   --text-overlay-title--line-height: 1.3;
-  --text-page-title: 1.125rem;
-  --text-page-title--line-height: 1.3;
+  --text-page-title: 1.5rem;
+  --text-page-title--line-height: 1.2;
   --text-section-title: 0.875rem;
   --text-section-title--line-height: 1.4;
   --text-body: 0.8125rem;
   --text-body--line-height: 1.45;
+  --text-reading: 1rem;
+  --text-reading--line-height: 1.55;
   --text-control: 0.78125rem;
   --text-control--line-height: 1.45;
   --text-card-title: 0.78125rem;
@@ -36,11 +47,53 @@
   --text-sm--line-height: 1.45;
   --text-xs: 0.71875rem;
   --text-xs--line-height: 1.45;
-  --tracking-page-title: -0.01em;
+  --font-v2-sans:
+    var(--font-figtree), ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-v2-serif: var(--font-fraunces), Georgia, serif;
+  --font-v2-serif--font-variation-settings: "SOFT" 100, "WONK" 0;
+  --font-weight-v2-light: 350;
+  --text-v2-page-title: 2.5rem;
+  --text-v2-page-title--line-height: 1.1;
+  --text-v2-section-title: 1.375rem;
+  --text-v2-section-title--line-height: 1.2;
+  --text-v2-figure: 2.75rem;
+  --text-v2-figure--line-height: 1.05;
+  --text-v2-figure-compact: 2.125rem;
+  --text-v2-figure-compact--line-height: 1.1;
+  --text-v2-wordmark: 1.5rem;
+  --text-v2-wordmark--line-height: 1;
+  --text-v2-body: 0.875rem;
+  --text-v2-body--line-height: 1.45;
+  --text-v2-small: 0.8125rem;
+  --text-v2-small--line-height: 1.45;
+  --text-v2-label: 0.75rem;
+  --text-v2-label--line-height: 1.4;
+  --text-v2-mono: 0.78125rem;
+  --text-v2-mono--line-height: 1.45;
+  --tracking-page-title: -0.015em;
   --tracking-display-title: -0.025em;
   --tracking-table-heading: 0.06em;
   /* Wider than 768px: Triage's list and thread sit side by side (\`split:\`). */
   --breakpoint-split: 48.0625rem;
+  --color-v2-surface: var(--v2-surface);
+  --color-v2-foreground: var(--v2-foreground);
+  --color-v2-muted-foreground: var(--v2-muted-foreground);
+  --color-v2-subtle: var(--v2-subtle);
+  --color-v2-table-header: var(--v2-table-header);
+  --color-v2-border: var(--v2-border);
+  --color-v2-input: var(--v2-input);
+  --color-v2-track: var(--v2-track);
+  --color-v2-track-foreground: var(--v2-track-foreground);
+  --color-v2-accent: var(--v2-accent);
+  --color-v2-accent-hover: var(--v2-accent-hover);
+  --color-v2-accent-foreground: var(--v2-accent-foreground);
+  --color-v2-accent-tint: var(--v2-accent-tint);
+  --color-v2-warning-tint: var(--v2-warning-tint);
+  --color-v2-warning-foreground: var(--v2-warning-foreground);
+  --color-v2-error: var(--v2-error);
+  --color-v2-chart-1: var(--v2-chart-1);
+  --color-v2-chart-2: var(--v2-chart-2);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -93,6 +146,11 @@
  * Semantic type utilities use a `type-` prefix so class merging never
  * mistakes their font-size role for a `text-*` colour utility.
  */
+@utility type-hero-title {
+  font-size: var(--text-hero-title);
+  line-height: var(--text-hero-title--line-height);
+}
+
 @utility type-display-title {
   font-size: var(--text-display-title);
   line-height: var(--text-display-title--line-height);
@@ -123,6 +181,11 @@
   line-height: var(--text-body--line-height);
 }
 
+@utility type-reading {
+  font-size: var(--text-reading);
+  line-height: var(--text-reading--line-height);
+}
+
 @utility type-control {
   font-size: var(--text-control);
   line-height: var(--text-control--line-height);
@@ -148,173 +211,194 @@
   line-height: var(--text-table-heading--line-height);
 }
 
+/*
+ * The UI refresh under /v2 sets its serif roles' family and weight with the
+ * size, so merging classes never drops one of them: Tailwind Merge reads
+ * \`font-v2-light\` as a font family and would discard \`font-v2-serif\`.
+ */
+@utility type-v2-page-title {
+  @apply font-v2-serif font-v2-light;
+  font-size: var(--text-v2-page-title);
+  line-height: var(--text-v2-page-title--line-height);
+}
+
+@utility type-v2-section-title {
+  @apply font-v2-serif font-normal;
+  font-size: var(--text-v2-section-title);
+  line-height: var(--text-v2-section-title--line-height);
+}
+
+@utility type-v2-figure {
+  @apply font-v2-serif font-v2-light;
+  font-size: var(--text-v2-figure);
+  line-height: var(--text-v2-figure--line-height);
+}
+
+@utility type-v2-figure-compact {
+  @apply font-v2-serif font-v2-light;
+  font-size: var(--text-v2-figure-compact);
+  line-height: var(--text-v2-figure-compact--line-height);
+}
+
+@utility type-v2-wordmark {
+  @apply font-v2-serif font-normal;
+  font-size: var(--text-v2-wordmark);
+  line-height: var(--text-v2-wordmark--line-height);
+}
+
+@utility type-v2-body {
+  font-size: var(--text-v2-body);
+  line-height: var(--text-v2-body--line-height);
+}
+
+@utility type-v2-small {
+  font-size: var(--text-v2-small);
+  line-height: var(--text-v2-small--line-height);
+}
+
+@utility type-v2-label {
+  font-size: var(--text-v2-label);
+  line-height: var(--text-v2-label--line-height);
+}
+
+@utility type-v2-mono {
+  font-size: var(--text-v2-mono);
+  line-height: var(--text-v2-mono--line-height);
+}
+
 :root {
   color-scheme: light;
   --sidebar-width: 11.75rem;
   --sidebar-width-mobile: 18rem;
   --sidebar-width-icon: 3rem;
-  --background: #faf9f7;
-  --foreground: #1c1917;
+  --background: #f8fafb;
+  --foreground: #0e1c2a;
   --card: #ffffff;
-  --card-foreground: #1c1917;
+  --card-foreground: #0e1c2a;
   --popover: #ffffff;
-  --popover-foreground: #1c1917;
-  --primary: #96693f;
-  --primary-hover: #85592f;
+  --popover-foreground: #0e1c2a;
+  --primary: #315970;
+  --primary-hover: #244457;
   --primary-foreground: #ffffff;
-  --secondary: #f3f1ec;
-  --secondary-foreground: #1c1917;
+  --secondary: #f2f5f6;
+  --secondary-foreground: #0e1c2a;
   --secondary-hover: color-mix(
     in oklch,
     var(--secondary),
     var(--foreground) 5%
   );
-  --muted: #f3f1ec;
-  --muted-foreground: #686158;
-  --accent: #f0e6d9;
-  --accent-foreground: #7d5633;
+  --muted: #f2f5f6;
+  --muted-foreground: #4e616c;
+  --accent: #e6eef2;
+  --accent-foreground: #244457;
   --destructive: #a03830;
   --success: #2f6338;
   --success-foreground: #ffffff;
-  --warning: #82550c;
+  --warning: #8a4b00;
   --warning-foreground: #ffffff;
-  --info: #3b638f;
+  --info: #364b58;
   --info-foreground: #ffffff;
-  --border: #e8e4dd;
-  --input: #d8d3ca;
-  --ring: #96693f;
-  --chart-1: #e8d9c9;
-  --chart-2: #c99a6b;
-  --chart-3: #96693f;
-  --chart-4: #6f4c2e;
-  --chart-5: #383026;
+  --border: #d6e1e6;
+  --input: #c4d3db;
+  --ring: #315970;
+  --chart-1: #c9e0eb;
+  --chart-2: #8fb3c7;
+  --chart-3: #5a8199;
+  --chart-4: #315970;
+  --chart-5: #19323e;
   --radius: 0.625rem;
-  --sidebar: #211d18;
-  --sidebar-foreground: #cfc7ba;
-  --sidebar-primary: #96693f;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #383026;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #383026;
-  --sidebar-ring: #e8b98a;
+  --sidebar: #0e1c2a;
+  --sidebar-foreground: #c4d3db;
+  --sidebar-primary: #b5d4e4;
+  --sidebar-primary-foreground: #0e1c2a;
+  --sidebar-accent: #19323e;
+  --sidebar-accent-foreground: #f6f9fa;
+  --sidebar-border: #19323e;
+  --sidebar-ring: #b5d4e4;
+  /* The /v2 preview's palette. */
+  --v2-surface: #ffffff;
+  --v2-foreground: #171816;
+  --v2-muted-foreground: #555751;
+  --v2-subtle: #f6f5f2;
+  --v2-table-header: #faf9f6;
+  --v2-border: #e2e0db;
+  --v2-input: #d3d1cb;
+  --v2-track: #efeee9;
+  --v2-track-foreground: #3f413c;
+  --v2-accent: #2a3b26;
+  --v2-accent-hover: #1d2a1a;
+  --v2-accent-foreground: #ffffff;
+  --v2-accent-tint: #e7ece4;
+  --v2-warning-tint: oklch(94.75% 0.0243 77.46);
+  --v2-warning-foreground: oklch(44.08% 0.1022 61.22);
+  --v2-error: #a03830;
+  --v2-chart-1: #3f7a2e;
+  --v2-chart-2: #7b5bc4;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #171411;
-  --foreground: #f5f1eb;
-  --card: #211d18;
-  --card-foreground: #f5f1eb;
-  --popover: #2c2620;
-  --popover-foreground: #f5f1eb;
-  --primary: #c28b59;
-  --primary-hover: #e8b98a;
-  --primary-foreground: #171411;
-  --secondary: #383026;
-  --secondary-foreground: #f5f1eb;
+  --background: #0b1620;
+  --foreground: #f6f9fa;
+  --card: #0e1c2a;
+  --card-foreground: #f6f9fa;
+  --popover: #12232f;
+  --popover-foreground: #f6f9fa;
+  --primary: #b5d4e4;
+  --primary-hover: #c9e0eb;
+  --primary-foreground: #0b1620;
+  --secondary: #19323e;
+  --secondary-foreground: #f6f9fa;
   --secondary-hover: color-mix(
     in oklch,
     var(--secondary),
     var(--foreground) 5%
   );
-  --muted: #2c2620;
-  --muted-foreground: #b8afa3;
-  --accent: #4a3b2d;
-  --accent-foreground: #f5f1eb;
+  --muted: #13232f;
+  --muted-foreground: #a9bcc7;
+  --accent: #19323e;
+  --accent-foreground: #f6f9fa;
   --destructive: #df8a82;
   --success: #8bc991;
-  --success-foreground: #171411;
-  --warning: #e2b75f;
-  --warning-foreground: #171411;
-  --info: #8fb5e5;
-  --info-foreground: #171411;
-  --border: #403931;
-  --input: #4b4238;
-  --ring: #c28b59;
-  --chart-1: #edc79f;
-  --chart-2: #c28b59;
-  --chart-3: #96693f;
-  --chart-4: #6f4c2e;
-  --chart-5: #4a3b2d;
-  --sidebar: #100e0c;
-  --sidebar-foreground: #e8e2d8;
-  --sidebar-primary: #c28b59;
-  --sidebar-primary-foreground: #171411;
-  --sidebar-accent: #383026;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #383026;
-  --sidebar-ring: #e8b98a;
-}
-
-/*
- * The root layout names the deployment's accent so people can tell which
- * environment they are in: staging keeps the base gold above, production is
- * purple and local development is blue. Each accent recolours every gold token,
- * including the warning status and chart ramp, and overrides the same tokens
- * in both modes; `:root.dark` outranks the light override in dark mode.
- */
-:root[data-environment-accent="production"] {
-  --primary: #7a50a8;
-  --primary-hover: #683f95;
-  --accent: #ebe3f3;
-  --accent-foreground: #5f3b87;
-  --ring: #7a50a8;
-  --sidebar-primary: #7a50a8;
-  --sidebar-ring: #c8aee6;
-  --warning: #6b3d99;
-  --chart-1: #e3d6f1;
-  --chart-2: #a985d2;
-  --chart-3: #7a50a8;
-  --chart-4: #573880;
-  --chart-5: #2f2240;
-}
-
-:root.dark[data-environment-accent="production"] {
-  --primary: #b28cdc;
-  --primary-hover: #cfb4ee;
-  --accent: #3d3049;
-  --accent-foreground: #f5f1eb;
-  --ring: #b28cdc;
-  --sidebar-primary: #b28cdc;
-  --sidebar-ring: #cfb4ee;
-  --warning: #c9a6ef;
-  --chart-1: #d8c3f0;
-  --chart-2: #b28cdc;
-  --chart-3: #7a50a8;
-  --chart-4: #573880;
-  --chart-5: #3d3049;
-}
-
-:root[data-environment-accent="local"] {
-  --primary: #3c66a3;
-  --primary-hover: #2f5690;
-  --accent: #e1e9f4;
-  --accent-foreground: #2f5287;
-  --ring: #3c66a3;
-  --sidebar-primary: #3c66a3;
-  --sidebar-ring: #9fc0ea;
-  --warning: #2d5a94;
-  --chart-1: #d6e2f2;
-  --chart-2: #7fa3d6;
-  --chart-3: #3c66a3;
-  --chart-4: #2b4b7a;
-  --chart-5: #1f2d40;
-}
-
-:root.dark[data-environment-accent="local"] {
-  --primary: #7ea8df;
-  --primary-hover: #a8c6ee;
-  --accent: #2b3a4c;
-  --accent-foreground: #f5f1eb;
-  --ring: #7ea8df;
-  --sidebar-primary: #7ea8df;
-  --sidebar-ring: #a8c6ee;
-  --warning: #9cc2f2;
-  --chart-1: #c4d7f2;
-  --chart-2: #7ea8df;
-  --chart-3: #3c66a3;
-  --chart-4: #2b4b7a;
-  --chart-5: #2b3a4c;
+  --success-foreground: #0b1620;
+  --warning: #e8b465;
+  --warning-foreground: #0b1620;
+  --info: #9fb8c6;
+  --info-foreground: #0b1620;
+  --border: #24404f;
+  --input: #4e6a7a;
+  --ring: #b5d4e4;
+  --chart-1: #e6eef2;
+  --chart-2: #b5d4e4;
+  --chart-3: #7fa3b8;
+  --chart-4: #4d7790;
+  --chart-5: #2b4a5c;
+  --sidebar: #08121b;
+  --sidebar-foreground: #c4d3db;
+  --sidebar-primary: #b5d4e4;
+  --sidebar-primary-foreground: #0b1620;
+  --sidebar-accent: #19323e;
+  --sidebar-accent-foreground: #f6f9fa;
+  --sidebar-border: #19323e;
+  --sidebar-ring: #c9e0eb;
+  --v2-surface: #000000;
+  --v2-foreground: #f4f4f5;
+  --v2-muted-foreground: #a1a1aa;
+  --v2-subtle: #0b0b0d;
+  --v2-table-header: #111113;
+  --v2-border: #2d2d32;
+  --v2-input: #4a4a50;
+  --v2-track: #202023;
+  --v2-track-foreground: #d4d4d8;
+  --v2-accent: #a9c79c;
+  --v2-accent-hover: #bfd8b3;
+  --v2-accent-foreground: #000000;
+  --v2-accent-tint: #233020;
+  --v2-warning-tint: oklch(29.81% 0.0421 73.76);
+  --v2-warning-foreground: oklch(84.77% 0.0901 74.86);
+  --v2-error: #ec9a91;
+  --v2-chart-1: #5fa548;
+  --v2-chart-2: #9a80e0;
 }
 
 @layer base {

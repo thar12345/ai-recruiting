@@ -34,6 +34,7 @@ describe("provider-free browser launch admission", () => {
     expect(webServer.env).toMatchObject({
       CONTACT_ENRICHMENT_ENABLED: "",
       CRUSTDATA_API_KEY: "",
+      HEYREACH_MANUAL_REPLY_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       OPENAI_API_KEY: "",

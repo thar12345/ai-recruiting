@@ -22,7 +22,7 @@
 -- `lock_triage_link_scope`; a single-session suite can only show the second
 -- arriving after the first. The concurrency verifier covers the race.
 begin;
-select plan(52);
+select plan(53);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -361,8 +361,12 @@ select pg_temp.unmatched('u7', pg_temp.mailbox(7), 'personal.u7@elsewhere.test')
 select pg_temp.unmatched('u8', pg_temp.mailbox(8), 'personal.u8@elsewhere.test');
 select pg_temp.unmatched('u9', pg_temp.mailbox(9), 'personal.u9@elsewhere.test');
 select pg_temp.unmatched('u10', pg_temp.mailbox(1), 'not-a-candidate@elsewhere.test');
-select pg_temp.unmatched('unrouted', 'nobody@unrouted.example.test', 'stray@elsewhere.test');
+select pg_temp.unmatched('unrouted', pg_temp.mailbox(1), 'stray@elsewhere.test');
 set local role provena_migrator;
+
+-- Retained legacy rows can lack mailbox linkage; current admission requires a known inbox.
+update app.message_participants set sending_inbox_id = null, actor_kind = 'system'
+where role = 'to' and message_id = pg_temp.m('unrouted');
 
 -- Intake accepts slot 6's unmatched reply before anyone links it, and slot 5's
 -- matched reply (moving that candidacy to replied), at the generations Sending wrote.
@@ -888,7 +892,7 @@ select ok(
   pg_temp.dv('ds-10-replay', 'was_replayed') = 'true'
   and pg_temp.dv('ds-10-replay', 'edge_case_id') = pg_temp.dv('ds-10', 'edge_case_id')
   and pg_temp.dv('ds-10-again', 'outcome') = 'already_dismissed'
-  and pg_temp.dv('ln-dismissed', 'outcome') = 'thread_closed'
+  and pg_temp.dv('ln-dismissed', 'outcome') = 'membership_not_eligible'
   and (select pg_catalog.count(*) = 1 from app.triage_edge_cases where reply_message_id = pg_temp.m('u10')),
   'a replay returns the same record, a second Dismiss finds it dismissed, and a dismissed reply cannot be linked');
 select ok(exists(select 1 from app.audit_events
@@ -929,6 +933,20 @@ select is(pg_temp.dv('reopen-10-again', 'outcome') || ',' || pg_temp.dv('reopen-
 select throws_ok(
   'select * from private.reopen_dismissed_unmatched_reply(null, ''14200000-0000-4000-8000-000000000900'')',
   '22023', null, 'the operator reopen refuses a missing thread id as invalid input');
+
+savepoint operator_relink_test;
+select pg_temp.keep_thread('cu10-reopened', pg_temp.k('cu10'));
+set local role provena_web;
+insert into tr select 'ln-after-operator-reopen', to_jsonb(r) from private.link_unmatched_reply(
+  pg_temp.tid(11), pg_temp.tid(1), pg_temp.m('u10'), pg_temp.s(1, 'candidacy_id'),
+  pg_temp.kn('cu10-reopened'), pg_temp.tid(5313), pg_temp.tid(900), false) as r;
+set local role provena_migrator;
+select ok(pg_temp.dv('ln-after-operator-reopen', 'outcome') = 'linked'
+  and exists(select 1 from app.triage_edge_cases where reply_message_id = pg_temp.m('u10')
+    and type = 'not_a_candidate' and status = 'resolved'),
+  'an explicit operator reopen restores link eligibility while retaining the dismissal audit record');
+rollback to savepoint operator_relink_test;
+release savepoint operator_relink_test;
 
 -- ---------------------------------------------------------------------------
 -- Not interested on a linked thread

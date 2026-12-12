@@ -64,7 +64,7 @@ export interface SendingInboundHistoryReducer {
   ) => Promise<
     | Readonly<{
         observationPersisted: boolean;
-        outcome: "applied" | "durably_unresolved";
+        outcome: "applied" | "durably_unresolved" | "ignored";
       }>
     | Readonly<{ errorCode: string; outcome: "incomplete" | "rejected" }>
   >;

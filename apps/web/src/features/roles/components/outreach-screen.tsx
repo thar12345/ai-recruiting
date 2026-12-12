@@ -1,5 +1,6 @@
 "use client";
 
+import type { ClientMailboxesData } from "@/features/outreach/client-mailbox-view";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -47,6 +48,10 @@ import type { CampaignSendingStateData } from "@/features/outreach/campaign-send
 import { withSendingSetupMailboxes } from "@/features/outreach/campaign-sending-state-view-model";
 import type { RoleLifecycleStatus } from "@provena/domain";
 
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { LinkedInSequenceCard } from "@/features/outreach/components/linkedin-sequence-card";
+import type { LinkedInSequenceData } from "@/features/outreach/linkedin-sequence-view";
+
 export type OutreachDialog = "order";
 
 export type OutreachScreenProps = {
@@ -66,13 +71,24 @@ export type OutreachScreenProps = {
   campaignSending?: CampaignSendingStateData;
   mailboxHealth?: RoleMailboxHealthView;
   members: ReactNode;
+  clientMailboxes?: ClientMailboxesData;
+  linkedin?: LinkedInSequenceData;
+  linkedinSetup?: ReactNode;
+  linkedinControls?: ReactNode;
+  /** The channel tab shown first; a LinkedIn reconnect link opens LinkedIn. */
+  initialChannel?: "email" | "linkedin";
+  roleId?: string;
 };
 
 function SendingSetup({
   dialog,
   roleArchived,
   sending,
+  clientMailboxes,
+  companySlug,
 }: {
+  clientMailboxes: ClientMailboxesData | undefined;
+  companySlug: string;
   dialog: OutreachDialog | undefined;
   roleArchived: boolean;
   sending: OutreachSendingData;
@@ -81,6 +97,8 @@ function SendingSetup({
   if (sending.status === "not_found") return <SendingSetupMissingRoleCard />;
   return (
     <SendingSetupCard
+      clientMailboxes={clientMailboxes ?? { status: "unavailable" }}
+      companySlug={companySlug}
       openOrderDialog={dialog === "order"}
       roleArchived={roleArchived}
       view={sending.view}
@@ -200,6 +218,12 @@ export function OutreachScreen({
   companySlug,
   dialog,
   members,
+  clientMailboxes,
+  linkedin,
+  linkedinSetup,
+  linkedinControls,
+  initialChannel = "email",
+  roleId,
   roleStatus,
   roleTitle,
   sequence,
@@ -236,41 +260,76 @@ export function OutreachScreen({
         {t("title")}
       </h2>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-        <SendingSetup
-          dialog={dialog}
-          roleArchived={roleArchived}
-          sending={sending}
-        />
-        <Sequence
-          campaignControlsRuntimeAvailable={campaignControlsRuntimeAvailable}
-          preview={preview}
-          sequence={sequence}
-        />
-        {members}
-        <Launch
-          campaignControlsRuntimeAvailable={campaignControlsRuntimeAvailable}
-          campaignSending={campaignSending}
-          control={control}
-          roleArchived={roleArchived}
-          sending={sending}
-        />
-        {sending.status === "ready" &&
-        (sending.view.state === "live" || sending.view.state === "paused") ? (
-          <MailboxHealth
-            block={mailboxHealth}
-            runtimeAvailable={campaignControlsRuntimeAvailable}
-          />
-        ) : null}
-        {/* A campaign that has been launched is the point at which every send
+        <Tabs defaultValue={initialChannel}>
+          <TabsList aria-label={t("title")}>
+            <TabsTrigger value="email">{t("linkedin.emailTab")}</TabsTrigger>
+            <TabsTrigger value="linkedin">{t("linkedin.tab")}</TabsTrigger>
+          </TabsList>
+          <TabsContent
+            value="email"
+            keepMounted
+            className="flex flex-col gap-4"
+          >
+            <SendingSetup
+              dialog={dialog}
+              roleArchived={roleArchived}
+              sending={sending}
+              clientMailboxes={clientMailboxes}
+              companySlug={companySlug}
+            />
+            <Sequence
+              campaignControlsRuntimeAvailable={
+                campaignControlsRuntimeAvailable
+              }
+              preview={preview}
+              sequence={sequence}
+            />
+            <Launch
+              campaignControlsRuntimeAvailable={
+                campaignControlsRuntimeAvailable
+              }
+              campaignSending={campaignSending}
+              control={control}
+              roleArchived={roleArchived}
+              sending={sending}
+            />
+            {sending.status === "ready" &&
+            (sending.view.state === "live" ||
+              sending.view.state === "paused") ? (
+              <MailboxHealth
+                block={mailboxHealth}
+                runtimeAvailable={campaignControlsRuntimeAvailable}
+              />
+            ) : null}
+            {/* A campaign that has been launched is the point at which every send
             is checked against the Company's list, so the rule is stated where
             it starts to bite — paused included, since a resume sends again. */}
-        {sending.status === "ready" &&
-        (sending.view.state === "live" || sending.view.state === "paused") ? (
-          <SuppressionCard
-            companyName={companyName}
-            companySlug={companySlug}
-          />
-        ) : null}
+            {sending.status === "ready" &&
+            (sending.view.state === "live" ||
+              sending.view.state === "paused") ? (
+              <SuppressionCard
+                companyName={companyName}
+                companySlug={companySlug}
+              />
+            ) : null}
+          </TabsContent>
+          <TabsContent
+            value="linkedin"
+            keepMounted
+            className="flex flex-col gap-4"
+          >
+            {linkedinSetup}
+            {linkedinControls}
+            <LinkedInSequenceCard
+              data={linkedin ?? { status: "unavailable" }}
+              roleId={roleId ?? ""}
+              roleTitle={roleTitle}
+              companyName={companyName}
+              archived={roleArchived}
+            />
+          </TabsContent>
+        </Tabs>
+        {members}
       </div>
     </section>
   );

@@ -286,7 +286,7 @@ export async function verifyAgentJobWatchConcurrency(
       const begun = await first.query<Outcome>(
         `select outcome from private.begin_agent_tool_call(
            $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::text,
-           'sourcing_run_search', 1, 'spend', 'none', '{}'::jsonb)`,
+           'sourcing_propose_search', 1, 'spend', 'none', '{}'::jsonb)`,
         [
           memberId,
           authUserId,

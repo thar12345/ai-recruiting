@@ -14,6 +14,12 @@ type ProposalCardShellProps = Readonly<{
   children?: ReactNode;
   /** Where Confirm and Dismiss go; empty until a proposal can be confirmed. */
   actions?: ReactNode;
+  /** Where the status of the proposal sits, beside the heading. */
+  badge?: ReactNode;
+  /** The heading when the proposal is not the generic "Proposed action". */
+  heading?: string | undefined;
+  /** A kind that says where it stands in its own words draws no waiting line. */
+  hideWaitingLine?: boolean;
   /**
    * `ended` draws the change and how it ended, with no line saying it is
    * waiting; the caller says what happened in its children.
@@ -29,7 +35,10 @@ type ProposalCardShellProps = Readonly<{
  */
 export function ProposalCardShell({
   actions,
+  badge,
   children,
+  heading,
+  hideWaitingLine = false,
   state,
 }: ProposalCardShellProps) {
   const t = useTranslations("Product.Chat");
@@ -43,9 +52,18 @@ export function ProposalCardShell({
       role="group"
       size="sm"
     >
-      <p className="type-card-title font-semibold" id={headingId}>
-        {t("proposal.heading")}
-      </p>
+      {badge === undefined ? (
+        <p className="type-reading font-semibold" id={headingId}>
+          {heading ?? t("proposal.heading")}
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="type-reading font-semibold" id={headingId}>
+            {heading ?? t("proposal.heading")}
+          </p>
+          {badge}
+        </div>
+      )}
       {state === "loading" ? (
         <div className="flex flex-col gap-2" role="status">
           <span className="sr-only">{t("toolResult.loading")}</span>
@@ -74,10 +92,12 @@ export function ProposalCardShell({
       {state === "pending" ? (
         <>
           {children}
-          <p className="flex items-center gap-1.5 type-caption text-muted-foreground">
-            <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
-            {t("proposal.waiting")}
-          </p>
+          {hideWaitingLine ? null : (
+            <p className="flex items-center gap-1.5 type-body text-muted-foreground">
+              <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
+              {t("proposal.waiting")}
+            </p>
+          )}
           {actions === undefined ? null : (
             <div className="flex flex-wrap gap-2">{actions}</div>
           )}

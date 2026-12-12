@@ -1309,7 +1309,7 @@ const decisionContextKeysV3 = Object.freeze([
   "firstReasonCode",
 ] as const);
 
-/** Version 3 and 4 ids that are pseudonymised, and the scope each belongs to. */
+/** Version 3, 4 and 5 ids that are pseudonymised, and the scope each belongs to. */
 const decisionContextPseudonymScopesV3: Readonly<
   Record<string, TrainingDatasetEntityScope>
 > = Object.freeze({ promptVersionId: "prompt_version", turnId: "turn" });
@@ -1330,6 +1330,24 @@ function hasKnownDecisionProvenanceV4(json: Record<string, unknown>): boolean {
   return source === "member" && proposedActionId === null;
 }
 
+/**
+ * Version 5 (the pack panel) adds the conversation and the tool call to the
+ * version 4 shape. Like the proposal id, neither is exported: they link a label
+ * to the chat's own rows. They are still checked, so a version 5 value of a
+ * shape this export has not learned fails instead of being exported as if it
+ * were version 3.
+ */
+function hasKnownDecisionProvenanceV5(json: Record<string, unknown>): boolean {
+  const { conversationId, toolCallId } = json;
+  return (
+    hasKnownDecisionProvenanceV4(json) &&
+    typeof conversationId === "string" &&
+    uuidPattern.test(conversationId) &&
+    typeof toolCallId === "string" &&
+    uuidPattern.test(toolCallId)
+  );
+}
+
 function isScalar(value: unknown): value is string | number | null {
   return (
     value === null ||
@@ -1342,9 +1360,11 @@ function isScalar(value: unknown): value is string | number | null {
  * `review_actions.decision_context_json` reduced to its closed v1 (11 keys),
  * v2 (13 keys) or v3 (10 keys, the chat) shape. A v4 context (the chat, with
  * its source and proposal) exports as the v3 keys with its own
- * `schemaVersion`, and drops `source` and `proposedActionId`. A v3 or v4
- * `turnId` and `promptVersionId` are pseudonymised under the `turn` and
- * `prompt_version` scopes. A missing context stays null. Anything else, an unknown
+ * `schemaVersion`, and drops `source` and `proposedActionId`. A v5 context
+ * (the pack panel) exports the same way with `view: "pack_panel"` kept, and
+ * also drops `conversationId` and `toolCallId`. A v3, v4 or v5 `turnId` and
+ * `promptVersionId` are pseudonymised under the `turn` and `prompt_version`
+ * scopes. A missing context stays null. Anything else, an unknown
  * `schemaVersion`, a missing key or a known key holding a non-scalar, throws
  * `unrecognized_decision_context`: the database check makes that unreachable,
  * so a hit means a new shape this export has not learned, and exporting it as
@@ -1366,7 +1386,9 @@ export function filterTrainingDatasetDecisionContext(
           ? decisionContextKeysV3
           : json.schemaVersion === 4 && hasKnownDecisionProvenanceV4(json)
             ? decisionContextKeysV3
-            : null;
+            : json.schemaVersion === 5 && hasKnownDecisionProvenanceV5(json)
+              ? decisionContextKeysV3
+              : null;
   if (keys === null) throw new TypeError("unrecognized_decision_context");
   const context: Record<string, string | number | null> = {};
   for (const key of keys) {
@@ -1375,7 +1397,9 @@ export function filterTrainingDatasetDecisionContext(
       throw new TypeError("unrecognized_decision_context");
     }
     const scope =
-      json.schemaVersion === 3 || json.schemaVersion === 4
+      json.schemaVersion === 3 ||
+      json.schemaVersion === 4 ||
+      json.schemaVersion === 5
         ? decisionContextPseudonymScopesV3[key]
         : undefined;
     if (scope === undefined) {
@@ -1413,10 +1437,13 @@ function positiveInteger(value: unknown): number | null {
 /**
  * `feedback_events.structured_feedback_json` reduced to codes and ids:
  * `schemaVersion, sourceKind, sourceCode, sourceCatalogVersion, sourceItemId,
- * sourceVersionId, tags, reasonCodes`, each present only when the source
- * carries it. Brain item and version ids are pseudonymised; `sourceText`,
- * `note`, `sourceStableKey`, `reasonLabels` and any other key are dropped, and
- * a value that is not a code is nulled.
+ * sourceVersionId, reasons, tags, reasonCodes`, each present only when the
+ * source carries it. `reasons`, the picks of a version 2 rejection in pick
+ * order, keeps each pick's `kind, code, catalogVersion, itemId, versionId`.
+ * Brain item and version ids are pseudonymised, in `reasons` as at the top
+ * level; `sourceText`, `note`, `sourceStableKey`, `reasonLabels`, a pick's
+ * `stableKey` and `text`, and any other key are dropped, and a value that is
+ * not a code is nulled.
  */
 export function filterTrainingDatasetStructuredFeedback(
   json: unknown,
@@ -1431,6 +1458,20 @@ export function filterTrainingDatasetStructuredFeedback(
     typeof value === "string" && uuidPattern.test(value)
       ? pseudonymize(scope, value)
       : null;
+  const reasonPicks = (value: unknown): readonly unknown[] | null => {
+    if (!Array.isArray(value)) return null;
+    return Object.freeze(
+      value.filter(isRecord).map((pick) =>
+        Object.freeze({
+          kind: feedbackCode(pick.kind),
+          code: feedbackCode(pick.code),
+          catalogVersion: positiveInteger(pick.catalogVersion),
+          itemId: pseudonymOrNull("brain_item", pick.itemId),
+          versionId: pseudonymOrNull("brain_version", pick.versionId),
+        }),
+      ),
+    );
+  };
   const projections: readonly (readonly [
     string,
     (value: unknown) => unknown,
@@ -1441,6 +1482,7 @@ export function filterTrainingDatasetStructuredFeedback(
     ["sourceCatalogVersion", positiveInteger],
     ["sourceItemId", (value) => pseudonymOrNull("brain_item", value)],
     ["sourceVersionId", (value) => pseudonymOrNull("brain_version", value)],
+    ["reasons", reasonPicks],
     ["tags", feedbackCodes],
     ["reasonCodes", feedbackCodes],
   ];

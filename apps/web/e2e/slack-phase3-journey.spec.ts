@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import english from "../messages/en.json";
 import { expect, test } from "./authenticated-test";
+import { expectHydrated } from "./hydration";
 import { driveSlackJourney } from "./slack-phase1-journey-fixture";
 import { driveSlackPhase2Journey } from "./slack-phase2-journey-fixture";
 import { deliverSyntheticIntro } from "./slack-phase3-intro-fixture";
@@ -205,11 +206,21 @@ test("missing scheduling link leaves an empty intro until the Role gains one", a
   await expect(
     composer.getByRole("textbox", { name: triageCopy.reply.bodyLabel }),
   ).toHaveValue("");
-  await page
-    .getByRole("link", { name: triageCopy.intro.addSchedulingLink })
-    .click();
+  const addSchedulingLink = page.getByRole("link", {
+    name: triageCopy.intro.addSchedulingLink,
+  });
+  await expect(addSchedulingLink).toHaveAttribute(
+    "href",
+    `/roles/${fixture.roleId}`,
+  );
+  await expectHydrated(addSchedulingLink);
+  await addSchedulingLink.click();
   await expect(page).toHaveURL(new RegExp(`/roles/${fixture.roleId}$`, "u"));
-  await page.getByRole("button", { name: "Edit Scheduling link" }).click();
+  const editSchedulingLink = page.getByRole("button", {
+    name: "Edit Scheduling link",
+  });
+  await expectHydrated(editSchedulingLink);
+  await editSchedulingLink.click();
   await page
     .getByRole("textbox", { name: "Scheduling link value" })
     .fill(schedulingUrl);

@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(203);
+select plan(205);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -2295,6 +2295,18 @@ select is((select pg_catalog.count(*)::integer from app.sending_address_ownershi
       and normalized_email = (select 'long-gap-' || slot || '@example.test'
         from m10_long_gap where slot = 1)),
   2, 'both immutable ownership claims remain available for reply attribution');
+select is((select pg_catalog.count(*)::integer
+  from private.reply_ownership_candidates(pg_temp.m10(51),
+    (select email::text from app.sending_inboxes where id = pg_temp.m10(63)),
+    'long-gap-1@example.test', 'long-gap-1@example.test')), 1,
+  'a settled non-dispatch predecessor is not a possible human reply owner');
+select is((select sequence_enrollment_id
+  from private.reply_ownership_candidates(pg_temp.m10(51),
+    (select email::text from app.sending_inboxes where id = pg_temp.m10(63)),
+    'long-gap-1@example.test', 'long-gap-1@example.test')),
+  (select sequence_enrollment_id from app.send_release_batch_members
+    where release_batch_id = (select batch_id from m10_later_successor)),
+  'only the later dispatchable successor remains a plausible reply owner');
 select is((select ownership.sequence_enrollment_id
     from app.sending_address_current_owners as current_owner
     join app.sending_address_ownership as ownership on ownership.id = current_owner.ownership_id

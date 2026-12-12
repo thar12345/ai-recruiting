@@ -17,8 +17,6 @@ import {
 import { dismissMembersBatchAction } from "../members-actions";
 import type { MembersBatchView, MembersView } from "../members-view-model";
 import { EnrichmentRetry } from "./enrichment-retry";
-import { ExportsDisclosure } from "./exports-disclosure";
-import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { MembersRefresher } from "./members-refresher";
 
 const exclusionKeys = {
@@ -41,9 +39,7 @@ const batchCountKeys = {
  *
  * This renders twice: once in the latest-batch summary and again for every batch
  * in the Batches disclosure. So a control added here appears twice for the newest
- * batch, and hands an action to a disclosure that exists to be a record. Controls
- * that act on a batch -- export, enrichment recovery -- belong to the batch
- * summary instead, where exactly one of each exists per batch.
+ * batch, and hands an action to a disclosure that exists to be a record. Enrichment recovery belongs to the batch summary, where exactly one control exists per batch.
  */
 function BatchDetails({ batch }: { batch: MembersBatchView }) {
   const t = useTranslations("Product.Outreach.members");
@@ -102,15 +98,14 @@ export function LatestMembersBatch({
   batch,
   view,
   onDismissed,
+  enrichmentRetryAvailable = true,
 }: {
   batch: MembersBatchView;
   view: MembersView;
   onDismissed: (batchId: string) => void;
+  enrichmentRetryAvailable?: boolean;
 }) {
   const t = useTranslations("Product.Outreach.members");
-  const exportT = useTranslations("Product.Outreach.members.export");
-  const linkedinOnly =
-    batch.counts.find((count) => count.status === "linkedin_only")?.count ?? 0;
   const [state, action, pending] = useActionState(
     async (previous: MembersDismissalState, formData: FormData) => {
       const result = await dismissMembersBatchAction(previous, formData);
@@ -128,29 +123,13 @@ export function LatestMembersBatch({
     >
       <h4 className="type-label font-medium">{t("latestBatch")}</h4>
       <BatchDetails batch={batch} />
-      {/* PS16a: recovery belongs to the batch summary, so exactly one Retry
-          control exists per batch. The Batches disclosure stays a record --
-          the same reason the batch export lives here rather than in it. */}
-      <EnrichmentRetry
-        batch={batch}
-        roleId={view.roleId}
-        enrichmentAvailable={view.enrichmentAvailable}
-      />
-      {/* Published LinkedIn-only members are the only people a batch can
-          export. The sheet re-reads who is still awaiting one and says so;
-          this count decides only whether the batch offers the decision. */}
-      {view.archived || linkedinOnly === 0 ? null : (
-        <HeyReachExportSheet
-          exports={view.exports}
+      {enrichmentRetryAvailable ? (
+        <EnrichmentRetry
+          batch={batch}
           roleId={view.roleId}
-          scope={{
-            batchId: batch.id,
-            confirmedAt: batch.confirmedAt,
-            kind: "batch",
-          }}
-          triggerLabel={exportT("openBatch")}
+          enrichmentAvailable={view.enrichmentAvailable}
         />
-      )}
+      ) : null}
       <form
         action={action}
         className="space-y-2"
@@ -222,7 +201,6 @@ export function MembersHistory({ view }: { view: MembersView }) {
           )}
         </CollapsibleContent>
       </Collapsible>
-      <ExportsDisclosure view={view} />
     </div>
   );
 }

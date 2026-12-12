@@ -87,8 +87,23 @@ test("accepts only explicit email, environment and one action", () => {
   }
 });
 
-test("refuses production before any target is loaded", async () => {
-  let loads = 0;
+test("accepts production only through the config loader's guard", async () => {
+  assert.deepEqual(
+    parseChatPilotArguments([
+      "--email",
+      "pilot@example.com",
+      "--environment",
+      "production",
+      "--withdraw",
+    ]),
+    {
+      action: "withdraw",
+      email: "pilot@example.com",
+      environment: "production",
+    },
+  );
+  const loads: string[] = [];
+  let enrollments = 0;
   const output: string[] = [];
   assert.equal(
     await runChatPilotCli(
@@ -100,21 +115,23 @@ test("refuses production before any target is loaded", async () => {
         "--enroll",
       ],
       {
-        loadConfig: () => {
-          loads += 1;
-          throw new Error("must not load");
+        loadConfig: (environment) => {
+          loads.push(environment);
+          throw new Error("production guard refused pilot@example.com");
         },
         setEnrollment: async () => {
+          enrollments += 1;
           throw new Error("must not run");
         },
         stderr: (message) => output.push(message),
         stdout: (message) => output.push(message),
       },
     ),
-    2,
+    1,
   );
-  assert.equal(loads, 0);
-  assert.match(output[0] ?? "", /^Usage:/u);
+  assert.deepEqual(loads, ["production"]);
+  assert.equal(enrollments, 0);
+  assert.deepEqual(output, ["Chat pilot enrollment failed."]);
 });
 
 test("uses the reviewed TLS projection only for hosted connections", () => {

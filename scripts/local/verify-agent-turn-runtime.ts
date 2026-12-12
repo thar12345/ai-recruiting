@@ -6,6 +6,7 @@ import { Client } from "pg";
 import {
   agentToolCatalogue,
   createAgentTurnToolbox,
+  type RuntimeGate,
 } from "../../packages/agent-tools/src/index.ts";
 import {
   createAgentProposedAction,
@@ -18,12 +19,15 @@ import {
   createDatabase,
   type Database,
 } from "../../packages/database/src/client.ts";
+import { emptySourcingBrief } from "../../packages/contracts/src/index.ts";
 import {
   aiRunCostMinor,
   priceModelUsage,
 } from "../../packages/domain/src/index.ts";
 import {
   FakeAgentModel,
+  FakeJobDescriptionResolver,
+  FakeToolCompanyLookup,
   syntheticModelUsage,
   assertNoPersonalData,
   syntheticPersonalData,
@@ -55,6 +59,32 @@ const rolesListCall = {
   input: { companyId: null, status: null },
   toolName: "roles_list",
 } as const;
+
+export function agentTurnRuntimeSearchInput(roleId: string) {
+  const input = {
+    compensationOverride: null,
+    preferences: ["Has led a team of ten."],
+    prompt: [
+      {
+        source: "member",
+        text: "Synthetic engineers for the runtime lane.",
+      },
+    ],
+    roleId,
+    variants: [
+      {
+        numResults: 20,
+        query: "synthetic engineers for the runtime lane",
+      },
+    ],
+  };
+  const tool = agentToolCatalogue.find(
+    (candidate) => candidate.name === "sourcing_propose_search",
+  );
+  assert.ok(tool);
+  tool.input.parse(input);
+  return input;
+}
 
 type TurnRow = Readonly<{
   error_code: string | null;
@@ -122,6 +152,7 @@ export async function verifyAgentTurnRuntime(
     conversationId: string | null,
     message: string | null,
     retryOfTurnId: string | null = null,
+    focus: Readonly<{ companyId: string; roleId: string | null }> | null = null,
   ) => {
     assert.ok(database !== null);
     const started = await requestAgentTurn(database, {
@@ -129,8 +160,8 @@ export async function verifyAgentTurnRuntime(
       actorMemberId: memberId,
       conversationId,
       correlationId: randomUUID(),
-      focusCompanyId: null,
-      focusRoleId: null,
+      focusCompanyId: focus?.companyId ?? null,
+      focusRoleId: focus?.roleId ?? null,
       idempotencyKey: randomUUID(),
       messageText: message,
       retryOfTurnId,
@@ -144,6 +175,7 @@ export async function verifyAgentTurnRuntime(
     started: Awaited<ReturnType<typeof start>>,
     script: readonly FakeAgentStep[],
     sink: AgentTurnSink = silentSink,
+    openGates: readonly RuntimeGate[] = [],
   ): { model: FakeAgentModel; report: Promise<AgentTurnReport> } => {
     assert.ok(database !== null);
     const db = database;
@@ -160,8 +192,18 @@ export async function verifyAgentTurnRuntime(
         },
         correlationId: randomUUID(),
         idempotencyKey: fence.toolCallId,
+        // This lane only pastes text, so no link is ever read.
+        jobDescriptions: new FakeJobDescriptionResolver(),
+        memberMessage: null,
         now: () => new Date(),
         ports: db,
+        // No gate is open in this lane, so no lookup is offered or reaches a provider.
+        providers: {
+          companyLookup: new FakeToolCompanyLookup({
+            code: "unavailable",
+            outcome: "failed",
+          }),
+        },
         proposals: {
           create: (proposal) =>
             createAgentProposedAction(db, {
@@ -178,7 +220,7 @@ export async function verifyAgentTurnRuntime(
         },
         scope: focus,
       }),
-      openGates: [],
+      openGates,
     });
     const report = runAgentTurn(
       {
@@ -742,6 +784,449 @@ export async function verifyAgentTurnRuntime(
         { message: refusedMessage },
       );
     }
+
+    // 9. roles_create_draft writes a draft Role, stamps its audit row and
+    // focuses the conversation on it. -----------------------------------------
+    {
+      const draftTitle = "Synthetic Drafted Role";
+      const started = await start(
+        null,
+        "Create a Role from this description",
+        null,
+        { companyId, roleId: null },
+      );
+      const { report } = run(started, [
+        {
+          toolCalls: [
+            {
+              input: {
+                jobDescription: {
+                  kind: "pasted_text",
+                  text: "Synthetic job description for the runtime lane.",
+                },
+                title: draftTitle,
+              },
+              toolName: "roles_create_draft",
+            },
+          ],
+        },
+        { text: ["Created a draft."] },
+      ]);
+      assert.equal((await report).outcome, "succeeded", "draft turn outcome");
+      const calls = await read<{
+        id: string;
+        result_kind: string;
+        status: string;
+      }>(
+        "select id, status, result_kind from app.agent_tool_calls where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.deepEqual(
+        calls.map((call) => [call.status, call.result_kind]),
+        [["ok", "role_draft"]],
+        "the draft tool call settles ok",
+      );
+      const drafted = await read<{
+        assigned_member_id: string | null;
+        id: string;
+        status: string;
+      }>(
+        "select id, status, assigned_member_id from app.roles where company_id = $1::uuid and title = $2",
+        [companyId, draftTitle],
+      );
+      assert.equal(drafted.length, 1, "exactly one Role was created");
+      const draftedRoleId = drafted[0]?.id;
+      assert.ok(draftedRoleId, "the drafted Role has an id");
+      assert.deepEqual(
+        [drafted[0]?.status, drafted[0]?.assigned_member_id],
+        ["draft", memberId],
+        "the Role is a draft assigned to the Member",
+      );
+      const documents = await read<{ source_kind: string }>(
+        "select source_kind from app.job_description_versions where role_id = $1::uuid",
+        [draftedRoleId],
+      );
+      assert.deepEqual(
+        documents.map((row) => row.source_kind),
+        ["pasted_text"],
+        "the pasted description is stored",
+      );
+      const audit = await read<{
+        actor_kind: string;
+        agent_tool_call_id: string | null;
+        agent_turn_id: string | null;
+        member_id: string | null;
+      }>(
+        `select actor_kind::text as actor_kind, member_id, agent_turn_id, agent_tool_call_id
+         from app.audit_events
+         where resource_id = $1::uuid and action = 'role.draft_created'`,
+        [draftedRoleId],
+      );
+      assert.deepEqual(
+        audit.map((row) => [
+          row.actor_kind,
+          row.member_id,
+          row.agent_turn_id,
+          row.agent_tool_call_id,
+        ]),
+        [["member", memberId, started.turnId, calls[0]?.id]],
+        "the draft's audit row carries the turn and the tool call",
+      );
+      const focus = await read<{
+        company_id: string | null;
+        focus_source: string | null;
+        role_id: string | null;
+      }>(
+        "select company_id, role_id, focus_source from app.agent_conversations where id = $1::uuid",
+        [started.conversationId],
+      );
+      assert.deepEqual(
+        focus.map((row) => [row.company_id, row.role_id, row.focus_source]),
+        [[companyId, draftedRoleId, "agent"]],
+        "the conversation's focus is the new Role",
+      );
+    }
+    // 10. sourcing_propose_search saves an unapproved version from a ready
+    // brief, stamps its audit row and writes one pending proposal that starts
+    // nothing. ---------------------------------------------------------------
+    {
+      const brainId = randomUUID();
+      const brainVersionId = randomUUID();
+      await owner.query("begin");
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        "insert into app.role_brains(id, role_id) values($1::uuid, $2::uuid)",
+        [brainId, roleId],
+      );
+      await owner.query(
+        `insert into app.role_brain_versions(
+           id, role_brain_id, version_number, source, schema_version,
+           content_checksum, section_coverage_json, created_by_member_id)
+         values($1::uuid, $2::uuid, 1, 'human_edit', 1, $3, '{}'::jsonb, $4::uuid)`,
+        [brainVersionId, brainId, `agent-runtime-${brainId}`, memberId],
+      );
+      await owner.query(
+        `update app.role_brains
+         set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+         where id = $2::uuid`,
+        [brainVersionId, brainId],
+      );
+      await owner.query("commit");
+
+      const started = await start(null, "Run the search for this role.", null, {
+        companyId,
+        roleId,
+      });
+      const answered = (answer: unknown) => ({
+        answer,
+        citations: [],
+        skipReason: null,
+        source: "member",
+        status: "answered",
+      });
+      const anyCompanies = {
+        any: true,
+        companies: [],
+        description: null,
+        quantifier: "any",
+      };
+      const empty = emptySourcingBrief(null);
+      const brief = {
+        ...empty,
+        items: {
+          ...empty.items,
+          excluded_companies: answered(anyCompanies),
+          location: answered({
+            any: true,
+            countryCodes: [],
+            places: [],
+            relocationOk: null,
+            workMode: "any",
+          }),
+          seniority: answered({
+            any: true,
+            leadsTeam: null,
+            levels: [],
+            maxYears: null,
+            minYears: null,
+          }),
+          target_companies: answered(anyCompanies),
+        },
+      };
+      const briefId = randomUUID();
+      await owner.query("begin");
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `insert into app.agent_sourcing_briefs(
+           id, conversation_id, company_id, role_id, version_number, brief_json,
+           source, created_by_member_id)
+         values($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1, $5::jsonb, 'member', $6::uuid)`,
+        [
+          briefId,
+          started.conversationId,
+          companyId,
+          roleId,
+          JSON.stringify(brief),
+          memberId,
+        ],
+      );
+      await owner.query("commit");
+
+      const { report } = run(
+        started,
+        [
+          {
+            toolCalls: [
+              {
+                input: agentTurnRuntimeSearchInput(roleId),
+                toolName: "sourcing_propose_search",
+              },
+            ],
+          },
+          { text: ["I proposed the search. Confirm the card to start it."] },
+        ],
+        silentSink,
+        ["exa_search"],
+      );
+      assert.equal((await report).outcome, "succeeded", "search turn outcome");
+      const calls = await read<{
+        id: string;
+        result_kind: string;
+        status: string;
+      }>(
+        "select id, status, result_kind from app.agent_tool_calls where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.deepEqual(
+        calls.map((call) => [call.status, call.result_kind]),
+        [["proposed", "sourcing_search_proposal"]],
+        "the search tool call settles proposed",
+      );
+      const versions = await read<{
+        agent_sourcing_brief_id: string | null;
+        approved: string | null;
+        lock_version: string;
+        preferences: unknown;
+        prompt_text: string | null;
+        query_variants: number;
+        source: string;
+      }>(
+        `select version_row.source::text as source,
+           version_row.filters_json -> 'ranking' as preferences,
+           version_row.agent_sourcing_brief_id, version_row.prompt_text,
+           pg_catalog.jsonb_array_length(version_row.query_plan_json -> 'variants')::integer as query_variants,
+           strategy_row.latest_approved_version_id::text as approved,
+           strategy_row.lock_version::text as lock_version
+         from app.strategy_versions as version_row
+         join app.strategies as strategy_row on strategy_row.id = version_row.strategy_id
+         where strategy_row.agent_conversation_id = $1::uuid`,
+        [started.conversationId],
+      );
+      assert.deepEqual(
+        versions.map((row) => [
+          row.source,
+          row.agent_sourcing_brief_id,
+          row.prompt_text,
+          row.query_variants,
+          row.approved,
+          row.lock_version,
+        ]),
+        [
+          [
+            "prompt_generated",
+            briefId,
+            "Synthetic engineers for the runtime lane.",
+            1,
+            null,
+            "1",
+          ],
+        ],
+        "one unapproved version holds the plan and the brief it was built from",
+      );
+      assert.deepEqual(
+        versions[0]?.preferences,
+        [
+          {
+            companyIds: null,
+            kind: "judgement",
+            max: null,
+            min: null,
+            signal: null,
+            text: "Has led a team of ten.",
+            values: null,
+            weight: "medium",
+          },
+        ],
+        "a preference, whose company ids are null, is saved as a ranking criterion",
+      );
+      const proposals = await read<{
+        status: string;
+        tier: string;
+        tool_name: string;
+      }>(
+        `select status, tier, tool_name from app.agent_proposed_actions
+         where conversation_id = $1::uuid`,
+        [started.conversationId],
+      );
+      assert.deepEqual(
+        proposals.map((row) => [row.status, row.tier, row.tool_name]),
+        [["pending", "spend", "sourcing_propose_search"]],
+        "one pending spend proposal exists",
+      );
+      const runs = await read<{ count: string }>(
+        "select count(*)::text as count from app.sourcing_runs where role_id = $1::uuid",
+        [roleId],
+      );
+      assert.equal(runs[0]?.count, "0", "no search run was started");
+      const audit = await read<{
+        agent_tool_call_id: string | null;
+        agent_turn_id: string | null;
+        member_id: string | null;
+      }>(
+        `select member_id, agent_turn_id, agent_tool_call_id
+         from app.audit_events
+         where action = 'agent.sourcing_search_saved' and member_id = $1::uuid`,
+        [memberId],
+      );
+      assert.deepEqual(
+        audit.map((row) => [
+          row.member_id,
+          row.agent_turn_id,
+          row.agent_tool_call_id,
+        ]),
+        [[memberId, started.turnId, calls[0]?.id]],
+        "the save's audit row carries the turn and the tool call",
+      );
+
+      // 11. Find more and the feedback read go through the real thread and
+      // feedback doors. The chat's thread holds an unapproved version and no
+      // search has run, so each is refused with no_search, and the thread
+      // door has answered: the brief row the version was compiled from is the
+      // brief the chat holds. -----------------------------------------------
+      const more = await start(
+        started.conversationId,
+        "Find more like these.",
+        null,
+        { companyId, roleId },
+      );
+      const moreRun = run(
+        more,
+        [
+          {
+            toolCalls: [
+              {
+                input: { packId: null, roleId },
+                toolName: "sourcing_find_more",
+              },
+              {
+                input: { packId: null, roleId },
+                toolName: "sourcing_get_feedback",
+              },
+            ],
+          },
+          { text: ["There is no finished search to continue yet."] },
+        ],
+        silentSink,
+        ["exa_search"],
+      );
+      assert.equal(
+        (await moreRun.report).outcome,
+        "succeeded",
+        "find more turn outcome",
+      );
+      const refusals = await read<{
+        outcome_reason: string | null;
+        status: string;
+        tool_name: string;
+      }>(
+        `select tool_name, status, outcome_reason from app.agent_tool_calls
+         where turn_id = $1::uuid order by started_at, tool_name`,
+        [more.turnId],
+      );
+      assert.deepEqual(
+        refusals
+          .map((row) => [row.tool_name, row.status, row.outcome_reason])
+          .toSorted(),
+        [
+          ["sourcing_find_more", "refused", "no_search"],
+          ["sourcing_get_feedback", "refused", "no_search"],
+        ],
+        "with no search run, Find more and the feedback read are refused no_search",
+      );
+      const proposalsAfter = await read<{ count: string }>(
+        "select count(*)::text as count from app.agent_proposed_actions where conversation_id = $1::uuid",
+        [started.conversationId],
+      );
+      assert.equal(
+        proposalsAfter[0]?.count,
+        "1",
+        "a refused Find more wrote no proposal",
+      );
+    }
+    // 11. sourcing_propose_decisions reads through the real ports and refuses a
+    // pack that is not the Role's before it writes anything. The pack it would
+    // decide for is a real finished search, which the browser lane seeds. ------
+    {
+      const started = await start(
+        null,
+        "Reject the near misses from big banks.",
+        null,
+        { companyId, roleId },
+      );
+      const { report } = run(started, [
+        {
+          toolCalls: [
+            {
+              input: {
+                band: "near_miss",
+                candidateIds: null,
+                decision: "reject",
+                employers: ["Barclays"],
+                packId: randomUUID(),
+                reasonCodes: ["wrong_industry"],
+                shortOn: null,
+              },
+              toolName: "sourcing_propose_decisions",
+            },
+          ],
+        },
+        {
+          text: ["That pack is not one of this Role's, so I proposed nothing."],
+        },
+      ]);
+      assert.equal(
+        (await report).outcome,
+        "succeeded",
+        "decisions turn outcome",
+      );
+      const calls = await read<{
+        outcome_reason: string | null;
+        status: string;
+        tier: string;
+      }>(
+        "select status, tier, outcome_reason from app.agent_tool_calls where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.deepEqual(
+        calls.map((call) => [call.status, call.tier]),
+        [["refused", "candidate_decision"]],
+        "the decisions tool call is refused under the candidate decision tier",
+      );
+      const proposals = await read<{ count: string }>(
+        "select count(*)::text as count from app.agent_proposed_actions where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.equal(
+        proposals[0]?.count,
+        "0",
+        "a refused call writes no proposal",
+      );
+      const decisions = await read<{ count: string }>(
+        "select count(*)::text as count from app.review_actions where actor_member_id = $1::uuid",
+        [memberId],
+      );
+      assert.equal(decisions[0]?.count, "0", "no candidate was decided");
+    }
   } finally {
     let cleanupFailed = false;
     await database?.close().catch(() => undefined);
@@ -763,6 +1248,22 @@ export async function verifyAgentTurnRuntime(
         const owned =
           "(select id from app.agent_conversations where owner_member_id = $1::uuid)";
         await owner.query(
+          `delete from app.agent_proposed_actions where conversation_id in ${owned}`,
+          [memberId],
+        );
+        await owner.query(
+          `delete from app.agent_sourcing_briefs where conversation_id in ${owned}`,
+          [memberId],
+        );
+        await owner.query(
+          `delete from app.strategy_versions where strategy_id in (select id from app.strategies where agent_conversation_id in ${owned})`,
+          [memberId],
+        );
+        await owner.query(
+          `delete from app.strategies where agent_conversation_id in ${owned}`,
+          [memberId],
+        );
+        await owner.query(
           `delete from app.agent_tool_calls where conversation_id in ${owned}`,
           [memberId],
         );
@@ -782,6 +1283,28 @@ export async function verifyAgentTurnRuntime(
           "delete from app.agent_conversations where owner_member_id = $1::uuid",
           [memberId],
         );
+        // A draft Role the agent created leaves rows a seeded Role does not.
+        const companyRoles =
+          "(select id from app.roles where company_id = $1::uuid)";
+        await owner.query(
+          `delete from app.idempotency_records
+           where scope = 'role.create_draft' and resource_id in ${companyRoles}`,
+          [companyId],
+        );
+        await owner.query(
+          `delete from app.role_brain_versions where role_brain_id in (select id from app.role_brains where role_id in ${companyRoles})`,
+          [companyId],
+        );
+        for (const table of [
+          "job_description_versions",
+          "role_brains",
+          "role_target_events",
+        ]) {
+          await owner.query(
+            `delete from app.${table} where role_id in ${companyRoles}`,
+            [companyId],
+          );
+        }
         await owner.query("delete from app.roles where company_id = $1::uuid", [
           companyId,
         ]);
