@@ -55,3 +55,13 @@ c374bc1259e621c51cbd9d2f89207a56e0eee37a:apps/web/src/features/tasks/tasks-state
 # Reviewed staging bridge target schema revision and minimum runtime revision.
 d4d4b63ede3552c88fca64d1da8545795e3c4528:scripts/database/provision-hosted-database.ts:linkedin-client-id:530
 d4d4b63ede3552c88fca64d1da8545795e3c4528:scripts/database/provision-hosted-database.ts:linkedin-client-id:531
+# Reviewed synthetic plaintext in the booking cipher round-trip test, not a credential.
+31173f9660344ae2fd54f64e15b7356d6534fc7e:packages/integrations/test/booking-sync/secret-cipher.test.ts:generic-api-key:23
+# Reviewed synthetic Calendly webhook signing material and HMAC test vectors, not credentials.
+338fbc1d9df7eb434cfaf3d79c755dfd5c6d0aa3:apps/workflows/src/app/api/webhooks/calendly/[connectionPublicId]/route.test.ts:generic-api-key:17
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:14
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:19
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:59
+94a84aeaec71d75b37a786354f243512a066eba7:packages/integrations/test/calendly/signature.test.ts:generic-api-key:65
+# Reviewed synthetic Calendly catch-up position in the sync token pgTAP, not a credential.
+4a991d8a509b6ac9877f3c29d4e07a481abefd97:supabase/tests/424_calendly_catch_up_repair.test.sql:generic-api-key:139

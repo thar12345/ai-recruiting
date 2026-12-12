@@ -1109,6 +1109,32 @@ export type CalcomConnectionSetupRequestedEnvelope = z.infer<
   typeof calcomConnectionSetupRequestedEnvelopeSchema
 >;
 
+export const bookingSyncRequestedEventName =
+  "provena/booking.sync.requested.v1" as const;
+
+/**
+ * Written by `private.request_booking_sync` when an authenticated Google
+ * Calendar push ping says a connected calendar changed, at most once while
+ * that account's `sync_requested_at` is set, and by
+ * `private.request_due_google_calendar_syncs` for a connection due a sync.
+ * `recordId` is the `app.provider_connections.id`; the worker claims the sync
+ * and reads the encrypted token and the event list inside its own steps, so
+ * the event carries only the owning Company.
+ */
+export const bookingSyncRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.null(),
+  })
+  .strict();
+
+export type BookingSyncRequestedEnvelope = z.infer<
+  typeof bookingSyncRequestedEnvelopeSchema
+>;
+
 export const landingSearchNotifyRequestedEventName =
   "provena/landing-search.notify.requested.v1" as const;
 
@@ -1360,6 +1386,11 @@ const outboxEventRegistrySource = {
   [landingSearchNotifyRequestedEventName]: Object.freeze({
     lane: "integration",
     schema: landingSearchNotifyRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [bookingSyncRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: bookingSyncRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/calcom.booking.alert.requested.v1": Object.freeze({

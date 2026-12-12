@@ -36,6 +36,7 @@ the state change. Examples are `private.request_sourcing_run`,
   it exists.
 - `provena/person-profile-refresh.requested.v1` is written by `private.queue_person_profile_refresh` in the same transaction as the request row. It carries the envelope only, with `recordId` the refresh row. See [person-profile-refresh.md](person-profile-refresh.md).
 - `provena/role-talent-study.requested.v1` is written by `private.queue_role_talent_study` in the same transaction as a Member's request row. It carries the envelope only, with `recordId` the study row. The sweep's requests write none. See [role-talent-studies.md](role-talent-studies.md).
+- `provena/booking.sync.requested.v1` is written by `private.request_booking_sync` when an authenticated Google Calendar ping arrives and no sync is already pending for the connection, and by `private.request_due_google_calendar_syncs` from `sweep-google-calendar-syncs-v1` for a connection due a sync. It carries the envelope and the Company, with `recordId` the provider connection. See [booking-sync-google-calendar.md](booking-sync-google-calendar.md#pings).
 - `validateOutboxEvent` returns `unknown_event_type`,
   `unsupported_schema_version`, `event_payload_contains_personal_data` or
   `invalid_event_payload`. Errors carry dotted paths, never values. The personal
@@ -210,6 +211,10 @@ and external event id.
 - Both call `private.accept_webhook_event`, which upserts the dedupe key, inserts
   the inbox row and appends a `webhook.process.requested.v1` outbox row in one
   transaction.
+- Booking intake from cal.com and Calendly is under
+  `apps/workflows/src/app/api/webhooks/`. It calls
+  `private.accept_booking_webhook` instead, and `process-calcom-inbox-v1` claims
+  those rows. See [booking-sync.md](booking-sync.md).
 - `process-webhook-inbox-v1` and `process-slack-inbox-v1` claim rows through the
   provider-filtered `private.claim_webhook_deliveries`. A wake for the other
   provider claims nothing.

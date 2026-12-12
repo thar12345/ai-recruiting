@@ -28,9 +28,9 @@ import {
   CompanySlackChannelSlot,
 } from "@/features/companies/components/company-slack-channel-slot";
 import {
-  CompanyCalcomSkeleton,
-  CompanyCalcomSlot,
-} from "@/features/calcom/components/company-calcom-slot";
+  CompanyBookingSyncSkeleton,
+  CompanyBookingSyncSlot,
+} from "@/features/booking-sync/components/company-booking-sync-slot";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function CompanyPage(
@@ -94,8 +94,8 @@ export default async function CompanyPage(
               slug={identity.slug}
             />
           </Suspense>
-          <Suspense fallback={<CompanyCalcomSkeleton />}>
-            <CompanyCalcomSlot companyId={identity.companyId} />
+          <Suspense fallback={<CompanyBookingSyncSkeleton />}>
+            <CompanyBookingSyncSlot companyId={identity.companyId} />
           </Suspense>
           {/* Usually empty, so it loads without a placeholder that would flash. */}
           <Suspense fallback={null}>

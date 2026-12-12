@@ -1,18 +1,20 @@
 import "server-only";
 
 import type {
-  CalcomApiPort,
-  CalcomApiResult,
-  CalcomBookingPage,
-  CalcomTokens,
+  BookingChangePage,
+  BookingProviderAdapter,
+  BookingProviderResult,
+  BookingSubscription,
+  BookingTokens,
 } from "@provena/application";
 import {
   calcomBookingProjectionSchema,
   calcomBookingStatus,
+  projectCalcomWebhook,
   readProvenaBookingRef,
   type CalcomBookingProjection,
+  type MeetingBooking,
 } from "@provena/contracts";
-import { calcomWebhookTriggers } from "@provena/application";
 import type { z } from "zod";
 
 import { readJson } from "../crust/http.ts";
@@ -27,10 +29,12 @@ import {
   calcomTokenResponseSchema,
   calcomWebhookListResponseSchema,
   calcomWebhookResponseSchema,
+  calcomWebhookTriggers,
 } from "./contract.ts";
 
 const timeoutMilliseconds = 10_000;
 const responseByteLimit = 1_000_000;
+const pageTokenPattern = /^(?:0|[1-9][0-9]{0,5})$/u;
 
 export type CalcomOAuthClient = Readonly<{
   clientId: string;
@@ -38,24 +42,44 @@ export type CalcomOAuthClient = Readonly<{
   redirectUri: string;
 }>;
 
-export type CalcomApiOptions = Readonly<{
+export type CalcomBookingAdapterOptions = Readonly<{
   fetchApi: typeof fetch;
   oauth: CalcomOAuthClient | null;
   now?: () => Date;
 }>;
 
-function notOk<T>(
-  result: Exclude<CalcomApiResult<unknown>, { outcome: "ok" }>,
-): CalcomApiResult<T> {
-  return result;
+type NotOk = Exclude<BookingProviderResult<unknown>, { outcome: "ok" }>;
+type Webhook = Readonly<{ id: string; subscriberUrl: string }>;
+
+/** The setup calls whose refusal the core names in its error code. */
+type SubscriptionStep = "webhook_list" | "webhook_delete" | "webhook_create";
+
+function ok<T>(value: T): BookingProviderResult<T> {
+  return Object.freeze({ outcome: "ok", value });
 }
 
-function failed<T>(errorCode: string, retryable: boolean): CalcomApiResult<T> {
+function failed<T>(
+  errorCode: string,
+  retryable: boolean,
+): BookingProviderResult<T> {
   return Object.freeze({ outcome: "failed", errorCode, retryable });
 }
 
+function notOk<T>(result: NotOk): BookingProviderResult<T> {
+  return result;
+}
+
+function atStep<T>(
+  result: NotOk,
+  step: SubscriptionStep,
+): BookingProviderResult<T> {
+  return result.outcome === "unauthorized"
+    ? Object.freeze({ outcome: "unauthorized", status: result.status, step })
+    : result;
+}
+
 async function call<T>(
-  options: CalcomApiOptions,
+  options: CalcomBookingAdapterOptions,
   request: Readonly<{
     method: "GET" | "POST" | "DELETE";
     path: string;
@@ -65,7 +89,7 @@ async function call<T>(
     headers?: Readonly<Record<string, string>>;
   }>,
   schema: z.ZodType<T> | null,
-): Promise<CalcomApiResult<T | null>> {
+): Promise<BookingProviderResult<T | null>> {
   const signal = AbortSignal.timeout(timeoutMilliseconds);
   const headers: Record<string, string> = {
     accept: "application/json",
@@ -102,7 +126,7 @@ async function call<T>(
   }
   if (response.status === 404 && request.method === "DELETE") {
     await response.body?.cancel().catch(() => undefined);
-    return Object.freeze({ outcome: "ok", value: null });
+    return ok(null);
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
@@ -112,7 +136,7 @@ async function call<T>(
   }
   if (schema === null) {
     await response.body?.cancel().catch(() => undefined);
-    return Object.freeze({ outcome: "ok", value: null });
+    return ok(null);
   }
   let payload: unknown;
   try {
@@ -122,14 +146,14 @@ async function call<T>(
   }
   const parsed = schema.safeParse(payload);
   return parsed.success
-    ? Object.freeze({ outcome: "ok", value: parsed.data })
+    ? ok(parsed.data)
     : failed("calcom_response_invalid", false);
 }
 
 function tokens(
   value: z.infer<typeof calcomTokenResponseSchema>,
   now: Date,
-): CalcomTokens {
+): BookingTokens {
   return Object.freeze({
     accessToken: value.access_token,
     refreshToken: value.refresh_token ?? null,
@@ -140,167 +164,21 @@ function tokens(
   });
 }
 
-/**
- * The cal.com v2 REST adapter. It never logs, and its results carry codes
- * only: a thrown or refused call never includes a URL, header or body.
- */
-export function createCalcomApi(options: CalcomApiOptions): CalcomApiPort {
-  const now = options.now ?? (() => new Date());
-  async function tokenGrant(
-    form: URLSearchParams,
-  ): Promise<CalcomApiResult<CalcomTokens>> {
-    if (options.oauth === null)
-      return failed("calcom_oauth_unconfigured", false);
-    form.set("client_id", options.oauth.clientId);
-    form.set("client_secret", options.oauth.clientSecret);
-    const result = await call(
-      options,
-      { method: "POST", path: calcomTokenPath, accessToken: null, form },
-      calcomTokenResponseSchema,
-    );
-    if (result.outcome !== "ok" || result.value === null)
-      return result.outcome === "ok"
-        ? failed("calcom_response_invalid", false)
-        : notOk(result);
-    return Object.freeze({ outcome: "ok", value: tokens(result.value, now()) });
-  }
-  const port: CalcomApiPort = {
-    // cal.com's confidential grant refuses any `code_verifier`, so the
-    // recorded verifier is not sent; see calcomAuthorizationUrl.
-    exchangeAuthorizationCode(code: string) {
-      return tokenGrant(
-        new URLSearchParams({
-          grant_type: "authorization_code",
-          code,
-          redirect_uri: options.oauth?.redirectUri ?? "",
-        }),
-      );
-    },
-    refreshAccessToken(refreshToken: string) {
-      return tokenGrant(
-        new URLSearchParams({
-          grant_type: "refresh_token",
-          refresh_token: refreshToken,
-        }),
-      );
-    },
-    async getProfile(accessToken: string) {
-      const result = await call(
-        options,
-        { method: "GET", path: "/v2/me", accessToken },
-        calcomProfileResponseSchema,
-      );
-      if (result.outcome !== "ok") return notOk(result);
-      if (result.value === null)
-        return failed("calcom_response_invalid", false);
-      return Object.freeze({
-        outcome: "ok" as const,
-        value: Object.freeze({
-          id: result.value.data.id,
-          email: result.value.data.email?.toLowerCase() ?? null,
-        }),
-      });
-    },
-    async listWebhooks(accessToken: string) {
-      const result = await call(
-        options,
-        { method: "GET", path: "/v2/webhooks?take=250", accessToken },
-        calcomWebhookListResponseSchema,
-      );
-      if (result.outcome !== "ok") return notOk(result);
-      if (result.value === null)
-        return failed("calcom_response_invalid", false);
-      return Object.freeze({
-        outcome: "ok" as const,
-        value: Object.freeze(
-          result.value.data.map((webhook) =>
-            Object.freeze({
-              id: String(webhook.id),
-              subscriberUrl: webhook.subscriberUrl,
-            }),
-          ),
-        ),
-      });
-    },
-    async createWebhook(
-      accessToken: string,
-      webhook: Readonly<{ subscriberUrl: string; secret: string }>,
-    ) {
-      const result = await call(
-        options,
-        {
-          method: "POST",
-          path: "/v2/webhooks",
-          accessToken,
-          json: {
-            active: true,
-            subscriberUrl: webhook.subscriberUrl,
-            triggers: calcomWebhookTriggers,
-            secret: webhook.secret,
-          },
-        },
-        calcomWebhookResponseSchema,
-      );
-      if (result.outcome !== "ok") return notOk(result);
-      if (result.value === null)
-        return failed("calcom_response_invalid", false);
-      return Object.freeze({
-        outcome: "ok" as const,
-        value: Object.freeze({ id: String(result.value.data.id) }),
-      });
-    },
-    async deleteWebhook(accessToken: string, webhookId: string) {
-      if (!/^[A-Za-z0-9_-]{1,128}$/u.test(webhookId))
-        return failed("calcom_webhook_id_invalid", false);
-      const result = await call(
-        options,
-        { method: "DELETE", path: `/v2/webhooks/${webhookId}`, accessToken },
-        null,
-      );
-      return result.outcome === "ok"
-        ? Object.freeze({ outcome: "ok" as const, value: null })
-        : notOk<null>(result);
-    },
-    async listBookings(accessToken, query) {
-      const params = new URLSearchParams({
-        afterUpdatedAt: query.updatedSince,
-        sortUpdatedAt: "asc",
-        take: String(calcomBookingsPageSize),
-        skip: String(query.page * calcomBookingsPageSize),
-      });
-      const result = await call(
-        options,
-        {
-          method: "GET",
-          path: `/v2/bookings?${params.toString()}`,
-          accessToken,
-          headers: { "cal-api-version": calcomBookingsApiVersion },
-        },
-        calcomBookingListResponseSchema,
-      );
-      if (result.outcome !== "ok") return notOk(result);
-      if (result.value === null)
-        return failed("calcom_response_invalid", false);
-      // A booking cal.com returns in a shape Provena cannot read is skipped
-      // rather than failing the page; its webhook or a later page still counts.
-      const bookings = result.value.data
-        .map(projectCalcomApiBooking)
-        .filter(
-          (booking): booking is CalcomBookingProjection => booking !== null,
-        );
-      const page: CalcomBookingPage = {
-        bookings,
-        hasMore:
-          result.value.pagination?.hasNextPage ??
-          result.value.data.length === calcomBookingsPageSize,
-      };
-      return Object.freeze({
-        outcome: "ok" as const,
-        value: Object.freeze(page),
-      });
-    },
-  };
-  return Object.freeze(port);
+/** A cal.com projection in the shape every provider's booking takes. */
+function toMeetingBooking(booking: CalcomBookingProjection): MeetingBooking {
+  return Object.freeze({
+    uid: booking.uid,
+    previousUid: booking.previousUid,
+    status: booking.status,
+    startAt: booking.startAt,
+    endAt: booking.endAt,
+    eventTypeRef:
+      booking.eventTypeId === null ? null : String(booking.eventTypeId),
+    attendeeEmails: booking.attendeeEmails,
+    declinedAttendeeEmails: [],
+    provenaRef: booking.provenaRef,
+    providerUpdatedAt: booking.providerUpdatedAt,
+  });
 }
 
 /** One API booking as the projection every Provena door reads, or null. */
@@ -325,15 +203,274 @@ export function projectCalcomApiBooking(
   return booking.success ? booking.data : null;
 }
 
+function projectCalcomPayload(payload: unknown): MeetingBooking | null {
+  const projected = projectCalcomWebhook(payload);
+  return projected.ok ? toMeetingBooking(projected.booking) : null;
+}
+
+/**
+ * The cal.com v2 REST adapter. It never logs, and its results carry codes
+ * only: a thrown or refused call never includes a URL, header or body.
+ */
+export function createCalcomBookingAdapter(
+  options: CalcomBookingAdapterOptions,
+): BookingProviderAdapter {
+  const now = options.now ?? (() => new Date());
+
+  async function tokenGrant(
+    form: URLSearchParams,
+  ): Promise<BookingProviderResult<BookingTokens>> {
+    if (options.oauth === null)
+      return failed("calcom_oauth_unconfigured", false);
+    form.set("client_id", options.oauth.clientId);
+    form.set("client_secret", options.oauth.clientSecret);
+    const result = await call(
+      options,
+      { method: "POST", path: calcomTokenPath, accessToken: null, form },
+      calcomTokenResponseSchema,
+    );
+    if (result.outcome !== "ok") return notOk(result);
+    if (result.value === null) return failed("calcom_response_invalid", false);
+    return ok(tokens(result.value, now()));
+  }
+
+  async function listWebhooks(
+    accessToken: string,
+  ): Promise<BookingProviderResult<readonly Webhook[]>> {
+    const result = await call(
+      options,
+      { method: "GET", path: "/v2/webhooks?take=250", accessToken },
+      calcomWebhookListResponseSchema,
+    );
+    if (result.outcome !== "ok") return notOk(result);
+    if (result.value === null) return failed("calcom_response_invalid", false);
+    return ok(
+      Object.freeze(
+        result.value.data.map((webhook) =>
+          Object.freeze({
+            id: String(webhook.id),
+            subscriberUrl: webhook.subscriberUrl,
+          }),
+        ),
+      ),
+    );
+  }
+
+  async function createWebhook(
+    accessToken: string,
+    webhook: Readonly<{ subscriberUrl: string; secret: string }>,
+  ): Promise<BookingProviderResult<string>> {
+    const result = await call(
+      options,
+      {
+        method: "POST",
+        path: "/v2/webhooks",
+        accessToken,
+        json: {
+          active: true,
+          subscriberUrl: webhook.subscriberUrl,
+          triggers: calcomWebhookTriggers,
+          secret: webhook.secret,
+        },
+      },
+      calcomWebhookResponseSchema,
+    );
+    if (result.outcome !== "ok") return notOk(result);
+    if (result.value === null) return failed("calcom_response_invalid", false);
+    return ok(String(result.value.data.id));
+  }
+
+  async function deleteWebhook(
+    accessToken: string,
+    webhookId: string,
+  ): Promise<BookingProviderResult<null>> {
+    if (!/^[A-Za-z0-9_-]{1,128}$/u.test(webhookId))
+      return failed("calcom_webhook_id_invalid", false);
+    const result = await call(
+      options,
+      { method: "DELETE", path: `/v2/webhooks/${webhookId}`, accessToken },
+      null,
+    );
+    return result.outcome === "ok" ? ok(null) : notOk(result);
+  }
+
+  const adapter: BookingProviderAdapter = {
+    provider: "calcom",
+
+    // A pasted key is its own access token; setup's profile read is what
+    // checks it, so no call is made here.
+    async obtainTokens(credential) {
+      if (credential.kind === "api_key")
+        return ok(
+          Object.freeze({
+            accessToken: credential.apiKey,
+            refreshToken: null,
+            expiresAt: null,
+          }),
+        );
+      // cal.com's confidential grant refuses any `code_verifier`, so the
+      // recorded verifier is not sent; see calcomAuthorizationUrl.
+      return tokenGrant(
+        new URLSearchParams({
+          grant_type: "authorization_code",
+          code: credential.code,
+          redirect_uri: options.oauth?.redirectUri ?? "",
+        }),
+      );
+    },
+
+    refreshTokens(refreshToken) {
+      return tokenGrant(
+        new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        }),
+      );
+    },
+
+    async readProfile(accessToken) {
+      const result = await call(
+        options,
+        { method: "GET", path: "/v2/me", accessToken },
+        calcomProfileResponseSchema,
+      );
+      if (result.outcome !== "ok") return notOk(result);
+      if (result.value === null)
+        return failed("calcom_response_invalid", false);
+      return ok(
+        Object.freeze({
+          id: String(result.value.data.id),
+          email: result.value.data.email?.toLowerCase() ?? null,
+        }),
+      );
+    },
+
+    async createSubscription(accessToken, request) {
+      // An interrupted earlier API-key attempt may have created a webhook
+      // already; every webhook at Provena's URL for this connection is
+      // replaced, never doubled. OAuth skips the list: the Provena OAuth
+      // client is not registered for WEBHOOK_READ, and a spent code is never
+      // retried, so no earlier attempt with this grant can have left one.
+      if (request.authKind === "api_key") {
+        const existing = await listWebhooks(accessToken);
+        if (existing.outcome !== "ok") return atStep(existing, "webhook_list");
+        for (const webhook of existing.value) {
+          if (webhook.subscriberUrl !== request.callbackUrl) continue;
+          const deleted = await deleteWebhook(accessToken, webhook.id);
+          if (deleted.outcome !== "ok")
+            return atStep(deleted, "webhook_delete");
+        }
+      }
+      const created = await createWebhook(accessToken, {
+        subscriberUrl: request.callbackUrl,
+        secret: request.secret,
+      });
+      if (created.outcome !== "ok") return atStep(created, "webhook_create");
+      const subscription: BookingSubscription = Object.freeze({
+        id: created.value,
+        creator: null,
+        resourceId: null,
+        expiresAt: null,
+      });
+      return ok(subscription);
+    },
+
+    async checkSubscription(accessToken, subscription) {
+      if (subscription.authKind === "oauth") return ok("unknown" as const);
+      const existing = await listWebhooks(accessToken);
+      if (existing.outcome !== "ok") return notOk(existing);
+      return ok(
+        existing.value.some(
+          (webhook) =>
+            webhook.id === subscription.id ||
+            webhook.subscriberUrl === subscription.callbackUrl,
+        )
+          ? ("active" as const)
+          : ("missing" as const),
+      );
+    },
+
+    async deleteSubscription(accessToken, subscription) {
+      // An OAuth grant cannot list webhooks (no WEBHOOK_READ), so it removes
+      // the one webhook setup recorded; WEBHOOK_WRITE covers the delete.
+      if (subscription.authKind === "oauth")
+        return subscription.id === null
+          ? ok(null)
+          : deleteWebhook(accessToken, subscription.id);
+      const existing = await listWebhooks(accessToken);
+      if (existing.outcome !== "ok") return notOk(existing);
+      for (const webhook of existing.value) {
+        if (
+          webhook.subscriberUrl !== subscription.callbackUrl &&
+          webhook.id !== subscription.id
+        )
+          continue;
+        const deleted = await deleteWebhook(accessToken, webhook.id);
+        if (deleted.outcome === "failed") return deleted;
+      }
+      return ok(null);
+    },
+
+    // cal.com issues no change cursor, so `nextCursor` stays null and the
+    // listing reads by update time from the window start the core stores.
+    async listChanges(accessToken, query) {
+      const pageToken = query.pageToken ?? "0";
+      if (!pageTokenPattern.test(pageToken))
+        return failed("calcom_page_token_invalid", false);
+      const page = Number(pageToken);
+      const params = new URLSearchParams({
+        afterUpdatedAt: query.cursor ?? query.windowStart,
+        sortUpdatedAt: "asc",
+        take: String(calcomBookingsPageSize),
+        skip: String(page * calcomBookingsPageSize),
+      });
+      const result = await call(
+        options,
+        {
+          method: "GET",
+          path: `/v2/bookings?${params.toString()}`,
+          accessToken,
+          headers: { "cal-api-version": calcomBookingsApiVersion },
+        },
+        calcomBookingListResponseSchema,
+      );
+      if (result.outcome !== "ok") return notOk(result);
+      if (result.value === null)
+        return failed("calcom_response_invalid", false);
+      // A booking cal.com returns in a shape Provena cannot read is skipped
+      // rather than failing the page; its webhook or a later page still counts.
+      const changes = result.value.data
+        .map(projectCalcomApiBooking)
+        .filter(
+          (booking): booking is CalcomBookingProjection => booking !== null,
+        )
+        .map(toMeetingBooking);
+      const hasMore =
+        result.value.pagination?.hasNextPage ??
+        result.value.data.length === calcomBookingsPageSize;
+      const changePage: BookingChangePage = Object.freeze({
+        changes: Object.freeze(changes),
+        nextPageToken: hasMore ? String(page + 1) : null,
+        nextCursor: null,
+      });
+      return ok(changePage);
+    },
+
+    projectPayload: projectCalcomPayload,
+  };
+  return Object.freeze(adapter);
+}
+
 /** Fails closed when the worker has no encryption key to read credentials. */
-export const unavailableCalcomApi: CalcomApiPort = Object.freeze({
-  exchangeAuthorizationCode: async () =>
-    failed<CalcomTokens>("calcom_unconfigured", false),
-  refreshAccessToken: async () =>
-    failed<CalcomTokens>("calcom_unconfigured", false),
-  getProfile: async () => failed<never>("calcom_unconfigured", false),
-  listWebhooks: async () => failed<never>("calcom_unconfigured", false),
-  createWebhook: async () => failed<never>("calcom_unconfigured", false),
-  deleteWebhook: async () => failed<null>("calcom_unconfigured", false),
-  listBookings: async () => failed<never>("calcom_unconfigured", false),
-});
+export const unavailableCalcomBookingAdapter: BookingProviderAdapter =
+  Object.freeze({
+    provider: "calcom",
+    obtainTokens: async () => failed<never>("calcom_unconfigured", false),
+    refreshTokens: async () => failed<never>("calcom_unconfigured", false),
+    readProfile: async () => failed<never>("calcom_unconfigured", false),
+    createSubscription: async () => failed<never>("calcom_unconfigured", false),
+    checkSubscription: async () => failed<never>("calcom_unconfigured", false),
+    deleteSubscription: async () => failed<never>("calcom_unconfigured", false),
+    listChanges: async () => failed<never>("calcom_unconfigured", false),
+    projectPayload: () => null,
+  });

@@ -3703,6 +3703,48 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 567"]),
     version: "20261210235213",
   }),
+  Object.freeze({
+    filename: "20261211000544_booking_task_provider_reason.sql",
+    name: "booking_task_provider_reason",
+    statements: Object.freeze(["select 568"]),
+    version: "20261211000544",
+  }),
+  Object.freeze({
+    filename: "20261211011906_calendly_booking_sync.sql",
+    name: "calendly_booking_sync",
+    statements: Object.freeze(["select 569"]),
+    version: "20261211011906",
+  }),
+  Object.freeze({
+    filename: "20261211021505_calendly_catch_up_repair.sql",
+    name: "calendly_catch_up_repair",
+    statements: Object.freeze(["select 570"]),
+    version: "20261211021505",
+  }),
+  Object.freeze({
+    filename: "20261211021508_calendly_link_ownership.sql",
+    name: "calendly_link_ownership",
+    statements: Object.freeze(["select 571"]),
+    version: "20261211021508",
+  }),
+  Object.freeze({
+    filename: "20261211022300_google_calendar_booking_sync.sql",
+    name: "google_calendar_booking_sync",
+    statements: Object.freeze(["select 572"]),
+    version: "20261211022300",
+  }),
+  Object.freeze({
+    filename: "20261211022400_google_calendar_channel_renewal.sql",
+    name: "google_calendar_channel_renewal",
+    statements: Object.freeze(["select 573"]),
+    version: "20261211022400",
+  }),
+  Object.freeze({
+    filename: "20261212034105_booking_cancellation_follow_up.sql",
+    name: "booking_cancellation_follow_up",
+    statements: Object.freeze(["select 574"]),
+    version: "20261212034105",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -5591,7 +5633,7 @@ test("retires both LinkedIn bridges past their reviewed target and keeps older b
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261210235213");
+    assert.equal(MAX_SCHEMA_REVISION, "20261212034105");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261130133859");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

@@ -1,0 +1,92 @@
+{
+  "created_at": "2026-11-26T08:00:02.000000Z",
+  "created_by": "https://api.calendly.com/users/SYNTHUSER0000001",
+  "event": "invitee.canceled",
+  "payload": {
+    "cancel_url": "https://calendly.com/cancellations/SYNTHINVITEE0001",
+    "cancellation": {
+      "canceled_by": "Host Synthetic",
+      "canceler_type": "host",
+      "created_at": "2026-11-26T08:00:00.000000Z",
+      "reason": null
+    },
+    "created_at": "2026-11-25T10:00:00.000000Z",
+    "email": "Ada.Synthetic@Example.test",
+    "event": "https://api.calendly.com/scheduled_events/SYNTHEVENT000001",
+    "first_name": null,
+    "invitee_scheduled_by": "https://api.calendly.com/users/SYNTHUSER0000001",
+    "last_name": null,
+    "name": "Ada Synthetic",
+    "new_invitee": "https://api.calendly.com/scheduled_events/SYNTHEVENT000002/invitees/SYNTHINVITEE0002",
+    "no_show": null,
+    "old_invitee": null,
+    "payment": null,
+    "questions_and_answers": [
+      {
+        "answer": "Synthetic private answer",
+        "position": 0,
+        "question": "Anything we should know?"
+      }
+    ],
+    "reconfirmation": null,
+    "reschedule_url": "https://calendly.com/reschedulings/SYNTHINVITEE0001",
+    "rescheduled": true,
+    "routing_form_submission": null,
+    "scheduled_event": {
+      "cancellation": {
+        "canceled_by": "Host Synthetic",
+        "canceler_type": "host",
+        "created_at": "2026-11-26T08:00:00.000000Z",
+        "reason": null
+      },
+      "created_at": "2026-11-25T10:00:00.000000Z",
+      "end_time": "2026-12-01T15:30:00.000000Z",
+      "event_guests": [
+        {
+          "email": "guest@example.test",
+          "created_at": "2026-11-25T10:00:00.000000Z",
+          "updated_at": "2026-11-25T10:00:00.000000Z"
+        }
+      ],
+      "event_memberships": [
+        {
+          "user": "https://api.calendly.com/users/SYNTHUSER0000001",
+          "user_email": "host@example.test",
+          "user_name": "Host Synthetic"
+        }
+      ],
+      "event_type": "https://api.calendly.com/event_types/SYNTHTYPE0000001",
+      "invitees_counter": {
+        "total": 1,
+        "active": 0,
+        "limit": 1
+      },
+      "location": {
+        "join_url": "https://calendly.com/events/synthetic-join/google_meet",
+        "status": "processing",
+        "type": "google_conference"
+      },
+      "meeting_notes_html": "<p>Synthetic private meeting note</p>",
+      "meeting_notes_plain": "Synthetic private meeting note",
+      "name": "Synthetic intro call",
+      "start_time": "2026-12-01T15:00:00.000000Z",
+      "status": "canceled",
+      "updated_at": "2026-11-25T10:00:01.000000Z",
+      "uri": "https://api.calendly.com/scheduled_events/SYNTHEVENT000001"
+    },
+    "scheduling_method": null,
+    "status": "canceled",
+    "text_reminder_number": "+15555550100",
+    "timezone": "Europe/London",
+    "tracking": {
+      "utm_campaign": null,
+      "utm_source": null,
+      "utm_medium": null,
+      "utm_content": "AbCdEfGhIjKlMnOpQrStUv",
+      "utm_term": null,
+      "salesforce_uuid": null
+    },
+    "updated_at": "2026-11-26T08:00:01.000000Z",
+    "uri": "https://api.calendly.com/scheduled_events/SYNTHEVENT000001/invitees/SYNTHINVITEE0001"
+  }
+}

@@ -6,6 +6,7 @@ import { test as authenticatedTest } from "./authenticated-test";
 
 const auth = englishMessages.Product.Auth;
 const landing = englishMessages.Product.Landing;
+const intelligence = englishMessages.Product.IntelligenceLanding;
 const shell = englishMessages.Product.Shell;
 const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const viewports = [
@@ -121,9 +122,9 @@ const globeCards = [
     },
   },
   {
-    category: landing.insightsCategory,
-    metric: landing.insightsMetric,
-    description: landing.insightsDescription,
+    category: intelligence.insightsCategory,
+    metric: intelligence.insightsMetric,
+    description: intelligence.insightsDescription,
     endpoint: "/insights",
     request: {
       query:
@@ -293,7 +294,7 @@ for (const viewport of viewports) {
 }
 
 anonymousTest(
-  "opens and closes the public home closing waitlist CTA",
+  "opens and closes the public home closing search CTA",
   async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -302,18 +303,18 @@ anonymousTest(
 
     const start = page
       .getByRole("region", { name: landing.closingTitle })
-      .getByRole("button", { name: landing.joinWaitlist });
+      .getByRole("button", { name: landing.startSearch });
     await expect(page.getByRole("contentinfo")).toContainText(
       landing.footerTagline,
     );
     await start.press("Enter");
-    const dialog = page.getByRole("dialog", { name: landing.joinWaitlist });
+    const dialog = page.getByRole("dialog", { name: landing.startSearch });
     await expect(dialog).toBeVisible();
     await expect(
-      dialog.getByRole("textbox", { name: landing.waitlistName }),
+      dialog.getByRole("textbox", { name: landing.searchName }),
     ).toBeFocused();
     await expect(
-      dialog.getByRole("textbox", { name: landing.waitlistWebsite }),
+      dialog.getByRole("textbox", { name: landing.searchWebsite }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -491,16 +492,16 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 }
 
 anonymousTest(
-  "shows a static Talent Intelligence introduction on the public home",
+  "shows a static Talent Intelligence introduction on the archived intelligence page",
   async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
     const introduction = page.locator("#intel");
     const copy = introduction.locator(".introduction-copy");
     const heading = copy.getByRole("heading", { level: 2 });
     const back = introduction.getByRole("link", {
-      name: landing.goBack,
+      name: intelligence.goBack,
       exact: true,
     });
     await expect(back).toBeInViewport();
@@ -515,7 +516,7 @@ anonymousTest(
     await expect(heading).toHaveAccessibleName("Talent Intelligence");
     await expect(copy.getByRole("paragraph")).toHaveText([
       "Introducing",
-      landing.introductionDescription,
+      intelligence.introductionDescription,
     ]);
     expect(
       await heading.evaluate(
@@ -536,11 +537,11 @@ anonymousTest(
 );
 
 anonymousTest(
-  "rotates the public home talent globe automatically and on demand",
+  "rotates the archived intelligence page talent globe automatically and on demand",
   async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
     const globe = page.getByRole("button", {
       name: "Talent intelligence globe",
     });
@@ -583,11 +584,11 @@ anonymousTest(
 );
 
 anonymousTest(
-  "shows the matching marker card as the public home globe turns",
+  "shows the matching marker card as the archived intelligence page globe turns",
   async ({ page }) => {
     await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
     const globe = page.getByRole("button", {
       name: "Talent intelligence globe",
     });
@@ -614,11 +615,11 @@ anonymousTest(
 );
 
 anonymousTest(
-  "cycles all ten public home globe cards at six-second intervals",
+  "cycles all ten archived intelligence page globe cards at six-second intervals",
   async ({ page }) => {
     await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
     const globe = page.getByRole("button", {
       name: "Talent intelligence globe",
     });
@@ -681,11 +682,11 @@ anonymousTest(
 );
 
 anonymousTest(
-  "keeps the public home globe rotating on hover and controls it from the card timer",
+  "keeps the archived intelligence page globe rotating on hover and controls it from the card timer",
   async ({ page }) => {
     await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
     const globe = page.getByRole("button", {
       name: "Talent intelligence globe",
     });
@@ -737,13 +738,13 @@ anonymousTest(
 );
 
 anonymousTest(
-  "selects public home globe cards with labeled dots and preserves playback",
+  "selects archived intelligence page globe cards with labeled dots and preserves playback",
   async ({ page }) => {
     await page.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
     await page.clock.pauseAt(new Date("2030-01-01T00:00:01Z"));
     await page.setViewportSize({ width: 320, height: 740 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
     const group = page.getByRole("group", {
       name: "Choose a talent intelligence card",
     });
@@ -764,17 +765,19 @@ anonymousTest(
       ),
     ).toEqual(globeCards.map((card) => card.category));
     await expectSelection("Talent Discovery");
-    const last = group.getByRole("button", { name: landing.insightsCategory });
+    const last = group.getByRole("button", {
+      name: intelligence.insightsCategory,
+    });
     await last.hover();
     await expect(last.locator(".intelligence-dot-label")).toHaveText(
-      landing.insightsCategory,
+      intelligence.insightsCategory,
     );
     await expect(last.locator(".intelligence-dot-label")).toBeVisible();
     await last.click();
-    await expectSelection(landing.insightsCategory);
+    await expectSelection(intelligence.insightsCategory);
     expect(await readCardProgress(page)).toBeCloseTo(0, 3);
     await page.clock.fastForward(7_000);
-    await expectSelection(landing.insightsCategory);
+    await expectSelection(intelligence.insightsCategory);
     const globe = page.getByRole("button", {
       name: "Talent intelligence globe",
     });
@@ -799,13 +802,13 @@ anonymousTest(
 );
 
 anonymousTest(
-  "animates a public home globe dot jump while paused and keeps dragging in sync",
+  "animates an archived intelligence page globe dot jump while paused and keeps dragging in sync",
   async ({ page }) => {
     await page.clock.install({ time: new Date("2030-01-01T00:00:00Z") });
     await page.clock.pauseAt(new Date("2030-01-01T00:00:01Z"));
     await page.setViewportSize({ width: 1280, height: 850 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
     await page.getByRole("button", { name: "Pause card rotation" }).click();
     const globe = page.getByRole("button", {
       name: "Talent intelligence globe",
@@ -814,7 +817,9 @@ anonymousTest(
     const group = page.getByRole("group", {
       name: "Choose a talent intelligence card",
     });
-    const last = group.getByRole("button", { name: landing.insightsCategory });
+    const last = group.getByRole("button", {
+      name: intelligence.insightsCategory,
+    });
     const frame = () =>
       canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
     const before = await frame();
@@ -840,7 +845,9 @@ anonymousTest(
     await page.mouse.move(startX + bounds.width * 0.35, y, { steps: 8 });
     await page.mouse.up();
     const active = group.locator('[aria-current="true"]');
-    await expect(active).not.toHaveAccessibleName(landing.insightsCategory);
+    await expect(active).not.toHaveAccessibleName(
+      intelligence.insightsCategory,
+    );
     await expect(
       page
         .locator("#globe-cards")
@@ -851,12 +858,12 @@ anonymousTest(
 );
 
 anonymousTest(
-  "copies the focused public home globe card’s request JSON",
+  "copies the focused archived intelligence page globe card’s request JSON",
   async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/#intel");
+    await page.goto("/intelligence#intel");
 
     const globe = page.getByRole("button", {
       name: "Talent intelligence globe",
@@ -891,7 +898,7 @@ anonymousTest(
 );
 
 anonymousTest(
-  "submits a waitlist signup from the public home",
+  "submits a search request from the public home",
   async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const submissions: unknown[] = [];
@@ -917,21 +924,21 @@ anonymousTest(
     await expect(
       footer.getByRole("link", { name: landing.memberSignIn }),
     ).toHaveAttribute("href", "/login");
-    const join = header.getByRole("button", { name: landing.joinWaitlist });
-    const dialog = page.getByRole("dialog", { name: landing.joinWaitlist });
+    const join = header.getByRole("button", { name: landing.startSearch });
+    const dialog = page.getByRole("dialog", { name: landing.startSearch });
     await expect(dialog).toBeHidden();
     await expect(join).toBeEnabled();
     await join.press("Enter");
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL("/");
     const form = dialog.getByRole("form");
-    const name = form.getByRole("textbox", { name: landing.waitlistName });
-    const email = form.getByRole("textbox", { name: landing.waitlistEmail });
+    const name = form.getByRole("textbox", { name: landing.searchName });
+    const email = form.getByRole("textbox", { name: landing.searchEmail });
     const website = form.getByRole("textbox", {
-      name: landing.waitlistWebsite,
+      name: landing.searchWebsite,
     });
-    const button = form.getByRole("button", { name: landing.joinWaitlist });
-    const close = dialog.getByRole("button", { name: landing.closeWaitlist });
+    const button = form.getByRole("button", { name: landing.startSearch });
+    const close = dialog.getByRole("button", { name: landing.closeSearch });
     await expect(form.getByRole("textbox")).toHaveCount(3);
     await expect(form.getByRole("combobox")).toHaveCount(0);
     await expect(name).toBeFocused();
@@ -959,11 +966,11 @@ anonymousTest(
     await button.click();
 
     const status = form.getByRole("status");
-    await expect(status).toHaveText(landing.waitlistUnavailable);
+    await expect(status).toHaveText(landing.searchUnavailable);
     await expect(name).toHaveValue("Alex Example");
     await expect(email).toHaveValue("alex@example.invalid");
     await button.click();
-    await expect(status).toHaveText(landing.waitlistReceived);
+    await expect(status).toHaveText(landing.searchReceived);
     expect(submissions).toHaveLength(2);
     expect(submissions[0]).toEqual(submissions[1]);
     expect(submissions[1]).toEqual({
@@ -990,7 +997,7 @@ anonymousTest(
 
     const closingTrigger = page
       .getByRole("region", { name: landing.closingTitle })
-      .getByRole("button", { name: landing.joinWaitlist });
+      .getByRole("button", { name: landing.startSearch });
     await closingTrigger.click();
     await expect(dialog).toBeVisible();
     await name.fill("Sam Example");
@@ -998,7 +1005,7 @@ anonymousTest(
     await website.fill("https://example.invalid/");
     await expect(status).toHaveText("");
     await button.click();
-    await expect(status).toHaveText(landing.waitlistReceived);
+    await expect(status).toHaveText(landing.searchReceived);
     expect(submissions).toHaveLength(3);
     expect(submissions[2]).toEqual({
       requestId: expect.any(String),
@@ -1212,3 +1219,49 @@ authenticatedTest(
     await expect(page).toHaveURL("/not-authorized");
   },
 );
+
+for (const viewport of viewports) {
+  anonymousTest(
+    `opens the public privacy policy from the home footer on ${viewport.label}`,
+    async ({ page }, testInfo) => {
+      const privacy = englishMessages.Product.Privacy;
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+
+      await page.goto("/");
+      const link = page
+        .getByRole("contentinfo")
+        .getByRole("link", { name: landing.privacyPolicy, exact: true });
+      await expect(link).toHaveAttribute("href", "/privacy");
+      await link.click();
+
+      await expect(page).toHaveURL("/privacy");
+      await expect(page).toHaveTitle(privacy.metaTitle);
+      await expect(
+        page.getByRole("heading", { level: 1, name: privacy.title }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { level: 2, name: privacy.google.title }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", {
+          name: "Google API Services User Data Policy",
+          exact: true,
+        }),
+      ).toHaveAttribute(
+        "href",
+        "https://developers.google.com/terms/api-services-user-data-policy",
+      );
+      await expectNoHorizontalOverflow(page, viewport.width);
+      await expectNoAccessibilityViolations({
+        attachmentName: `privacy-${viewport.label}-axe-results`,
+        page,
+        testInfo,
+      });
+
+      const reload = await page.reload();
+      expect(reload?.status()).toBe(200);
+      await expect(page).toHaveURL("/privacy");
+    },
+  );
+}

@@ -12,16 +12,25 @@ import {
 } from "@provena/contracts";
 import {
   createDatabase,
-  type CalcomWebhookIntakeStore,
+  type BookingWebhookIntakeStore,
 } from "@provena/database";
-import { createCalcomSecretCipher } from "@provena/integrations/calcom/execution";
+import { createBookingSecretCipher } from "@provena/integrations/booking-sync/execution";
+import { createCalcomBookingAdapter } from "@provena/integrations/calcom/execution";
 
 const responseHeaders = { "Cache-Control": "no-store" } as const;
+/** Only the projection is used here: it makes no provider call. */
+const calcomAdapter = createCalcomBookingAdapter({
+  fetchApi: fetch,
+  oauth: null,
+});
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const signaturePattern = /^(?:sha256=)?([0-9a-f]{64})$/iu;
 
-type IntakeStore = CalcomWebhookIntakeStore & {
+type IntakeStore = Pick<
+  BookingWebhookIntakeStore,
+  "loadBookingWebhookSecret" | "acceptBookingWebhook"
+> & {
   readonly close: () => Promise<void>;
 };
 
@@ -126,9 +135,9 @@ export function createCalcomWebhookHandler(
       return response(503);
     }
     try {
-      const envelope = await store.loadCalcomWebhookSecret(publicId);
+      const envelope = await store.loadBookingWebhookSecret("calcom", publicId);
       if (envelope === null) return response(401);
-      const secret = createCalcomSecretCipher([
+      const secret = createBookingSecretCipher("calcom", [
         { version: 1, key: config.calcomTokenEncryptionKey },
       ]).decrypt("webhook_secret", envelope);
       if (
@@ -149,27 +158,32 @@ export function createCalcomWebhookHandler(
       } catch {
         return response(400);
       }
-      const projected = projectCalcomWebhook(payload);
+      const delivery = projectCalcomWebhook(payload);
       // cal.com's ping and any trigger Provena did not subscribe to are
       // acknowledged so cal.com does not retry them, and nothing is stored.
-      if (!projected.ok)
-        return projected.reason === "unsupported_trigger"
+      if (!delivery.ok)
+        return delivery.reason === "unsupported_trigger"
           ? response(202)
           : response(400);
+      // The inbox holds the booking in the common shape every provider's
+      // adapter projects to; the SQL that applies it reads either shape, so
+      // workers on both sides of a release process the same rows.
+      const booking = calcomAdapter.projectPayload(payload);
+      if (booking === null) return response(400);
       const receivedAt = dependencies.now();
-      const stored = JSON.stringify(projected.booking);
-      const accepted = await store.acceptCalcomWebhook({
+      const stored = JSON.stringify(booking);
+      const accepted = await store.acceptBookingWebhook("calcom", {
         connectionPublicId: publicId,
-        eventType: projected.trigger,
-        booking: projected.booking,
+        eventType: delivery.trigger,
+        booking,
         payloadSha256: createHash("sha256").update(stored).digest("hex"),
         dedupeKey: createHash("sha256")
           .update(
             [
-              projected.trigger,
-              projected.booking.uid,
-              projected.booking.providerUpdatedAt ??
-                projected.createdAt ??
+              delivery.trigger,
+              delivery.booking.uid,
+              delivery.booking.providerUpdatedAt ??
+                delivery.createdAt ??
                 stored,
             ].join("\u0000"),
           )

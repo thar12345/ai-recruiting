@@ -955,6 +955,34 @@ export {
   type CalcomWebhookTrigger,
 } from "./calcom-webhooks.ts";
 export {
+  bookingLinkToolSchema,
+  bookingProviderSchema,
+  bookingProviders,
+  isMeetingBookingTombstone,
+  meetingBookingChangeSchema,
+  meetingBookingSchema,
+  meetingBookingTombstoneSchema,
+  type BookingLinkTool,
+  type BookingProvider,
+  type MeetingBooking,
+  type MeetingBookingChange,
+  type MeetingBookingTombstone,
+} from "./booking-sync.ts";
+export {
+  calendlyBookingProjectionSchema,
+  calendlyInviteeUriSchema,
+  calendlyWebhookEnvelopeSchema,
+  calendlyWebhookEventSchema,
+  calendlyWebhookEvents,
+  isCalendlyWebhookEvent,
+  maximumCalendlyWebhookBodyBytes,
+  parseCalendlyWebhookEnvelope,
+  projectCalendlyInvitee,
+  type CalendlyBookingProjection,
+  type CalendlyWebhookEnvelope,
+  type CalendlyWebhookEvent,
+} from "./calendly-webhooks.ts";
+export {
   autonomousSourcingPersonaAgentJsonSchema,
   autonomousSourcingPersonaAgentOutputSchema,
   autonomousSourcingPersonaProtectedAttributeFindings,
@@ -1118,3 +1146,16 @@ export {
   mcpSyncPromptText,
   mcpSyncPromptTitle,
 } from "./mcp-sync-prompt.ts";
+export {
+  bookingSyncRequestedEnvelopeSchema,
+  bookingSyncRequestedEventName,
+  type BookingSyncRequestedEnvelope,
+} from "./outbox-events.ts";
+export {
+  googleCalendarChannelIdSchema,
+  googleCalendarPingHeadersSchema,
+  googleCalendarResourceStates,
+  readGoogleCalendarPingHeaders,
+  type GoogleCalendarPingHeaders,
+  type GoogleCalendarResourceState,
+} from "./google-calendar.ts";
