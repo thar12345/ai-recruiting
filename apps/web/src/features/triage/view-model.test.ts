@@ -189,6 +189,7 @@ function thread(
       threadIdentityConflictOpen: false,
       unattributedInboundOpen: false,
     },
+    ownerActive: true,
     personId: "c0000000-0000-4000-8000-000000000005",
     channel: "email",
     receivingMailboxAddress: "sender@example.test",
@@ -503,6 +504,7 @@ describe("§E banners", () => {
       {
         ...failed,
         availability: { ...phaseTwo, submission: false },
+        ownerActive: false,
         classification: {
           ...failed.classification,
           errorCode: "provider_timeout",
@@ -916,7 +918,13 @@ describe("§F action row, §C label control and §K footer", () => {
 
     // A late reply to an archived Role is closed here but never submitted.
     const inactiveOwner = toTriageThreadView(
-      thread({}, { availability: { ...phaseTwo, submission: false } }),
+      thread(
+        {},
+        {
+          availability: { ...phaseTwo, submission: false },
+          ownerActive: false,
+        },
+      ),
       generatedAt,
     );
     expect(inactiveOwner.footer).toEqual({
@@ -1181,6 +1189,7 @@ describe("§F action row, §C label control and §K footer", () => {
         {
           actionRow: { ...replyReady, latestReplySend },
           availability: { ...phaseThree, submission: false },
+          ownerActive: false,
         },
       );
     const view = toTriageThreadView(inactive(null), generatedAt, {

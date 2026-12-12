@@ -222,13 +222,15 @@ write returns `triage_conflict` and names the Member who acted first
 - `private.reopen_dismissed_unmatched_reply` exists for operators. No Member path
   calls it.
 - A thread whose Role is archived or whose Company is not active
-  (`private.triage_thread_owner_is_live`) stays in the inbox. Open, Reply, a
-  reply draft and its discard, Decline and Not interested accept it, so a late
-  matched reply can be answered and closed. Relabel, tag, classify, Submit and
-  its preview, the intro, a Submit-note draft, and linking or dismissing an
-  unmatched reply refuse it as `not_found`, and the Slack client-state thread
-  read turns Submit and linking off. An unmatched reply that reaches an archived
-  Role's mailbox can therefore be opened but not closed.
+  (`private.triage_thread_owner_is_live`) stays in the inbox. Open, a
+  hand-written Reply, Decline and Not interested accept it, so a late matched
+  reply can be answered and closed. Relabel, tag, classify, reply and
+  Submit-note drafts, Submit and its preview, the intro, and linking or
+  dismissing an unmatched reply refuse it as `not_found`: the reply prompt does
+  not know the Role is closed, so a drafted reply would keep recruiting for it.
+  Both thread reads report the owner's state as `ownerActive`, and the screen
+  opens Reply as a hand-written reply and turns Submit off there. An unmatched
+  reply that reaches an archived Role's mailbox can be opened but not closed.
 
 ## Submission to the client
 

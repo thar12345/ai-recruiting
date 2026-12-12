@@ -183,6 +183,7 @@ function thread(messages = [message(), firstReply]): TriageEmailThreadView {
       threadIdentityConflictOpen: false,
       unattributedInboundOpen: false,
     },
+    ownerActive: true,
     personId: "c0000000-0000-4000-8000-000000000005",
     // A matched thread has none: only an unmatched thread resolves a receiving
     // address, so the header must read the mailbox the composer sends from.
@@ -692,6 +693,23 @@ describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
 
     await act(async () => answer({ status: "queued" }));
     expect(onClose).toHaveBeenCalledWith("queued");
+  });
+
+  it("opens an archived Role's reply for the Member to write, and drafts nothing", async () => {
+    const { composer } = renderComposer({
+      view: { ...thread(), ownerActive: false },
+    });
+    expect(body(composer)).toHaveValue("");
+    await act(() => vi.advanceTimersByTimeAsync(replyDraftPollIntervalMs * 2));
+    expect(actions.loadReplyDraftStateAction).not.toHaveBeenCalled();
+    expect(actions.requestReplyDraftAction).not.toHaveBeenCalled();
+    expect(
+      within(composer).queryByRole("button", { name: "Write it myself" }),
+    ).toBeNull();
+    fireEvent.change(body(composer), {
+      target: { value: "Thanks for coming back. The role has been filled." },
+    });
+    expect(sendButton(composer)).toBeEnabled();
   });
 
   it("reopens holding a refused send's text without drafting over it (TS58)", async () => {

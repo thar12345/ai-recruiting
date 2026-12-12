@@ -441,7 +441,7 @@ test.describe("Triage reply", () => {
     await expect(composerOf(reloaded, interested)).toHaveCount(0);
   });
 
-  test("a late reply to an archived Role is answered from its released mailbox", async ({
+  test("a late reply to an archived Role is answered by hand from its released mailbox", async ({
     page,
     syntheticSession,
   }) => {
@@ -450,18 +450,25 @@ test.describe("Triage reply", () => {
     await prepareReplyableThread(interested.conversationId);
     await archiveTriageRole(syntheticSession.ids, fixture.roleId);
     const region = await openThread(page, interested);
-    await expect(replyButton(region)).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
     const composer = await openComposer(region, interested);
-    await writeByHand(composer, "Thanks for coming back to us. Tuesday works.");
+    // No draft is offered: the reply prompt does not know the Role is closed.
+    await expect(bodyField(composer)).toHaveValue("");
+    await expect(
+      composer.getByRole("button", {
+        exact: true,
+        name: replyCopy.writeItMyself,
+      }),
+    ).toHaveCount(0);
+    await bodyField(composer).fill(
+      "Thanks for coming back to us. The role has now been filled.",
+    );
     await sendButton(composer).click();
     await expect(composer).toBeHidden();
     const queued = await waitForSend(
       interested.conversationId,
       (send) => send.status === "queued",
     );
+    expect(await readLatestReplyDraftJob(interested.conversationId)).toBeNull();
     // The worker's claim is what reaches the provider; it accepts the
     // archived Role's thread too.
     expect(await claimReplySendAsWorker(queued.sendId)).toEqual({

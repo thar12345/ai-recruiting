@@ -629,6 +629,7 @@ const threadKeys = [
   "latestReplyMessageId",
   "messages",
   "operatorTasks",
+  "ownerActive",
   "personId",
   "receivingMailboxAddress",
   "roleId",
@@ -643,17 +644,15 @@ const threadKeys = [
 ] as const;
 
 function readThread(value: unknown, conversationId: string): TriageThreadView {
-  // A LinkedIn thread adds the owner fact and the one submission fact its
-  // missing Email action row would otherwise carry.
+  // A LinkedIn thread adds the one submission fact its missing Email action
+  // row would otherwise carry.
   const channel = readMember(
     isRecord(value) ? value.channel : undefined,
     triageChannels,
   );
   const thread = readRecord(
     value,
-    channel === "linkedin"
-      ? [...threadKeys, "ownerActive", "submissionInFlight"]
-      : threadKeys,
+    channel === "linkedin" ? [...threadKeys, "submissionInFlight"] : threadKeys,
   );
   const facts = readFacts(thread.facts);
   const status = readMember(thread.status, triageConversationStatuses);
@@ -980,6 +979,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
         operatorTasks.unattributedInboundOpen,
       ),
     }),
+    ownerActive: readBoolean(thread.ownerActive),
     personId: readNullableUuid(thread.personId),
     roleId: readNullableUuid(thread.roleId),
     roleSchedulingUrl: readNullableString(thread.roleSchedulingUrl),
@@ -1006,7 +1006,6 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
       ...shared,
       actionRow: null,
       channel,
-      ownerActive: readBoolean(thread.ownerActive),
       receivingMailboxAddress: null,
       subject: null,
       submissionInFlight: readBoolean(thread.submissionInFlight),

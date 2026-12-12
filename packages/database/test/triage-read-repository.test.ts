@@ -660,6 +660,7 @@ function thread(overrides: Record<string, unknown> = {}) {
       threadIdentityConflictOpen: false,
       unattributedInboundOpen: false,
     },
+    ownerActive: true,
     personId: ids.person,
     receivingMailboxAddress: null,
     roleId: ids.role,
@@ -1611,6 +1612,15 @@ describe("LinkedIn channel", () => {
     });
   });
 
+  it("reads an inactive owner on an Email thread", async () => {
+    const { port } = repository(threadDocument(thread({ ownerActive: false })));
+    await expect(
+      port.loadTriageThread({ actor, conversationId: ids.conversation }),
+    ).resolves.toMatchObject({
+      thread: { channel: "email", ownerActive: false },
+    });
+  });
+
   it("reads an inactive owner on a LinkedIn thread", async () => {
     const { port } = repository(
       threadDocument(linkedInThread({ ownerActive: false })),
@@ -1638,7 +1648,15 @@ describe("LinkedIn channel", () => {
         return value;
       },
     ],
-    ["an email thread with an owner fact", () => thread({ ownerActive: true })],
+    [
+      "an email thread without its owner fact",
+      () => {
+        const value: Record<string, unknown> = thread();
+        delete value.ownerActive;
+        return value;
+      },
+    ],
+    ["a null email owner fact", () => thread({ ownerActive: null })],
   ])("fails closed on %s", async (_name, build) => {
     const { port } = repository(threadDocument(build()));
     await expect(

@@ -681,17 +681,23 @@ test.describe("Triage decisions", () => {
     ).toBeEnabled();
   });
 
-  test("a late reply to an archived Role opens and declines", async ({
+  test("a late reply to an archived Role opens, keeps Submit off and declines", async ({
     page,
     syntheticSession,
   }, testInfo) => {
     const { interested } = fixture.threads;
     await archiveTriageRole(syntheticSession.ids, fixture.roleId);
-    // Opening the archived Role's unread reply marks it read. Submit's
-    // inactive-owner reason needs the Slack client-state read, which this
-    // suite's gate leaves off; `slack-phase3-journey.spec.ts` proves it.
+    // Opening the archived Role's unread reply marks it read.
     const region = await openThread(page, interested);
     const row = decisionsRegion(region);
+    const submit = row.getByRole("button", {
+      exact: true,
+      name: triage.actions.submit,
+    });
+    await expect(submit).toHaveAttribute("aria-disabled", "true");
+    await expect(submit).toHaveAccessibleDescription(
+      triage.actions.reason.owner_inactive,
+    );
     // Reply on an archived Role's thread is proven in `triage-reply.spec.ts`,
     // whose thread has the outbound mail a reply is sent from.
     for (const name of [

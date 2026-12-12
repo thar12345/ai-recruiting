@@ -718,12 +718,9 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
  */
 export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
 
-/** Only the current protected read can fill closing facts while turning Submit off. */
+/** Both thread reads report whether the Role and Company are live. */
 export function isTriageOwnerInactive(thread: TriageThreadView): boolean {
-  // A LinkedIn thread's read turns Submit off for the channel, so it carries
-  // the owner's state as its own fact.
-  if (thread.channel === "linkedin") return !thread.ownerActive;
-  return thread.availability.closingDetails && !thread.availability.submission;
+  return !thread.ownerActive;
 }
 
 function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
@@ -1286,8 +1283,8 @@ function toFooter(
         : enabled,
     reply: replyButton(thread, replySendEnabled, linkedInReply),
     // A late reply to an archived Role can be answered and closed, but not
-    // submitted. The Slack client-state read marks an inactive owner by
-    // turning Submit off, so this is checked before that.
+    // submitted. The Slack client-state read also turns Submit off for an
+    // inactive owner, so this is checked first to name the reason.
     submit: isTriageOwnerInactive(thread)
       ? disabled({ kind: "owner_inactive" })
       : !availability.submission

@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(191);
+select plan(188);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -2145,8 +2145,7 @@ select ok(
         or after_json::text like '%remote-first%')),
   'no send audit row carries a body');
 
--- A reply draft written before its Role was archived can still be thrown away,
--- so it is never offered again.
+-- An archived Role's draft is not the Member's to act on.
 set local role provena_web;
 insert into tr select 'dr-10', to_jsonb(r) from private.request_message_draft(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.k('c11'), pg_temp.tid(5110), pg_temp.tid(900), 'candidate_reply', null, null, null, null) as r;
@@ -2162,9 +2161,9 @@ insert into tr select 'discard-archived', to_jsonb(r) from private.discard_messa
 set local role provena_migrator;
 select ok(
   pg_temp.dv('dcomplete-10', 'outcome') = 'completed'
-  and pg_temp.dv('discard-archived', 'outcome') = 'discarded'
-  and (select status = 'discarded' from app.message_drafts where id = pg_temp.du('dcomplete-10', 'draft_id')),
-  'a reply draft of a Role archived after it was written still discards');
+  and pg_temp.dv('discard-archived', 'outcome') = 'not_found'
+  and (select status = 'suggested' from app.message_drafts where id = pg_temp.du('dcomplete-10', 'draft_id')),
+  'a draft of an archived Role is not found and stays as it was');
 
 -- SQL14: real correction receipts exclude their retained duplicate from new
 -- inputs, while legacy pinned source rows survive claim-time filtering.
@@ -2349,8 +2348,9 @@ select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.request_triag
  and has_function_privilege('provena_web','private.request_linkedin_triage_reply(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,boolean)','execute'),
  'the Email reply door keeps refusing LinkedIn threads; LinkedIn replies use their own door');
 
--- A late reply to an archived Role is drafted and answered like any other, but
--- it gets no Submit note and sends no intro.
+-- A late reply to an archived Role is answered by hand: no reply or Submit-note
+-- draft is offered, because the reply prompt does not know the Role is closed,
+-- and no intro goes out. Both thread reads report the owner as not live.
 select pg_temp.slot(98);
 set local role provena_worker;
 select private.record_sending_inbox_provisioned(pg_temp.s(98,'inbox_id'),(select mailbox_address from ts where slot=98));
@@ -2364,39 +2364,17 @@ select pg_temp.reply(98,'archived-reply','A late synthetic question.',now());
 set local role provena_migrator;
 select pg_temp.outbound(98,'archived-reply');
 select pg_temp.keep_thread('archived-thread',pg_temp.conv(pg_temp.m('archived-reply')));
--- An approved Role Brain with a selling point, so leaving the point out is observable.
-insert into app.role_brains(id, role_id) values (pg_temp.tid(15120), pg_temp.s(98,'role_id'));
-insert into app.role_brain_versions(id, role_brain_id, version_number, source, schema_version,
-  content_checksum, section_coverage_json, created_by_member_id)
-values (pg_temp.tid(15121), pg_temp.tid(15120), 1, 'human_edit', 1, 'archived-reply-checksum', '{}', pg_temp.tid(11));
-update app.role_brains set current_version_id = pg_temp.tid(15121), latest_approved_version_id = pg_temp.tid(15121)
-where id = pg_temp.tid(15120);
-insert into app.role_brain_items(id, role_brain_version_id, stable_key, section, display_text, ordinal, origin_kind)
-values (pg_temp.tid(15122), pg_temp.tid(15121), 'selling-archived', 'selling_point', 'Founding equity for the first hire', 0, 'ai_extracted');
-update app.roles set scheduling_url='https://booking.example.test/late-reply',status='archived',archived_at=now()
- where id=pg_temp.s(98,'role_id');
 set local role provena_web;
+insert into tr values ('archived-read-live',private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread')));
+set local role provena_migrator;
+update app.roles set status='archived',archived_at=now() where id=pg_temp.s(98,'role_id');
+set local role provena_web;
+insert into tr values ('archived-read',private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread')));
+insert into tr values ('archived-read-client',private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread')));
 insert into tr select 'archived-draft',to_jsonb(r) from private.request_message_draft(pg_temp.tid(11),pg_temp.tid(1),
  pg_temp.k('archived-thread'),pg_temp.tid(15101),pg_temp.tid(900),'candidate_reply',null,null,null,null) r;
 insert into tr select 'archived-note',to_jsonb(r) from private.request_message_draft(pg_temp.tid(11),pg_temp.tid(1),
  pg_temp.k('archived-thread'),pg_temp.tid(15102),pg_temp.tid(900),'submission_note',null,null,null,null) r;
-set local role provena_worker;
-insert into tr select 'archived-draft-claim',to_jsonb(c) from private.claim_message_draft(pg_temp.du('archived-draft','job_id')) c;
-insert into tr select 'archived-draft-complete',to_jsonb(c) from private.complete_message_draft(pg_temp.du('archived-draft','job_id'),
- pg_temp.du('archived-draft','ai_run_id'),pg_temp.du('archived-draft-claim','claim_token'),'Glad you wrote back.','[]',1,1,0) c;
-set local role provena_web;
-insert into tr select 'archived-discard',to_jsonb(r) from private.discard_message_draft(pg_temp.tid(11),pg_temp.tid(1),
- pg_temp.du('archived-draft-complete','draft_id'),pg_temp.tid(15106),pg_temp.tid(900)) r;
-insert into tr select 'archived-draft-state',private.load_triage_message_draft_state(pg_temp.tid(11),pg_temp.tid(1),
- pg_temp.k('archived-thread'),'candidate_reply');
-set local role provena_migrator;
-select ok(
-  pg_temp.dv('archived-discard','outcome') = 'discarded'
-  and (select status = 'discarded' from app.message_drafts where id = pg_temp.du('archived-draft-complete','draft_id'))
-  and pg_temp.d('archived-draft-state') -> 'draft' = 'null'::jsonb,
-  'a discarded reply draft on an archived Role''s thread is not offered again');
-select pg_temp.keep_thread('archived-thread',pg_temp.k('archived-thread'));
-set local role provena_web;
 insert into tr select 'archived-intro',to_jsonb(r) from private.request_triage_reply_send(
  pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread'),pg_temp.kn('archived-thread'),
  pg_temp.tid(15103),pg_temp.tid(900),'Synthetic intro to an archived Role.',null,true,true) r;
@@ -2410,28 +2388,23 @@ insert into tr select 'archived-send-older-door',to_jsonb(r) from private.reques
  pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread'),pg_temp.kn('archived-thread'),
  pg_temp.tid(15105),pg_temp.tid(900),'A second synthetic late reply.',null,true) r;
 set local role provena_migrator;
-select is(
-  pg_temp.dv('archived-draft','outcome') || ',' || pg_temp.dv('archived-draft-claim','outcome') || ','
-    || pg_temp.dv('archived-note','outcome'),
-  'created,claimed,not_found',
-  'an archived Role''s thread gets a reply draft the worker claims, but no Submit note');
 select ok(
-  pg_temp.d('archived-draft-claim') #> '{input_json,schedulingUrl}' = 'null'::jsonb
-  and pg_temp.d('archived-draft-claim') #> '{input_json,roleBrainSellingPoints}' = '[]'::jsonb,
-  'a reply drafted for an archived Role gets neither its booking link nor its selling points');
+  pg_temp.d('archived-read-live') #> '{thread,ownerActive}' = 'true'::jsonb
+  and pg_temp.d('archived-read') #> '{thread,ownerActive}' = 'false'::jsonb
+  and pg_temp.d('archived-read') #>> '{thread,channel}' = 'email'
+  and pg_temp.d('archived-read-client') #> '{triage,thread,ownerActive}' = 'false'::jsonb,
+  'both Email thread reads report whether the Role and Company are live');
 select is(
-  (select pg_catalog.count(*)::integer from app.ai_run_sources as source
-   where source.ai_run_id = pg_temp.du('archived-draft','ai_run_id')
-     and source.source_type = 'role_brain_version' and source.source_id = pg_temp.tid(15121)),
-  1, 'the archived Role''s draft pins the Role Brain whose selling point it leaves out');
-select is(pg_temp.dv('archived-intro','outcome'),'not_found',
-  'an archived Role''s thread sends no intro');
+  pg_temp.dv('archived-draft','outcome') || ',' || pg_temp.dv('archived-note','outcome') || ','
+    || pg_temp.dv('archived-intro','outcome'),
+  'not_found,not_found,not_found',
+  'an archived Role''s thread gets no reply draft, no Submit note and no intro');
 select ok(
   pg_temp.dv('archived-send','outcome') = 'queued'
   and (select status = 'queued' and not is_intro
        from app.triage_reply_sends where id = pg_temp.du('archived-send','send_id'))
   and pg_temp.dv('archived-send-older-door','outcome') = 'send_in_flight',
-  'an archived Role''s thread queues a reply, and the older door reaches the same in-flight refusal');
+  'an archived Role''s thread queues a hand-written reply, and the older door reaches the same in-flight refusal');
 
 select * from finish();
 rollback;

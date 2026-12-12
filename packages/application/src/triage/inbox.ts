@@ -309,8 +309,6 @@ export type TriageThreadView = TriageThreadViewFacts &
          */
         actionRow: null;
         channel: "linkedin";
-        /** The Role and Company are live. */
-        ownerActive: boolean;
         receivingMailboxAddress: null;
         subject: null;
         /** A submission for this candidacy is still with the client. */
@@ -402,6 +400,11 @@ type TriageThreadViewFacts = Readonly<{
     threadIdentityConflictOpen: boolean;
     unattributedInboundOpen: boolean;
   }>;
+  /**
+   * The Role and Company are live. A thread whose owner is not can still be
+   * opened, replied to by hand, declined or closed as Not interested.
+   */
+  ownerActive: boolean;
   personId: string | null;
   roleId: string | null;
   /** The current Role scheduling link, from the protected thread read. */

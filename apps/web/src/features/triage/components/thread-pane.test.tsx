@@ -239,6 +239,7 @@ function thread(
       threadIdentityConflictOpen: false,
       unattributedInboundOpen: false,
     },
+    ownerActive: true,
     personId: "c0000000-0000-4000-8000-000000000005",
     channel: "email",
     receivingMailboxAddress: "sarah@example.test",
@@ -1618,7 +1619,15 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
 
   it("names an inactive owner on Submit and the label, and leaves Decline and Not interested on", () => {
     renderPane(
-      ready(thread({}, { availability: { ...phaseTwo, submission: false } })),
+      ready(
+        thread(
+          {},
+          {
+            availability: { ...phaseTwo, submission: false },
+            ownerActive: false,
+          },
+        ),
+      ),
     );
     const region = decisions();
     expect(
@@ -2667,6 +2676,7 @@ describe("approved client intro in Triage (OS24–OS27)", () => {
               submission: false,
               unmatchedLinking: true,
             },
+            ownerActive: false,
           },
         ),
       ),
