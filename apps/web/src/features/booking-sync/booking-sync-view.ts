@@ -52,7 +52,13 @@ export type BookingDisconnectState =
     }>;
 
 export type PublicBookingState =
-  | Readonly<{ status: "idle" | "pending" | "disconnected" }>
+  | Readonly<{ status: "idle" | "pending" }>
+  | Readonly<{
+      status: "disconnected";
+      /** The provider the link had connected, read before the disconnect
+       * revoked the link, so the confirmation can name it. */
+      provider: BookingProvider | null;
+    }>
   | Readonly<{ status: "error"; code: "invalid_key" | "unavailable" }>
   | Readonly<{
       status: "error";

@@ -51,17 +51,26 @@ type StatusKey =
   | "revoked"
   | "attention";
 
-/** One status per hiring manager: a live connection wins over its link. */
+/**
+ * One status per hiring manager. A live connection wins over its link; a
+ * disconnected one gives way to any link still in use, because disconnecting
+ * revokes the connection's own links, so a link left standing was made later.
+ */
 export function bookingStatus(manager: BookingHiringManager): StatusKey {
   const connection = manager.connection;
+  const invitation = manager.invitation?.status;
   if (connection !== null) {
     if (connection.status === "connected") return "connected";
     if (connection.status === "revoked") return "revoked";
     if (connection.status === "degraded") return "attention";
     if (connection.workOperation === "setup") return "connecting";
-    if (connection.status === "disconnected") return "disconnected";
+    if (
+      connection.status === "disconnected" &&
+      (invitation === undefined || invitation === "connected")
+    )
+      return "disconnected";
   }
-  switch (manager.invitation?.status) {
+  switch (invitation) {
     case "pending":
       return "invited";
     case "connecting":

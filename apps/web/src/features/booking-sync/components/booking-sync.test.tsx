@@ -23,6 +23,7 @@ vi.mock("../booking-sync-actions", () => ({
 }));
 
 import {
+  disconnectBookingPublicAction,
   startBookingOAuthAction,
   submitCalcomApiKeyAction,
 } from "../public-booking-actions";
@@ -222,6 +223,72 @@ describe("public booking connection page", () => {
         provider: providerNames.calendly,
       }),
     );
+  });
+
+  it.each(["calcom", "calendly", "google_calendar"] as const)(
+    "confirms a %s disconnect after the refreshed link no longer reads",
+    async (provider) => {
+      vi.mocked(disconnectBookingPublicAction).mockResolvedValueOnce({
+        status: "disconnected",
+        provider,
+      });
+      const named = { provider: providerNames[provider] };
+      const page = renderWithIntl(
+        <PublicBookingConnection
+          data={view("connected", { provider, liveProvider: provider })}
+          token={token}
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: fill(copy.disconnect, named) }),
+      );
+      expect(
+        await screen.findByText(fill(copy.disconnectedTitle, named)),
+      ).toBeVisible();
+      // Disconnecting revoked the link, so the refreshed page reads nothing.
+      page.rerender(
+        <PublicBookingConnection
+          data={{ status: "unavailable" }}
+          token={token}
+        />,
+      );
+      const notice = page.container.querySelector(
+        '[data-booking-connection="disconnected"]',
+      );
+      expect(notice).toHaveTextContent(fill(copy.disconnectedTitle, named));
+      expect(notice).toHaveTextContent(copy.disconnectedDescription);
+      expect(screen.queryByText(copy.unavailableTitle)).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
+    },
+  );
+
+  it("confirms a disconnect without naming a provider it could not read", async () => {
+    vi.mocked(disconnectBookingPublicAction).mockResolvedValueOnce({
+      status: "disconnected",
+      provider: null,
+    });
+    const page = renderWithIntl(
+      <PublicBookingConnection data={view("connected")} token={token} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: fill(copy.disconnect, { provider: providerNames.calcom }),
+      }),
+    );
+    await screen.findByText(
+      fill(copy.disconnectedTitle, { provider: providerNames.calcom }),
+    );
+    page.rerender(
+      <PublicBookingConnection
+        data={{ status: "unavailable" }}
+        token={token}
+      />,
+    );
+    expect(
+      screen.getByText(
+        fill(copy.disconnectedTitle, { provider: copy.anyProvider }),
+      ),
+    ).toBeVisible();
   });
 
   const bothProviders = (
@@ -755,6 +822,104 @@ describe("Company booking sync card", () => {
         }),
       ),
     ).toBe("connecting");
+  });
+
+  it("lets a newer link outrank a disconnected connection but not a live one", () => {
+    const disconnected = { ...connection, status: "disconnected" as const };
+    const link = (status: "pending" | "connecting" | "failed" | "expired") => ({
+      id,
+      status,
+      expiresAt: "2026-12-02T00:00:00Z",
+    });
+    expect(bookingStatus(manager({ connection: disconnected }))).toBe(
+      "disconnected",
+    );
+    expect(
+      bookingStatus(
+        manager({ connection: disconnected, invitation: link("pending") }),
+      ),
+    ).toBe("invited");
+    expect(
+      bookingStatus(
+        manager({ connection: disconnected, invitation: link("connecting") }),
+      ),
+    ).toBe("connecting");
+    expect(
+      bookingStatus(
+        manager({ connection: disconnected, invitation: link("failed") }),
+      ),
+    ).toBe("failed");
+    expect(
+      bookingStatus(
+        manager({ connection: disconnected, invitation: link("expired") }),
+      ),
+    ).toBe("expired");
+    expect(
+      bookingStatus(
+        manager({
+          connection: disconnected,
+          invitation: { ...link("pending"), status: "connected" },
+        }),
+      ),
+    ).toBe("disconnected");
+    for (const [status, expected] of [
+      ["connected", "connected"],
+      ["revoked", "revoked"],
+      ["degraded", "attention"],
+    ] as const)
+      expect(
+        bookingStatus(
+          manager({
+            connection: { ...connection, status },
+            invitation: link("pending"),
+          }),
+        ),
+      ).toBe(expected);
+    expect(
+      bookingStatus(
+        manager({
+          connection: { ...disconnected, workOperation: "setup" },
+          invitation: link("pending"),
+        }),
+      ),
+    ).toBe("connecting");
+  });
+
+  it("shows a new link made after a disconnect with its expiry and a new-link button", () => {
+    const { container } = renderWithIntl(
+      <CompanyBookingSyncCard
+        view={{
+          outcome: "loaded",
+          companyId: id,
+          hiringManagers: [
+            manager({
+              connection: { ...connection, status: "disconnected" },
+              invitation: {
+                id,
+                status: "pending",
+                expiresAt: "2026-12-02T00:00:00Z",
+              },
+            }),
+          ],
+        }}
+      />,
+    );
+    const row = within(
+      container.querySelector<HTMLElement>(
+        '[data-booking-manager="manager@example.test"]',
+      ) ?? document.body,
+    );
+    expect(row.getByText(card.status.invited, { exact: true })).toBeVisible();
+    expect(row.queryByText(card.status.disconnected)).toBeNull();
+    const validUntil = card.invitedUntil.split("{date}")[0] ?? "";
+    expect(
+      row.getByText(
+        (text) =>
+          text.startsWith(validUntil) && text.length > validUntil.length,
+      ),
+    ).toBeVisible();
+    expect(row.getByRole("button", { name: card.newLink })).toBeVisible();
+    expect(row.queryByRole("button", { name: card.createLink })).toBeNull();
   });
 
   it("lists hiring managers with their action, provider and an email mismatch", () => {

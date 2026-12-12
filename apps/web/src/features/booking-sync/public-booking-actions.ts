@@ -196,9 +196,14 @@ export async function disconnectBookingPublicAction(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await database.disconnectBookingByInvitation(
-      hashBookingToken(token.data),
-    );
+    const tokenHash = hashBookingToken(token.data);
+    // Disconnecting revokes the link, after which it no longer reads, so the
+    // provider the confirmation names is read first. That read only names the
+    // provider; it never stands in the way of the disconnect.
+    const invitation = await database
+      .loadBookingInvitation(tokenHash)
+      .catch(() => null);
+    const result = await database.disconnectBookingByInvitation(tokenHash);
     if (result.outcome !== "accepted")
       return { status: "error", code: "unavailable" };
     if (result.outboxEventId !== null && result.correlationId !== null)
@@ -207,7 +212,10 @@ export async function disconnectBookingPublicAction(
         outboxEventId: result.outboxEventId,
       });
     refreshLink(token.data);
-    return { status: "disconnected" };
+    return {
+      status: "disconnected",
+      provider: invitation?.outcome === "loaded" ? invitation.provider : null,
+    };
   } catch {
     return { status: "error", code: "unavailable" };
   } finally {
