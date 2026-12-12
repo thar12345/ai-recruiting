@@ -818,6 +818,57 @@ async function withWebClient<T>(
   }
 }
 
+export type RoleHiringManagerEvidence = Readonly<{
+  auditChangedFields: readonly (readonly string[])[];
+  email: string | null;
+  name: string | null;
+}>;
+
+/** The stored hiring manager pair and the field lists its edits audited. */
+export async function readRoleHiringManagerEvidence(
+  roleId: string,
+): Promise<RoleHiringManagerEvidence> {
+  try {
+    return await withOwnerClient(
+      "provena_e2e_role_hiring_manager_read",
+      async (owner) => {
+        const role = await owner.query<{
+          email: string | null;
+          name: string | null;
+        }>(
+          `select role_row.hiring_manager_name as name,
+                  role_row.hiring_manager_email::text as email
+           from app.roles as role_row
+           where role_row.id = $1::uuid`,
+          [roleId],
+        );
+        const audits = await owner.query<{ changed_fields: string[] }>(
+          `select array(
+                    select pg_catalog.jsonb_array_elements_text(
+                      audit.after_json -> 'changedFields'))::text[]
+                    as changed_fields
+           from app.audit_events as audit
+           where audit.action = 'role.hiring_manager_updated'
+             and audit.resource_id = $1::uuid
+           order by audit.recorded_at, audit.id`,
+          [roleId],
+        );
+        const stored = role.rows[0];
+        if (role.rows.length !== 1 || stored === undefined) {
+          throw new Error("The synthetic Role is missing.");
+        }
+        return Object.freeze({
+          auditChangedFields: audits.rows.map((row) => row.changed_fields),
+          email: stored.email,
+          name: stored.name,
+        });
+      },
+    );
+  } catch (error) {
+    fail(error);
+  }
+}
+
 export async function readCreatedDraftRoleEvidence(
   roleId: string,
 ): Promise<CreatedDraftRoleEvidence> {

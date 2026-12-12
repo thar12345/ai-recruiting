@@ -215,7 +215,15 @@ test.describe("live Roles register", () => {
     await expect(hiringManager).toContainText(
       role.overview.properties.notProvided,
     );
-    await expect(hiringManager.getByRole("button")).toHaveCount(0);
+    await expect(hiringManager.getByRole("button")).toHaveCount(1);
+    await expect(
+      hiringManager.getByRole("button", {
+        name: role.overview.properties.editProperty.replace(
+          "{label}",
+          role.overview.properties.fields.hiringManager,
+        ),
+      }),
+    ).toBeVisible();
     await expect(page.getByText("#warp-recruiting")).toHaveCount(0);
     await expectRoleDependencies(page, {
       companySlug: fixture.companySlug,
