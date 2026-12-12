@@ -316,11 +316,14 @@ select is(pg_temp.as_operator($op$select private.authorize_linkedin_delivery('12
 set local role provena_web;
 insert into results values('state-0',pg_temp.reply_state());
 select is(pg_temp.r('state-0')->'composer','{"available":true,"refusalCode":null}'::jsonb,'the composer opens once every check passes');
--- A late reply to an archived Role can still be answered.
+-- A late reply to a Role archived through its own command, which also stops the
+-- Role's LinkedIn work, can still be answered.
 set local role provena_migrator;
 savepoint archived_role;
-update app.roles set status='archived',archived_at=now() where id=(select role_id from app.conversations where id=pg_temp.conv());
+insert into results values('archived-role-id',pg_catalog.to_jsonb((select role_id from app.conversations where id=pg_temp.conv())));
 set local role provena_web;
+select is((select outcome from private.archive_role(pg_temp.lid(11),pg_temp.lid(1),(pg_temp.r('archived-role-id')#>>'{}')::uuid,pg_temp.lid(995))),
+  'archived','the Role is archived through its own command');
 select is(pg_temp.reply_state()->'composer','{"available":true,"refusalCode":null}'::jsonb,'an archived Role''s thread keeps its composer open');
 select is(pg_temp.request_now('request-archived',730,'A late answer')->>'outcome','queued','an archived Role''s thread queues a reply');
 rollback to archived_role;

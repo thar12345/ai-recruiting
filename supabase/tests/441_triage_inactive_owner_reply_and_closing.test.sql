@@ -76,6 +76,7 @@ select ok(
   and pg_catalog.has_function_privilege('provena_web', 'private.close_triage_thread_not_interested(uuid,uuid,uuid,bigint,uuid,uuid,jsonb,text)', 'execute')
   and pg_catalog.has_function_privilege('provena_web', 'private.request_triage_reply_send(uuid,uuid,uuid,bigint,uuid,uuid,text,uuid,boolean)', 'execute')
   and pg_catalog.has_function_privilege('provena_web', 'private.request_message_draft(uuid,uuid,uuid,uuid,uuid,text,uuid,jsonb,text,text)', 'execute')
+  and pg_catalog.has_function_privilege('provena_web', 'private.discard_message_draft(uuid,uuid,uuid,uuid,uuid)', 'execute')
   and pg_catalog.has_function_privilege('provena_web', 'private.request_linkedin_triage_reply(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,boolean)', 'execute')
   and pg_catalog.has_function_privilege('provena_web', 'private.load_linkedin_triage_reply_state(uuid,uuid,uuid)', 'execute')
   and pg_catalog.has_function_privilege('provena_worker', 'private.claim_message_draft(uuid)', 'execute'),
