@@ -200,6 +200,30 @@ describe("slack inbox repository", () => {
     ).resolves.toEqual({ outcome: "connection_not_found" });
   });
 
+  it("returns a message outside every client channel as its own outcome with nothing stored", async () => {
+    const repository = createSlackInboxRepository(
+      executor({
+        accept_slack_event: [
+          {
+            outcome: "not_client_channel",
+            webhookInboxId: null,
+            outboxEventId: null,
+          },
+        ],
+      }),
+    );
+    await expect(
+      repository.acceptSlackEvent({
+        correlationId,
+        eventType: "message",
+        externalEventId: "Ev0PROVENA06",
+        payload: {},
+        payloadSha256: "e".repeat(64),
+        receivedAt: now,
+      }),
+    ).resolves.toEqual({ outcome: "not_client_channel" });
+  });
+
   it("refuses malformed input before any query", async () => {
     const execute = executor();
     const repository = createSlackInboxRepository(execute);

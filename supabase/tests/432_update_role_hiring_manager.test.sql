@@ -8,7 +8,7 @@ $$;
 grant execute on function pg_temp.id(integer) to public;
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261212182817'
+  where revision.revision = '20261212201451'
     and revision.minimum_runtime_revision = '20261130133859'
     and revision.release_sha is null),
   'the hiring manager edit records an additive revision at the existing floor');

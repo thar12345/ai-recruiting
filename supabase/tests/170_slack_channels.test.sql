@@ -12,7 +12,7 @@
 --   request;
 -- - an elapsed hour on an invitation (time passing).
 begin;
-select plan(72);
+select plan(73);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -1088,8 +1088,16 @@ insert into tr select 'wh-instantly', to_jsonb(r) from private.accept_webhook_ev
   'instantly:synthetic:1', now(), now(), pg_temp.tid(900)) as r;
 set local role provena_web;
 insert into tr select 'wh-slack', to_jsonb(r) from private.accept_slack_event(
-  'message:message_changed', 'Ev0LATE001', '{"type": "message"}'::jsonb,
+  'message:message_changed', 'Ev0LATE001',
+  '{"type": "event_callback", "event": {"type": "message", "subtype": "message_changed", "channel": "C0EXTERN1"}}'::jsonb,
   pg_catalog.repeat('c', 64), now(), pg_temp.tid(900)) as r;
+insert into tr select 'wh-slack-internal', to_jsonb(r) from private.accept_slack_event(
+  'message', 'Ev0LATE002',
+  '{"type": "event_callback", "event": {"type": "message", "channel": "C0INTERNAL1", "text": "Interested reply"}}'::jsonb,
+  pg_catalog.repeat('d', 64), now(), pg_temp.tid(900)) as r;
+insert into tr select 'wh-slack-no-channel', to_jsonb(r) from private.accept_slack_event(
+  'message:bot_message', 'Ev0LATE003', '{"type": "event_callback", "event": {"type": "message"}}'::jsonb,
+  pg_catalog.repeat('e', 64), now(), pg_temp.tid(900)) as r;
 set local role provena_worker;
 insert into tr select 'claim-instantly', coalesce(pg_catalog.jsonb_agg(r.provider || ':' || r.webhook_inbox_id::text), '[]'::jsonb)
   from private.claim_webhook_deliveries('worker-1', 10, 300, pg_temp.tid(8001), now()) as r;
@@ -1109,6 +1117,13 @@ select ok(
     'slack:' || pg_temp.dv('ev-early', 'webhook_inbox_id'), 'slack:' || pg_temp.dv('wh-slack', 'webhook_inbox_id')]) as value)
   and pg_temp.d('claim-slack-again') = '[]'::jsonb,
   'the Instantly claim never returns a Slack delivery and the Slack claim never returns an Instantly one');
+select ok(
+  pg_temp.dv('wh-slack-internal', 'outcome') = 'not_client_channel'
+  and pg_temp.dv('wh-slack-internal', 'webhook_inbox_id') is null
+  and pg_temp.dv('wh-slack-internal', 'outbox_event_id') is null
+  and pg_temp.dv('wh-slack-no-channel', 'outcome') = 'not_client_channel'
+  and (select pg_catalog.count(*) = 2 from app.webhook_inbox where provider = 'slack'),
+  'a message outside every client channel, or naming none, is refused and stores nothing');
 
 select throws_ok(
   $$update app.slack_channels set status = 'disconnected' where id = '17000000-0000-4000-8000-000000000060'$$,

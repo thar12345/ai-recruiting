@@ -18,7 +18,7 @@ $check$;
 
 -- Additive web-only door; no deployed build calls anything it changes.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261212182817', '20261130133859', null);
+values ('20261212201451', '20261130133859', null);
 
 create function private.update_role_hiring_manager(
   p_actor_member_id uuid,
