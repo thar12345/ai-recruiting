@@ -681,23 +681,17 @@ test.describe("Triage decisions", () => {
     ).toBeEnabled();
   });
 
-  test("a late reply to an archived Role opens, keeps only Submit off and declines", async ({
+  test("a late reply to an archived Role opens and declines", async ({
     page,
     syntheticSession,
   }, testInfo) => {
     const { interested } = fixture.threads;
     await archiveTriageRole(syntheticSession.ids, fixture.roleId);
-    // Opening the archived Role's unread reply marks it read.
+    // Opening the archived Role's unread reply marks it read. Submit's
+    // inactive-owner reason needs the Slack client-state read, which this
+    // suite's gate leaves off; `slack-phase3-journey.spec.ts` proves it.
     const region = await openThread(page, interested);
     const row = decisionsRegion(region);
-    const submit = row.getByRole("button", {
-      exact: true,
-      name: triage.actions.submit,
-    });
-    await expect(submit).toHaveAttribute("aria-disabled", "true");
-    await expect(submit).toHaveAccessibleDescription(
-      triage.actions.reason.owner_inactive,
-    );
     // Reply on an archived Role's thread is proven in `triage-reply.spec.ts`,
     // whose thread has the outbound mail a reply is sent from.
     for (const name of [
@@ -713,13 +707,7 @@ test.describe("Triage decisions", () => {
       [1280, 800],
     ] as const) {
       await page.setViewportSize({ height, width });
-      await submit.scrollIntoViewIfNeeded();
-      await expect(submit).toBeVisible();
       await auditDialog(page, testInfo, `archived-role-thread-${width}`);
-      await testInfo.attach(`archived-role-thread-${width}`, {
-        body: await page.screenshot(),
-        contentType: "image/png",
-      });
     }
 
     await page.setViewportSize({ height: 900, width: 1440 });

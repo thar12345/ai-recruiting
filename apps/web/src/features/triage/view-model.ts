@@ -1286,8 +1286,8 @@ function toFooter(
         : enabled,
     reply: replyButton(thread, replySendEnabled, linkedInReply),
     // A late reply to an archived Role can be answered and closed, but not
-    // submitted. The read turns Submit off for an inactive owner, so this is
-    // checked before that.
+    // submitted. The Slack client-state read marks an inactive owner by
+    // turning Submit off, so this is checked before that.
     submit: isTriageOwnerInactive(thread)
       ? disabled({ kind: "owner_inactive" })
       : !availability.submission
