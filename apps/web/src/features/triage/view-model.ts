@@ -718,10 +718,11 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
  */
 export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
 
-/** Only the current protected read can fill closing facts while turning Submit off. */
+/**
+ * Both thread reads turn Submit off for an inactive Role or Company while
+ * filling closing facts; a LinkedIn thread also carries the owner's state.
+ */
 export function isTriageOwnerInactive(thread: TriageThreadView): boolean {
-  // A LinkedIn thread's read turns Submit off for the channel, so it carries
-  // the owner's state as its own fact.
   if (thread.channel === "linkedin") return !thread.ownerActive;
   return thread.availability.closingDetails && !thread.availability.submission;
 }
@@ -730,7 +731,6 @@ function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
   if (thread.channel === "linkedin") return null;
   const send = thread.actionRow.latestReplySend;
   if (
-    isTriageOwnerInactive(thread) ||
     !thread.availability.replySend ||
     send === null ||
     !send.onThisThread ||
@@ -900,7 +900,7 @@ export type TriageActionDisabledReason =
    * read marks unavailable.
    */
   | Readonly<{ kind: "not_available_yet" }>
-  /** Protected decisions refuse an inactive Role or Company. */
+  /** Submit and the intro refuse an inactive Role or Company. */
   | Readonly<{ kind: "owner_inactive" }>
   /** §F Submit: a submission for this candidacy is already with the client. */
   | Readonly<{ kind: "submission_in_flight" }>
@@ -1137,9 +1137,6 @@ function linkedInReplyButton(
   thread: TriageThreadView,
   panel: LinkedInReplyPanel | null,
 ): TriageActionButton {
-  if (isTriageOwnerInactive(thread)) {
-    return disabled({ kind: "owner_inactive" });
-  }
   const reason: LinkedInReplyBlockReason | null =
     panel === null || panel.status === "unavailable"
       ? "state_unavailable"
@@ -1168,10 +1165,10 @@ function sendButton(
       : linkedInReplyButton(thread, linkedInReply);
   }
   const { actionRow } = thread;
-  if (isTriageOwnerInactive(thread)) {
-    return disabled({ kind: "owner_inactive" });
-  }
   if (kind === "intro") {
+    if (isTriageOwnerInactive(thread)) {
+      return disabled({ kind: "owner_inactive" });
+    }
     if (!actionRow.introSendEligible) return notAvailableYet;
   } else if (!thread.availability.replySend) {
     return notAvailableYet;
@@ -1278,11 +1275,6 @@ function toFooter(
     });
   }
   if (conflictReason !== null) return allDisabled(conflictReason);
-  // Current reads fill closing details. The guarded read turns only Submit
-  // off when the owner is inactive; legacy phase-one reads fill neither.
-  if (isTriageOwnerInactive(thread)) {
-    return allDisabled({ kind: "owner_inactive" });
-  }
   return actionRow({
     decline: availability.closingDetails ? enabled : notAvailableYet,
     not_interested: !availability.closingDetails
@@ -1294,17 +1286,22 @@ function toFooter(
           })
         : enabled,
     reply: replyButton(thread, replySendEnabled, linkedInReply),
-    submit: !availability.submission
-      ? notAvailableYet
-      : thread.introSentAt !== null
-        ? disabled({ kind: "intro_already_sent" })
-        : (
-              thread.channel === "linkedin"
-                ? thread.submissionInFlight
-                : thread.actionRow.submissionInFlight === true
-            )
-          ? disabled({ kind: "submission_in_flight" })
-          : enabled,
+    // A late reply to an archived Role can be answered and closed, but not
+    // submitted. The Slack client-state read also turns Submit off for an
+    // inactive owner, so this is checked first to name the reason.
+    submit: isTriageOwnerInactive(thread)
+      ? disabled({ kind: "owner_inactive" })
+      : !availability.submission
+        ? notAvailableYet
+        : thread.introSentAt !== null
+          ? disabled({ kind: "intro_already_sent" })
+          : (
+                thread.channel === "linkedin"
+                  ? thread.submissionInFlight
+                  : thread.actionRow.submissionInFlight === true
+              )
+            ? disabled({ kind: "submission_in_flight" })
+            : enabled,
   });
 }
 

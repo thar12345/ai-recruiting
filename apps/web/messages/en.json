@@ -5427,7 +5427,7 @@
         "caption": "Labels are guesses. Buttons are decisions.",
         "reason": {
           "not_available_yet": "Not available yet.",
-          "owner_inactive": "Decisions are off: this Role or Company is inactive.",
+          "owner_inactive": "Submit and the intro are off: this Role or Company is inactive.",
           "conflict": "Changed by {name} just now. Reload to continue.",
           "conflictUnnamed": "Changed just now. Reload to continue.",
           "unknown_state": "Decisions are off until this thread's state is known.",

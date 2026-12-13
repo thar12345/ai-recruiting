@@ -38,6 +38,7 @@ import {
   sendTriageReplyAction,
 } from "../triage-reply-actions";
 import {
+  isTriageOwnerInactive,
   triageCandidateFirstName,
   type TriageActionDisabledReason,
   type TriageThreadViewModel,
@@ -264,12 +265,16 @@ export function ReplyComposer({
   const [requestFailure, setRequestFailure] =
     useState<ReplyDraftFailureReason | null>(null);
   const [requesting, setRequesting] = useState(false);
+  // An archived Role's thread is answered by hand: the reply prompt does not
+  // know the Role is closed, so the server drafts nothing for it.
   const [composer, setComposer] = useState<Composer>(
     introTemplate !== null && introTemplate !== undefined
       ? { base: null, mode: "intro", text: introTemplate }
-      : keptText === null
-        ? { base: null, mode: "draft", text: "" }
-        : { base: null, mode: "hand", text: keptText },
+      : keptText !== null
+        ? { base: null, mode: "hand", text: keptText }
+        : isTriageOwnerInactive(thread)
+          ? { base: null, mode: "hand", text: "" }
+          : { base: null, mode: "draft", text: "" },
   );
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
