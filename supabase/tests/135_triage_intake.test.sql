@@ -2060,8 +2060,9 @@ select ok(pg_temp.dv('pub-human-retry','outcome')='requested'
  and not private.triage_conversation_is_visible(pg_temp.conv(pg_temp.m('pub-terminal'))),
  'only normal Member Classify again creates a fresh successor and restores pending visibility');
 
--- Commands refuse a thread whose Role is archived or whose Company is not
--- active; the reads still load it
+-- A thread whose Role is archived or whose Company is not active still opens,
+-- so a late reply can be read; the label commands refuse it and the reads
+-- still load it
 -- ---------------------------------------------------------------------------
 
 select pg_temp.keep_thread('c9-archived', pg_temp.k('c9'));
@@ -2088,13 +2089,13 @@ select is(
   pg_temp.dv('archived-open', 'outcome') || ',' || pg_temp.dv('archived-relabel', 'outcome') || ','
     || pg_temp.dv('archived-tag', 'outcome') || ',' || pg_temp.dv('archived-annotate', 'outcome') || ','
     || pg_temp.dv('archived-request', 'outcome'),
-  'not_found,not_found,not_found,not_found,not_found',
-  'open, relabel, tag, annotate and classify refuse a thread whose Role is archived');
+  'opened,not_found,not_found,not_found,not_found',
+  'a thread whose Role is archived opens, and relabel, tag, annotate and classify refuse it');
 select ok(
-  (select triage_state = 'unread' and triage_lock_version = pg_temp.kn('c9-archived')
+  (select triage_state = 'open' and triage_lock_version = pg_temp.kn('c9-archived')
    from app.conversations where id = pg_temp.k('c9'))
   and pg_temp.dv('archived-read', 'outcome') = 'loaded',
-  'the refusals wrote nothing and the thread still reads');
+  'opening moved only the read state, the refusals wrote nothing and the thread still reads');
 
 select pg_temp.keep_thread('c5-archived', pg_temp.k('c5'));
 update app.companies set status = 'archived', archived_at = now() where id = pg_temp.tid(20);

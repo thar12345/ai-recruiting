@@ -6,6 +6,7 @@ import { expect, test } from "./authenticated-test";
 import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
   acceptReplies,
+  archiveTriageRole,
   createOtherTriageMember,
   createTriageFixture,
   openStopUnconfirmedTasks,
@@ -678,6 +679,68 @@ test.describe("Triage decisions", () => {
     await expect(
       row.getByRole("button", { exact: true, name: triage.actions.decline }),
     ).toBeEnabled();
+  });
+
+  test("a late reply to an archived Role opens, keeps Submit off and declines", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const { interested } = fixture.threads;
+    await archiveTriageRole(syntheticSession.ids, fixture.roleId);
+    // Opening the archived Role's unread reply marks it read.
+    const region = await openThread(page, interested);
+    const row = decisionsRegion(region);
+    const submit = row.getByRole("button", {
+      exact: true,
+      name: triage.actions.submit,
+    });
+    await expect(submit).toHaveAttribute("aria-disabled", "true");
+    await expect(submit).toHaveAccessibleDescription(
+      triage.actions.reason.owner_inactive,
+    );
+    // Reply on an archived Role's thread is proven in `triage-reply.spec.ts`,
+    // whose thread has the outbound mail a reply is sent from.
+    for (const name of [
+      triage.actions.decline,
+      triage.actions.not_interested,
+    ]) {
+      await expect(
+        row.getByRole("button", { exact: true, name }),
+      ).not.toHaveAttribute("aria-disabled", "true");
+    }
+    for (const [width, height] of [
+      [390, 844],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ height, width });
+      await auditDialog(page, testInfo, `archived-role-thread-${width}`);
+    }
+
+    await page.setViewportSize({ height: 900, width: 1440 });
+    await pressDecision(region, triage.actions.decline);
+    const dialog = declineDialog(page, interested, fixture.roleTitle);
+    await expect(dialog).toBeVisible();
+    await dialog
+      .getByRole("checkbox", {
+        exact: true,
+        name: decisionsCopy.chips.too_senior,
+      })
+      .click();
+    await dialog
+      .getByRole("button", { exact: true, name: decisionsCopy.decline.confirm })
+      .click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(
+        async () =>
+          (await readTriageThread(interested.conversationId)).triageState,
+      )
+      .toBe("handled");
+    expect(
+      (await readClosingFeedback(interested.conversationId)).map(
+        (feedback) => feedback.kind,
+      ),
+    ).toEqual(["triage_decline"]);
   });
 
   test("passes axe with both dialogs open at every width", async ({

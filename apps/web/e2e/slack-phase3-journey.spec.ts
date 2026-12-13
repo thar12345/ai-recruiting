@@ -242,7 +242,7 @@ test("missing scheduling link leaves an empty intro until the Role gains one", a
 test("archiving a Role withdraws its pending Slack card", async ({
   page,
   syntheticSession,
-}) => {
+}, testInfo) => {
   test.setTimeout(180_000);
   const fixture = await createTriageFixture(syntheticSession.ids.memberId);
   const submissionId = await deliveredSubmission(page, fixture);
@@ -276,22 +276,46 @@ test("archiving a Role withdraws its pending Slack card", async ({
     exact: true,
     name: triageCopy.actions.region,
   });
+  // The archived Role's late reply is read and can still be closed; only
+  // Submit stays off.
+  await expect
+    .poll(
+      async () => (await readTriageThread(thread.conversationId)).triageState,
+    )
+    .toBe("open");
+  await expect(
+    decisions.getByRole("button", {
+      exact: true,
+      name: triageCopy.actions.submit,
+    }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await expect(
+    decisions.getByText(triageCopy.actions.reason.owner_inactive),
+  ).toBeVisible();
   for (const name of [
-    triageCopy.actions.submit,
     triageCopy.actions.decline,
-    triageCopy.actions.reply,
     triageCopy.actions.not_interested,
   ]) {
     await expect(
       decisions.getByRole("button", { exact: true, name }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled", "true");
   }
-  await expect(
-    decisions.getByText(triageCopy.actions.reason.owner_inactive),
-  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: triageCopy.thread.overflow.label }),
   ).toHaveCount(0);
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ height, width });
+    await decisions
+      .getByRole("button", { exact: true, name: triageCopy.actions.submit })
+      .scrollIntoViewIfNeeded();
+    await testInfo.attach(`archived-role-thread-${width}`, {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+  }
   await page.reload();
   await expect(
     decisions.getByRole("button", { name: triageCopy.actions.submit }),
