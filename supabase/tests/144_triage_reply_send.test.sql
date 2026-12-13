@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(185);
+select plan(188);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -2347,6 +2347,70 @@ select is(private.sending_day_outstanding(pg_temp.s(99,'inbox_id'),(now() at tim
 select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef('private.request_triage_reply_send(uuid,uuid,uuid,bigint,uuid,uuid,text,uuid,boolean,boolean)'::pg_catalog.regprocedure),'''channel_unsupported''::text')>0
  and has_function_privilege('provena_web','private.request_linkedin_triage_reply(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,boolean)','execute'),
  'the Email reply door keeps refusing LinkedIn threads; LinkedIn replies use their own door');
+
+-- A late reply to an archived Role is answered by hand: no reply or Submit-note
+-- draft is offered, because the reply prompt does not know the Role is closed,
+-- and no intro goes out. Both thread reads turn Submit off for it.
+select pg_temp.slot(98);
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(pg_temp.s(98,'inbox_id'),(select mailbox_address from ts where slot=98));
+set local role provena_migrator;
+insert into triage_identity_fixture select id,identity_revision,provider_mapping_id,email::text,first_name,last_name
+from app.sending_inboxes where id=pg_temp.s(98,'inbox_id');
+set local role provena_worker;
+select private.record_sending_mailbox_identity_observation(id,identity_revision,provider_mapping_id,
+ email,first_name,last_name,clock_timestamp()) from triage_identity_fixture where id=pg_temp.s(98,'inbox_id');
+select pg_temp.reply(98,'archived-reply','A late synthetic question.',now());
+set local role provena_migrator;
+select pg_temp.outbound(98,'archived-reply');
+select pg_temp.keep_thread('archived-thread',pg_temp.conv(pg_temp.m('archived-reply')));
+set local role provena_web;
+insert into tr values ('archived-read-live',private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread')));
+set local role provena_migrator;
+update app.roles set status='archived',archived_at=now() where id=pg_temp.s(98,'role_id');
+set local role provena_web;
+insert into tr values ('archived-read',private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread')));
+insert into tr values ('archived-read-client',private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread')));
+insert into tr select 'archived-draft',to_jsonb(r) from private.request_message_draft(pg_temp.tid(11),pg_temp.tid(1),
+ pg_temp.k('archived-thread'),pg_temp.tid(15101),pg_temp.tid(900),'candidate_reply',null,null,null,null) r;
+insert into tr select 'archived-note',to_jsonb(r) from private.request_message_draft(pg_temp.tid(11),pg_temp.tid(1),
+ pg_temp.k('archived-thread'),pg_temp.tid(15102),pg_temp.tid(900),'submission_note',null,null,null,null) r;
+insert into tr select 'archived-intro',to_jsonb(r) from private.request_triage_reply_send(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread'),pg_temp.kn('archived-thread'),
+ pg_temp.tid(15103),pg_temp.tid(900),'Synthetic intro to an archived Role.',null,true,true) r;
+insert into tr select 'archived-send',to_jsonb(r) from private.request_triage_reply_send(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread'),pg_temp.kn('archived-thread'),
+ pg_temp.tid(15104),pg_temp.tid(900),'Synthetic late reply.',null,true,false) r;
+set local role provena_migrator;
+select pg_temp.keep_thread('archived-thread',pg_temp.k('archived-thread'));
+set local role provena_web;
+insert into tr select 'archived-send-older-door',to_jsonb(r) from private.request_triage_reply_send(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('archived-thread'),pg_temp.kn('archived-thread'),
+ pg_temp.tid(15105),pg_temp.tid(900),'A second synthetic late reply.',null,true) r;
+set local role provena_migrator;
+select ok(
+  pg_temp.d('archived-read-live') #> '{thread,availability}'
+    = '{"closingDetails": true, "submission": true, "replySend": true, "unmatchedLinking": true}'::jsonb
+  and pg_temp.d('archived-read') #> '{thread,availability}'
+    = '{"closingDetails": true, "submission": false, "replySend": true, "unmatchedLinking": false}'::jsonb
+  and pg_temp.d('archived-read-client') #> '{triage,thread,availability}'
+    = pg_temp.d('archived-read') #> '{thread,availability}'
+  and (select pg_catalog.array_agg(key order by key collate "C")
+       from pg_catalog.jsonb_object_keys(pg_temp.d('archived-read') -> 'thread') as key)
+    = (select pg_catalog.array_agg(key order by key collate "C")
+       from pg_catalog.jsonb_object_keys(pg_temp.d('archived-read-live') -> 'thread') as key),
+  'both Email thread reads turn Submit and linking off for an archived Role, keeping the document''s keys');
+select is(
+  pg_temp.dv('archived-draft','outcome') || ',' || pg_temp.dv('archived-note','outcome') || ','
+    || pg_temp.dv('archived-intro','outcome'),
+  'not_found,not_found,not_found',
+  'an archived Role''s thread gets no reply draft, no Submit note and no intro');
+select ok(
+  pg_temp.dv('archived-send','outcome') = 'queued'
+  and (select status = 'queued' and not is_intro
+       from app.triage_reply_sends where id = pg_temp.du('archived-send','send_id'))
+  and pg_temp.dv('archived-send-older-door','outcome') = 'send_in_flight',
+  'an archived Role''s thread queues a hand-written reply, and the older door reaches the same in-flight refusal');
 
 select * from finish();
 rollback;

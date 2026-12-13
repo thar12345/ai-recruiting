@@ -1452,9 +1452,15 @@ describe("schema compatibility", () => {
     // signature and one new outcome that stores nothing. A new web build reads that outcome but
     // never needs it, so no minimum moves. An older web build answers it 503 until it is replaced,
     // and Slack's retry reaches the new build; only a refused message is affected.
+    // Inactive owner replies: the open, reply, Decline and Not interested doors stop refusing an
+    // archived Role or inactive Company, with the same signatures and results, and the plain Email
+    // thread read turns Submit and linking off for such a thread with the same keys. The web now
+    // offers those actions there, so the web minimum moves and an older database fails readiness
+    // instead of refusing the click. An older web build reads the same document and only offers
+    // less, and no worker door changes, so the worker minimum and the ledger floor stay.
     // The hiring manager edit adds one web door the Role overview now calls, so the web minimum
-    // moves with the head. It also replaces the booking setup door with the same signature and
-    // outcomes; that door now answers unavailable for a link no live Role names, an outcome every
+    // moves with the head. It also replaces three booking link doors with the same signatures and
+    // outcomes; they now answer unavailable for a link no live Role names, an outcome every
     // deployed caller handles, so the worker minimum and the ledger floor stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261212201451");
   });
@@ -1680,8 +1686,8 @@ describe("schema compatibility", () => {
   it("refuses a worker build against a database without the channel renewal doors", () => {
     // The renewal function calls claim_google_calendar_renewals and the store, settle and discard
     // channel doors, and the ping route loads its token through load_google_calendar_channel_token;
-    // only the channel renewal revision adds them. The web calls none of them; the hiring manager
-    // edit later moved the web minimum past this revision for a door of its own.
+    // only the channel renewal revision adds them. The web calls none of them; its minimum moved
+    // on later for inactive owner replies, which the exact minimums below pin.
     const before = {
       currentRevision: "20261211022300",
       minimumRuntimeRevision: "20261130133859",
@@ -1689,7 +1695,6 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
-    expect(WEB_MIN_SCHEMA_REVISION >= before.currentRevision).toBe(true);
   });
   it("refuses a web build against a database that lacks the v3 sending-state read", () => {
     // The web reads Sending progress only through load_campaign_sending_state_v3, which the
@@ -1773,11 +1778,25 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
     ).toBe("incompatible");
-    // Later revisions move both minimums on (the worker for channel renewal, the web for the hiring
-    // manager edit), so each still needs at least the sync revision.
+    // Later revisions move both minimums on (channel renewal the worker's, inactive owner replies
+    // the web's), so each stays at least the sync revision.
     const googleSync = { ...before, currentRevision: "20261211022300" };
     expect(WEB_MIN_SCHEMA_REVISION >= googleSync.currentRevision).toBe(true);
     expect(WORKER_MIN_SCHEMA_REVISION >= googleSync.currentRevision).toBe(true);
+  });
+  it("refuses a web build against a database whose Triage doors still refuse an inactive owner", () => {
+    // The thread screen offers Reply, Decline and Not interested on an archived Role's thread
+    // only because the inactive owner revision lets those doors accept it.
+    const before = {
+      currentRevision: "20261212183019",
+      minimumRuntimeRevision: "20261130133859",
+    };
+    expect(
+      evaluateSchemaCompatibility(before, WEB_MIN_SCHEMA_REVISION).status,
+    ).toBe("incompatible");
+    expect(
+      evaluateSchemaCompatibility(before, WORKER_MIN_SCHEMA_REVISION).status,
+    ).toBe("compatible");
   });
   it("keeps a worker at its minimum compatible with the persona lessons head", () => {
     expect(

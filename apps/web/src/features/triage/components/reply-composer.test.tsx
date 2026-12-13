@@ -694,6 +694,27 @@ describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
     expect(onClose).toHaveBeenCalledWith("queued");
   });
 
+  it("opens an archived Role's reply for the Member to write, and drafts nothing", async () => {
+    const { composer } = renderComposer({
+      // Both thread reads turn Submit off for an inactive Role or Company.
+      view: {
+        ...thread(),
+        availability: { ...thread().availability, submission: false },
+      },
+    });
+    expect(body(composer)).toHaveValue("");
+    await act(() => vi.advanceTimersByTimeAsync(replyDraftPollIntervalMs * 2));
+    expect(actions.loadReplyDraftStateAction).not.toHaveBeenCalled();
+    expect(actions.requestReplyDraftAction).not.toHaveBeenCalled();
+    expect(
+      within(composer).queryByRole("button", { name: "Write it myself" }),
+    ).toBeNull();
+    fireEvent.change(body(composer), {
+      target: { value: "Thanks for coming back. The role has been filled." },
+    });
+    expect(sendButton(composer)).toBeEnabled();
+  });
+
   it("reopens holding a refused send's text without drafting over it (TS58)", async () => {
     renderComposer({ keptText: "Tuesday works for me." });
     const composer = screen.getByRole("group", { name: "Reply to Dana Fox" });
