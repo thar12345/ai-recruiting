@@ -1305,6 +1305,7 @@ function databaseHandle(
     deadLetterSourcingChecklistRescore: vi.fn(),
     archiveRole: vi.fn(),
     updateRoleSchedulingUrl: vi.fn(),
+    updateRoleHiringManager: vi.fn(),
     recordCompanyDataUsePolicy: vi.fn(),
     loadCompanyLogo: vi.fn(),
     uploadCompanyLogo: vi.fn(),

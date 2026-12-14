@@ -7,6 +7,7 @@ import {
   isValidOptionalRoleSchedulingUrl,
   isValidRoleCompanyName,
   normalizeRoleCompanySelection,
+  normalizeRoleHiringManager,
   normalizeRoleIntake,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
@@ -307,6 +308,51 @@ describe("Role intake normalization", () => {
       ok: false,
     });
     expect(JSON.stringify(result)).not.toContain(String(hiringManagerEmail));
+  });
+
+  it("applies the intake hiring-manager rules to a later edit of the pair", () => {
+    expect(
+      normalizeRoleHiringManager({
+        hiringManagerEmail: "  Sarah.Chen@Example.COM\t",
+        hiringManagerName: "  Sarah\n  Chen  ",
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        hiringManagerEmail: "sarah.chen@example.com",
+        hiringManagerName: "Sarah Chen",
+      },
+    });
+    expect(
+      normalizeRoleHiringManager({
+        hiringManagerEmail: " ",
+        hiringManagerName: "",
+      }),
+    ).toEqual({
+      ok: true,
+      value: { hiringManagerEmail: null, hiringManagerName: null },
+    });
+    expect(
+      normalizeRoleHiringManager({
+        hiringManagerEmail: "sarah@@example.com",
+        hiringManagerName: "x".repeat(201),
+      }),
+    ).toMatchObject({
+      error: { field: "hiring_manager_name" },
+      ok: false,
+    });
+    const invalidEmail = normalizeRoleHiringManager({
+      hiringManagerEmail: "sarah@@example.com",
+      hiringManagerName: "Sarah Chen",
+    });
+    expect(invalidEmail).toMatchObject({
+      error: {
+        code: "invalid_role_hiring_manager_email",
+        field: "hiring_manager_email",
+      },
+      ok: false,
+    });
+    expect(JSON.stringify(invalidEmail)).not.toContain("sarah");
   });
 
   it("preserves JD paragraphs while normalizing line endings and compatibility text", () => {

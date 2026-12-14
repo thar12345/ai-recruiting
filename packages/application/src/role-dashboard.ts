@@ -1,5 +1,6 @@
 import {
   projectRoleHealthSignals,
+  normalizeRoleHiringManager,
   normalizeRoleSchedulingUrl,
   roleDashboardFilters,
   type RoleDashboardFilter,
@@ -137,6 +138,25 @@ export type ArchiveRoleResult =
         | "actor_forbidden";
     }>;
 
+export type UpdateRoleHiringManagerCommand = RoleDashboardActor &
+  Readonly<{
+    correlationId: string;
+    expectedHiringManagerEmail: string | null;
+    expectedHiringManagerName: string | null;
+    hiringManagerEmail: string | null;
+    hiringManagerName: string | null;
+    roleId: string;
+  }>;
+
+export type UpdateRoleHiringManagerResult = Readonly<{
+  outcome:
+    | "updated"
+    | "actor_forbidden"
+    | "not_found"
+    | "conflict"
+    | "invalid_request";
+}>;
+
 export interface RoleDashboardPort {
   readonly archiveRole: (
     command: ArchiveRoleCommand,
@@ -159,6 +179,9 @@ export interface RoleDashboardPort {
         | "invalid_request";
     }>
   >;
+  readonly updateRoleHiringManager: (
+    command: UpdateRoleHiringManagerCommand,
+  ) => Promise<UpdateRoleHiringManagerResult>;
   readonly loadRoleActivity: (
     query: RoleDashboardActor &
       Readonly<{ asOf: Date; roleIds: readonly string[] }>,
@@ -201,6 +224,20 @@ export async function updateRoleSchedulingUrl(
   return port.updateRoleSchedulingUrl({
     ...command,
     schedulingUrl: normalized.value,
+  });
+}
+
+/** Set, change or clear a Role's hiring manager after intake, by intake's rules. */
+export async function updateRoleHiringManager(
+  port: Pick<RoleDashboardPort, "updateRoleHiringManager">,
+  command: UpdateRoleHiringManagerCommand,
+): Promise<UpdateRoleHiringManagerResult> {
+  const normalized = normalizeRoleHiringManager(command);
+  if (!normalized.ok) return Object.freeze({ outcome: "invalid_request" });
+  return port.updateRoleHiringManager({
+    ...command,
+    hiringManagerEmail: normalized.value.hiringManagerEmail,
+    hiringManagerName: normalized.value.hiringManagerName,
   });
 }
 

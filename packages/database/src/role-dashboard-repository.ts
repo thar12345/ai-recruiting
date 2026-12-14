@@ -116,6 +116,10 @@ function normalizeUuid(value: unknown): string | null {
     : null;
 }
 
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
 function readCanonicalUuid(value: unknown): string | null {
   return typeof value === "string" && canonicalUuidPattern.test(value)
     ? value
@@ -584,6 +588,51 @@ export function createRoleDashboardRepository(
           outcome !== "invalid_request"
         ) {
           throw new Error("Invalid Role scheduling result.");
+        }
+        return Object.freeze({ outcome });
+      } catch {
+        throw createError();
+      }
+    },
+    updateRoleHiringManager: async (command) => {
+      try {
+        const actor = normalizeActor(command);
+        const roleId = normalizeUuid(command.roleId);
+        const correlationId = normalizeUuid(command.correlationId);
+        if (
+          actor === null ||
+          roleId === null ||
+          correlationId === null ||
+          !isNullableString(command.expectedHiringManagerName) ||
+          !isNullableString(command.expectedHiringManagerEmail) ||
+          !isNullableString(command.hiringManagerName) ||
+          !isNullableString(command.hiringManagerEmail)
+        ) {
+          throw new Error("Invalid Role hiring manager command.");
+        }
+        const rows = await execute`
+          select changed.outcome
+          from private.update_role_hiring_manager(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.expectedHiringManagerName}::pg_catalog.text,
+            ${command.expectedHiringManagerEmail}::pg_catalog.text,
+            ${command.hiringManagerName}::pg_catalog.text,
+            ${command.hiringManagerEmail}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as changed
+        `;
+        const row = exactRows(rows, ["outcome"]);
+        const outcome = row?.length === 1 ? row[0]?.outcome : null;
+        if (
+          outcome !== "updated" &&
+          outcome !== "actor_forbidden" &&
+          outcome !== "not_found" &&
+          outcome !== "conflict" &&
+          outcome !== "invalid_request"
+        ) {
+          throw new Error("Invalid Role hiring manager result.");
         }
         return Object.freeze({ outcome });
       } catch {

@@ -10411,6 +10411,14 @@ export function createDatabase(
       }
       return roleDashboard.updateRoleSchedulingUrl(...arguments_);
     },
+    updateRoleHiringManager: async (
+      ...arguments_: Parameters<RoleDashboardPort["updateRoleHiringManager"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.updateRoleHiringManager(...arguments_);
+    },
     createCompany: async (
       ...arguments_: Parameters<CompanyCreationPort["createCompany"]>
     ) => {

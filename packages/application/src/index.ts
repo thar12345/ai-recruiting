@@ -924,6 +924,7 @@ export {
 export {
   archiveRole,
   loadRoleIdentity,
+  updateRoleHiringManager,
   updateRoleSchedulingUrl,
   loadRolesDashboard,
   searchActiveRoleCompanies,
@@ -947,6 +948,8 @@ export {
   type SearchActiveRoleCompaniesResult,
   type SearchRoleCompaniesPortResult,
   type StoredRoleDashboardRow,
+  type UpdateRoleHiringManagerCommand,
+  type UpdateRoleHiringManagerResult,
 } from "./role-dashboard.ts";
 export {
   createDraftRole,

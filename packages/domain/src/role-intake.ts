@@ -96,6 +96,15 @@ export type RoleIntakeValidationResult =
   | Readonly<{ ok: true; value: NormalizedRoleIntake }>
   | Readonly<{ error: RoleIntakeValidationError; ok: false }>;
 
+export type NormalizedRoleHiringManager = Readonly<{
+  hiringManagerEmail: string | null;
+  hiringManagerName: string | null;
+}>;
+
+export type RoleHiringManagerValidationResult =
+  | Readonly<{ ok: true; value: NormalizedRoleHiringManager }>
+  | Readonly<{ error: RoleIntakeValidationError; ok: false }>;
+
 export const roleWeeklyApprovalTargetMinimum = 1 as const;
 export const roleWeeklyApprovalTargetMaximum = 50 as const;
 /** What a Role starts with when the Member names no weekly approval target. */
@@ -421,6 +430,34 @@ export function isValidOptionalRoleHiringManagerEmail(value: unknown): boolean {
   return normalizeHiringManagerEmail(value).ok;
 }
 
+/**
+ * Normalize the optional hiring manager pair, at intake and when it is edited
+ * later. A blank field is absent; the name is checked before the email.
+ */
+export function normalizeRoleHiringManager(
+  input: Readonly<{ hiringManagerEmail: unknown; hiringManagerName: unknown }>,
+): RoleHiringManagerValidationResult {
+  const hiringManagerName = normalizeOptionalSingleLine(
+    input.hiringManagerName,
+    maximumHiringManagerNameLength,
+    invalidHiringManagerName,
+  );
+  if (!hiringManagerName.ok) return hiringManagerName;
+
+  const hiringManagerEmail = normalizeHiringManagerEmail(
+    input.hiringManagerEmail,
+  );
+  if (!hiringManagerEmail.ok) return hiringManagerEmail;
+
+  return Object.freeze({
+    ok: true,
+    value: Object.freeze({
+      hiringManagerEmail: hiringManagerEmail.value,
+      hiringManagerName: hiringManagerName.value,
+    }),
+  });
+}
+
 function normalizePastedJobDescription(
   value: unknown,
 ): NormalizedField<string> {
@@ -646,17 +683,8 @@ export function normalizeRoleIntake(
   const title = normalizeTitle(input.title);
   if (!title.ok) return title;
 
-  const hiringManagerName = normalizeOptionalSingleLine(
-    input.hiringManagerName,
-    maximumHiringManagerNameLength,
-    invalidHiringManagerName,
-  );
-  if (!hiringManagerName.ok) return hiringManagerName;
-
-  const hiringManagerEmail = normalizeHiringManagerEmail(
-    input.hiringManagerEmail,
-  );
-  if (!hiringManagerEmail.ok) return hiringManagerEmail;
+  const hiringManager = normalizeRoleHiringManager(input);
+  if (!hiringManager.ok) return hiringManager;
 
   const jobDescription = normalizeJobDescription(
     input.jobDescriptionMode,
@@ -675,8 +703,8 @@ export function normalizeRoleIntake(
   return Object.freeze({
     ok: true,
     value: Object.freeze({
-      hiringManagerEmail: hiringManagerEmail.value,
-      hiringManagerName: hiringManagerName.value,
+      hiringManagerEmail: hiringManager.value.hiringManagerEmail,
+      hiringManagerName: hiringManager.value.hiringManagerName,
       jobDescription: jobDescription.value,
       schedulingUrl: schedulingUrl.value,
       title: title.value,

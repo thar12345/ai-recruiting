@@ -59,6 +59,19 @@ and how bookings are received and kept. The generic outbox is in
 - A hiring manager can be invited only while they are the `hiring_manager_email`
   of a live Role of an active Company. If the connected account's email differs,
   the connection is kept and Members see a warning.
+- Every read finds a Role's connection by the Role's current
+  `hiring_manager_email`. Changing it on the Role overview (see
+  [roles-companies-and-brains.md](roles-companies-and-brains.md#roles)) moves
+  the Role to that person's connection at once and leaves the old connection in
+  place.
+- A link starts a connection only while a live Role at its Company names its
+  address. `private.load_booking_connect_invitation` shows a `pending` or
+  `failed` link for any other address as unavailable, and
+  `private.begin_booking_oauth` and `private.request_booking_connection_setup`
+  refuse it. So a replaced or archived hiring manager's unused links stop
+  working for every provider, and work again if a live Role names that address
+  before they expire. A link already `connecting` or `connected` keeps its page
+  and its own disconnect.
 
 ## Provider port
 

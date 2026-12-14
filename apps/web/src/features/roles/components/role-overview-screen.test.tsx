@@ -17,6 +17,9 @@ vi.mock("@/features/roles/role-archive-actions", () => ({
 vi.mock("@/features/roles/role-scheduling-actions", () => ({
   updateRoleSchedulingUrlAction: vi.fn(),
 }));
+vi.mock("@/features/roles/role-hiring-manager-actions", () => ({
+  updateRoleHiringManagerAction: vi.fn(),
+}));
 vi.mock("@/features/roles/role-brain/generation-actions", () => ({
   requestRoleBrainGenerationAction: vi.fn(),
 }));
@@ -32,9 +35,54 @@ vi.mock("@/features/roles/role-brain/review-actions", () => ({
 }));
 
 import { RoleOverviewScreen } from "./role-overview-screen";
+import { updateRoleHiringManagerAction } from "@/features/roles/role-hiring-manager-actions";
 import { updateRoleSchedulingUrlAction } from "@/features/roles/role-scheduling-actions";
 
 const unavailable = Object.freeze({ availability: "unavailable" as const });
+
+function persistedRole(
+  roleId: string,
+  hiringManager: Readonly<{
+    hiringManagerEmail?: string;
+    hiringManagerName?: string;
+  }>,
+  lifecycleStatus: "active" | "archived" = "active",
+) {
+  return (
+    <RoleOverviewScreen
+      companyName="Acme"
+      companySlug="acme"
+      roleId={roleId}
+      model={{
+        lifecycleStatus,
+        setup: {
+          brainStatus: "empty",
+          publishStatus: "blocked",
+          transcriptStatus: "missing",
+        },
+      }}
+      detailsAvailability="unavailable"
+      readiness={projectRoleReadiness({
+        brainApproval: unavailable,
+        jobDescription: { availability: "available", met: false },
+        slackChannel: { availability: "available", met: false },
+        warmedInbox: unavailable,
+      })}
+      setup={{
+        hiringManagerName: hiringManager.hiringManagerName ?? null,
+        hiringManagerEmail: hiringManager.hiringManagerEmail ?? null,
+        jobDescription: null,
+        schedulingUrl: null,
+        slackChannelConfigured: false,
+        weeklyApprovalTarget: 3,
+      }}
+    />
+  );
+}
+
+function renderPersistedRole(...arguments_: Parameters<typeof persistedRole>) {
+  return renderWithIntl(persistedRole(...arguments_));
+}
 
 function renderOverview(readiness: ReturnType<typeof projectRoleReadiness>) {
   return renderWithIntl(
@@ -89,6 +137,100 @@ describe("RoleOverviewScreen publish checklist", () => {
     expect(form?.get("roleId")).toBe(roleId);
     expect(form?.get("expectedSchedulingUrl")).toBe("");
     expect(form?.get("schedulingUrl")).toBe("https://cal.com/ari/interview");
+  });
+  it("adds a hiring manager to a persisted Role through the protected action", async () => {
+    vi.mocked(updateRoleHiringManagerAction).mockResolvedValue({
+      status: "updated",
+    });
+    const roleId = "00000000-0000-4000-8000-000000000602";
+    renderPersistedRole(roleId, { hiringManagerName: "Sam Lee" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Hiring manager" }),
+    );
+    expect(screen.getByLabelText("Hiring manager name")).toHaveValue("Sam Lee");
+    fireEvent.change(screen.getByLabelText("Hiring manager email"), {
+      target: { value: "sam@acme.example" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText("Hiring manager email"),
+      ).not.toBeInTheDocument(),
+    );
+    const form = vi.mocked(updateRoleHiringManagerAction).mock.calls[0]?.[0];
+    expect(Object.fromEntries(form?.entries() ?? [])).toEqual({
+      roleId,
+      expectedHiringManagerName: "Sam Lee",
+      expectedHiringManagerEmail: "",
+      hiringManagerName: "Sam Lee",
+      hiringManagerEmail: "sam@acme.example",
+    });
+  });
+  it("keeps the hiring manager editor open and marks the refused field", async () => {
+    vi.mocked(updateRoleHiringManagerAction).mockResolvedValue({
+      status: "invalid_email",
+    });
+    renderPersistedRole("00000000-0000-4000-8000-000000000603", {});
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Hiring manager" }),
+    );
+    fireEvent.change(screen.getByLabelText("Hiring manager email"), {
+      target: { value: "sam@@acme.example" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a valid hiring manager email.",
+    );
+    expect(screen.getByLabelText("Hiring manager email")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(
+      screen.getByLabelText("Hiring manager email"),
+    ).toHaveAccessibleDescription("Enter a valid hiring manager email.");
+    expect(screen.getByLabelText("Hiring manager name")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+  });
+  it("keeps the pair the Member began editing when the Role refreshes underneath", async () => {
+    vi.mocked(updateRoleHiringManagerAction).mockResolvedValue({
+      status: "conflict",
+    });
+    const roleId = "00000000-0000-4000-8000-000000000605";
+    const view = renderPersistedRole(roleId, { hiringManagerName: "Sam Lee" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Hiring manager" }),
+    );
+    fireEvent.change(screen.getByLabelText("Hiring manager email"), {
+      target: { value: "sam@acme.example" },
+    });
+    view.rerender(
+      persistedRole(roleId, {
+        hiringManagerName: "Riley Example",
+        hiringManagerEmail: "riley@acme.example",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The hiring manager changed. Reload this Role before saving.",
+    );
+    const form = vi
+      .mocked(updateRoleHiringManagerAction)
+      .mock.calls.at(-1)?.[0];
+    expect(form?.get("expectedHiringManagerName")).toBe("Sam Lee");
+    expect(form?.get("expectedHiringManagerEmail")).toBe("");
+  });
+  it("offers no hiring manager edit on an archived Role", () => {
+    renderPersistedRole(
+      "00000000-0000-4000-8000-000000000604",
+      { hiringManagerName: "Sam Lee" },
+      "archived",
+    );
+    expect(screen.getByText("Sam Lee")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit Hiring manager" }),
+    ).toBeNull();
   });
   it("announces a stored scheduling URL as a link", () => {
     renderWithIntl(

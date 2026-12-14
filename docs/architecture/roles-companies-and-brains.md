@@ -185,6 +185,17 @@ None has a UI. They are migration-recreated in backups.
   through `private.is_role_scheduling_url`. Only a cal.com or calendly.com link
   is turned into a personal booking link; a Google Calendar link stays as it is.
   See [booking-sync.md](booking-sync.md).
+- `private.update_role_hiring_manager` sets, changes or clears the hiring
+  manager name and email of a Role that is not archived, called by
+  `apps/web/src/features/roles/role-hiring-manager-actions.ts` from the Role
+  overview. `normalizeRoleHiringManager` in `packages/domain/src/role-intake.ts`
+  holds the intake rules for both fields, and the door repeats the intake SQL
+  checks. It compares the stored pair with the one the Member last saw and
+  returns `conflict` when they differ, unless the stored pair already equals the
+  new one. The old address's unused booking connect links stop working, as
+  [booking-sync.md](booking-sync.md#connections) describes. Its audit row
+  `role.hiring_manager_updated` lists the changed fields, never their values.
+  Web only.
 - Lifecycle: `draft` to `active` only through two doors, both web only.
   `private.activate_role_for_sourcing` is the Sourcing tab's. It refuses
   `company_inactive`, `role_inactive`, `time_zone_missing`,

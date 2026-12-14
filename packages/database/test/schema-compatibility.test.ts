@@ -1458,7 +1458,11 @@ describe("schema compatibility", () => {
     // offers those actions there, so the web minimum moves and an older database fails readiness
     // instead of refusing the click. An older web build reads the same document and only offers
     // less, and no worker door changes, so the worker minimum and the ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261212200129");
+    // The hiring manager edit adds one web door the Role overview now calls, so the web minimum
+    // moves with the head. It also replaces three booking link doors with the same signatures and
+    // outcomes; they now answer unavailable for a link no live Role names, an outcome every
+    // deployed caller handles, so the worker minimum and the ledger floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261212201451");
   });
   it("refuses a web build against a database whose Company register read does not report released mailboxes", () => {
     // The Company register adapter always selects inbox_released_at, which the released mailboxes
@@ -1804,7 +1808,7 @@ describe("schema compatibility", () => {
         WORKER_MIN_SCHEMA_REVISION,
       ).status,
     ).toBe("compatible");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261212200129");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261212201451");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261211022400");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261130133859");
   });

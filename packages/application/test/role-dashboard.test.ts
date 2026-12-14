@@ -5,6 +5,7 @@ import {
   loadRoleIdentity,
   loadRolesDashboard,
   searchActiveRoleCompanies,
+  updateRoleHiringManager,
   updateRoleSchedulingUrl,
   type RoleDashboardPort,
 } from "../src/role-dashboard.js";
@@ -109,7 +110,51 @@ describe("Role dashboard application", () => {
       updateRoleSchedulingUrl: vi
         .fn()
         .mockResolvedValue({ outcome: "updated" }),
+      updateRoleHiringManager: vi
+        .fn()
+        .mockResolvedValue({ outcome: "updated" }),
     };
+  });
+
+  it("normalizes a hiring manager pair before its protected update and refuses an invalid email", async () => {
+    const update = vi.mocked(port.updateRoleHiringManager);
+    const command = {
+      ...actor,
+      roleId,
+      expectedHiringManagerName: null,
+      expectedHiringManagerEmail: null,
+      hiringManagerName: "  Sam\n Lee ",
+      hiringManagerEmail: " Sam.Lee@Acme.Example ",
+      correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    };
+    await expect(updateRoleHiringManager(port, command)).resolves.toEqual({
+      outcome: "updated",
+    });
+    expect(update).toHaveBeenCalledWith({
+      ...command,
+      hiringManagerName: "Sam Lee",
+      hiringManagerEmail: "sam.lee@acme.example",
+    });
+    await expect(
+      updateRoleHiringManager(port, {
+        ...command,
+        hiringManagerName: "",
+        hiringManagerEmail: " ",
+      }),
+    ).resolves.toEqual({ outcome: "updated" });
+    expect(update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hiringManagerName: null,
+        hiringManagerEmail: null,
+      }),
+    );
+    await expect(
+      updateRoleHiringManager(port, {
+        ...command,
+        hiringManagerEmail: "sam@@acme.example",
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(update).toHaveBeenCalledTimes(2);
   });
 
   it("normalizes a scheduling link before its protected update and refuses an invalid host", async () => {
