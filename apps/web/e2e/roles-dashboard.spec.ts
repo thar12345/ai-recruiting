@@ -6,6 +6,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { readStoredCompanyDataUsePolicies } from "./company-data-use-policy-fixture";
+import { expectHydrated } from "./hydration";
 import { roleOverview, waitForLandmark, workspaceMain } from "./landmarks";
 import {
   createRoleBrainReviewFixture,
@@ -1503,6 +1504,98 @@ test.describe("live Roles register", () => {
       );
     });
   }
+
+  test("keeps a long scheduling link and its edit control inside the property row", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    // About 140 characters, too long to fit beside the edit control at any width.
+    const schedulingUrl = `https://cal.com/provena-${randomUUID()}/${"synthetic-interview-".repeat(4)}slot`;
+    const label = role.overview.properties.fields.schedulingLink;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/roles/${fixture.activeRoleId}`);
+    const overview = await waitForLandmark(roleOverview(page));
+    const row = overview
+      .getByText(label, { exact: true })
+      .locator("xpath=ancestor::dl");
+    const edit = row.getByRole("button", {
+      name: role.overview.properties.editProperty.replace("{label}", label),
+    });
+    await expectHydrated(edit);
+    await edit.click();
+    await row
+      .getByRole("textbox", {
+        name: role.overview.properties.valueLabel.replace("{label}", label),
+      })
+      .fill(schedulingUrl);
+    await submitServerAction(
+      page,
+      row.getByRole("button", {
+        name: role.overview.properties.saveProperty,
+        exact: true,
+      }),
+    );
+    const link = row.getByRole("link", {
+      name: role.overview.properties.openLink.replace("{label}", label),
+    });
+    await expect(link).toHaveAttribute("href", schedulingUrl);
+    await page.reload();
+    await waitForLandmark(roleOverview(page));
+    await expect(link).toHaveAttribute("href", schedulingUrl);
+
+    const value = link.getByText(schedulingUrl, { exact: true });
+    const desktopSidebar = page.locator('aside[data-slot="sidebar"]');
+    for (const [width, height, sidebarCount] of [
+      [390, 844, 0],
+      [1280, 800, 1],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      // The desktop sidebar mounts a frame after a resize and narrows the
+      // row, so measure only once it matches the width.
+      await expect(desktopSidebar).toHaveCount(sidebarCount);
+      await expect(value).toBeVisible();
+      await expect(edit).toBeVisible();
+      expect(
+        await row.locator("dd").evaluate((column) => {
+          const bounds = column.getBoundingClientRect();
+          const controls = [...column.querySelectorAll("a, a > span, button")];
+          return {
+            checked: controls.length,
+            escaping: controls
+              .filter((control) => {
+                const box = control.getBoundingClientRect();
+                return (
+                  box.left < bounds.left - 1 || box.right > bounds.right + 1
+                );
+              })
+              .map((control) => control.tagName.toLowerCase()),
+          };
+        }),
+      ).toEqual({ checked: 3, escaping: [] });
+      // The value keeps its start and ends in an ellipsis.
+      expect(
+        await value.evaluate(
+          (element) => element.scrollWidth > element.clientWidth,
+        ),
+      ).toBe(true);
+      await link.focus();
+      await page.keyboard.press("Tab");
+      await expect(edit).toBeFocused();
+      await testInfo.attach(`role-properties-long-link-${width}`, {
+        body: await row.screenshot({ animations: "disabled" }),
+        contentType: "image/png",
+      });
+      await expectNoAccessibilityViolations({
+        attachmentName: `role-properties-long-link-${width}-axe-results`,
+        page,
+        testInfo,
+      });
+    }
+  });
 
   test("keeps the live table accessible and contained at 320 pixels", async ({
     page,
